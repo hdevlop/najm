@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.8.2 - 2026-11-21
+
+### Fixed
+
+- Chat messages lay out right to left when they start in Arabic. Each
+  assistant paragraph, heading, list, list item and quote, and each user
+  message, takes its direction from its own first letter (`dir="auto"`), so
+  "ريما حصلت على 10.00 فـ Mathématiques." no longer puts the Latin word and
+  the period at the wrong ends. List and quote indents are logical (`ps-`,
+  `border-s`), so bullets follow the line.
+
 ## 3.8.1 - 2026-11-15
 
 ### Fixed

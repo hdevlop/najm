@@ -265,7 +265,7 @@ export function ChatMessages({
               t={t}
             >
               {text ? (
-                isAssistant ? <MarkdownMessage text={text} /> : <span className="whitespace-pre-wrap break-words">{text}</span>
+                isAssistant ? <MarkdownMessage text={text} /> : <span dir="auto" className="whitespace-pre-wrap break-words">{text}</span>
               ) : null}
             </Message>
           );

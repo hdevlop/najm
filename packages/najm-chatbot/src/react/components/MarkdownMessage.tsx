@@ -88,14 +88,22 @@ function CodeBlock({ className, children }: { className?: string; children: unkn
   );
 }
 
+// Every block takes its direction from its own first letter (dir="auto"): an
+// Arabic line holding a Latin name or a number ("ريما حصلت على 10.00 فـ
+// Mathématiques.") otherwise lays out left to right, with the Latin run and the
+// final period at the wrong ends. Indents and borders are logical (ps-, border-s)
+// so bullets and quote bars follow the line's direction.
 export function MarkdownMessage({ text }: MarkdownMessageProps) {
   return (
     <ReactMarkdown
       components={{
-        p: ({ children }) => <p className="mb-2 last:mb-0">{children}</p>,
-        ul: ({ children }) => <ul className="mb-2 list-disc pl-5 last:mb-0">{children}</ul>,
-        ol: ({ children }) => <ol className="mb-2 list-decimal pl-5 last:mb-0">{children}</ol>,
-        li: ({ children }) => <li className="my-1">{children}</li>,
+        p: ({ children }) => <p dir="auto" className="mb-2 last:mb-0">{children}</p>,
+        h1: ({ children }) => <h1 dir="auto" className="mb-2 text-base font-semibold">{children}</h1>,
+        h2: ({ children }) => <h2 dir="auto" className="mb-2 text-base font-semibold">{children}</h2>,
+        h3: ({ children }) => <h3 dir="auto" className="mb-2 font-semibold">{children}</h3>,
+        ul: ({ children }) => <ul dir="auto" className="mb-2 list-disc ps-5 last:mb-0">{children}</ul>,
+        ol: ({ children }) => <ol dir="auto" className="mb-2 list-decimal ps-5 last:mb-0">{children}</ol>,
+        li: ({ children }) => <li dir="auto" className="my-1">{children}</li>,
         a: ({ children, href }) => (
           <a className="font-medium text-[var(--ncb-primary)] underline underline-offset-4" href={href} target="_blank" rel="noreferrer">
             {children}
@@ -108,7 +116,7 @@ export function MarkdownMessage({ text }: MarkdownMessageProps) {
         ),
         pre: ({ children }) => <>{children}</>,
         blockquote: ({ children }) => (
-          <blockquote className={cn('my-2 border-l-2 pl-3 text-zinc-600', 'dark:text-zinc-300')}>
+          <blockquote dir="auto" className={cn('my-2 border-s-2 ps-3 text-zinc-600', 'dark:text-zinc-300')}>
             {children}
           </blockquote>
         ),
