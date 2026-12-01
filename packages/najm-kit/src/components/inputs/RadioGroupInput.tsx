@@ -17,7 +17,7 @@ export const RadioGroupInput: React.FC<RadioGroupInputProps> = ({ value, onChang
         return (
           <div key={itemValue} className="flex items-center space-y-0">
             <RadioGroupItem value={itemValue} />
-            <Label className="text-sm font-normal peer-disabled:opacity-70 ml-1">{itemLabel}</Label>
+            <Label className="text-sm font-normal peer-disabled:opacity-70 ms-1">{itemLabel}</Label>
           </div>
         );
       })}

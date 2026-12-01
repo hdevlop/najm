@@ -12,12 +12,12 @@ interface SearchFieldProps {
 export function SearchField({ value, onChange, placeholder = 'Search...', className }: SearchFieldProps) {
   return (
     <div className={`relative ${className ?? ''}`}>
-      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+      <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
       <Input
         placeholder={placeholder}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="pl-9 text-sm"
+        className="ps-9 text-sm"
       />
     </div>
   );

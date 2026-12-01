@@ -79,7 +79,7 @@ export const DateRangeInput: React.FC<DateRangeInputProps> = ({ value, onChange,
       <Popover open={open} onOpenChange={handleOpenChange}>
         <PopoverTrigger asChild>
           {/* A real button, not a div, for the same reasons as DateInput's trigger. */}
-          <button type="button" aria-label={ariaLabel} className="w-full flex items-center cursor-pointer gap-2 justify-start text-left font-normal bg-transparent border-0 p-0 outline-none">
+          <button type="button" aria-label={ariaLabel} className="w-full flex items-center cursor-pointer gap-2 justify-start text-start font-normal bg-transparent border-0 p-0 outline-none">
             <span className={cn("flex-1 truncate text-sm cursor-pointer", shown ? "text-foreground" : "text-muted-foreground")}>
               {label}
             </span>

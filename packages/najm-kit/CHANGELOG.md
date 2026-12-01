@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Inputs follow the page's direction. `DateInput`, `DateRangeInput` and
+  `TimeRangeInput` aligned their value with `text-left`, so on an Arabic
+  (right-to-left) page the date sat on the left of its field; they align by
+  start now. `BaseInput`'s icon padding, `SearchInput`'s icon,
+  `PasswordInput`'s eye, `Combobox`'s check marks, `MultiSelect`'s chips and
+  chevron, `RadioGroup`'s labels, `FileInput`'s name and `ColorPicker`'s
+  trigger use start and end the same way. Left-to-right pages look as
+  before. A test keeps left/right classes out of the inputs.
+
 ## 3.14.3 - 2026-11-21
 
 - `NajmScroll` scrolls when it is sized by a max-height alone (`max-h-64`).

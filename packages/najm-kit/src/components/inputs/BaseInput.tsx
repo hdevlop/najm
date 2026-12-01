@@ -42,7 +42,7 @@ const inputVariants = cva(
         default: "",
         error: "",
       },
-      hasIcon: { true: "pl-8", false: "pl-3" },
+      hasIcon: { true: "ps-8", false: "ps-3" },
       disabled: { true: "cursor-not-allowed", false: "" },
     },
     defaultVariants: { variant: "default", status: "default", hasIcon: false, disabled: false },

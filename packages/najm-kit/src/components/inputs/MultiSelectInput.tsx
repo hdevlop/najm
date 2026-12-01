@@ -56,14 +56,14 @@ export const MultiSelectInput: React.FC<MultiSelectInputProps> = ({ ariaLabel, p
                 {displayedItems.map((itemValue) => (
                   <Badge key={itemValue} variant="secondary" className="text-xs px-2 py-0.5 gap-1">
                     {getItemLabel(itemValue)}
-                    {!disabled && <button type="button" onClick={(e) => { e.stopPropagation(); onChange(value.filter((v) => v !== itemValue)); }} className="ml-1 hover:text-destructive"><X className="h-3 w-3" /></button>}
+                    {!disabled && <button type="button" onClick={(e) => { e.stopPropagation(); onChange(value.filter((v) => v !== itemValue)); }} className="ms-1 hover:text-destructive"><X className="h-3 w-3" /></button>}
                   </Badge>
                 ))}
                 {remainingCount > 0 && <Badge variant="secondary" className="text-xs px-2 py-0.5">+{remainingCount} more</Badge>}
               </>
             )}
           </div>
-          {open ? <ChevronUp className="h-4 w-4 text-muted-foreground ml-2 shrink-0" /> : <ChevronDown className="h-4 w-4 text-muted-foreground ml-2 shrink-0" />}
+          {open ? <ChevronUp className="h-4 w-4 text-muted-foreground ms-2 shrink-0" /> : <ChevronDown className="h-4 w-4 text-muted-foreground ms-2 shrink-0" />}
         </BaseInput>
       </PopoverTrigger>
       <PopoverContent

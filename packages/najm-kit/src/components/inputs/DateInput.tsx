@@ -50,7 +50,7 @@ export const DateInput: React.FC<DateInputProps> = ({ value, onChange, placehold
             activation. `type="button"` keeps it from submitting the surrounding form
             when the calendar opens.
           */}
-          <button type="button" aria-label={ariaLabel} className="w-full flex items-center cursor-pointer gap-2 justify-start text-left font-normal bg-transparent border-0 p-0 outline-none">
+          <button type="button" aria-label={ariaLabel} className="w-full flex items-center cursor-pointer gap-2 justify-start text-start font-normal bg-transparent border-0 p-0 outline-none">
             <span className={cn("flex-1 truncate text-sm cursor-pointer", selected ? "text-foreground" : "text-muted-foreground")}>
               {selected ? toLabel(selected) : placeholder ?? labels.pickDate}
             </span>

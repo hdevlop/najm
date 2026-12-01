@@ -75,7 +75,7 @@ export const TimeRangeInput: React.FC<TimeRangeInputProps> = ({ value, onChange,
     <BaseInput variant={variant} status={status} bordered={bordered} borderColor={borderColor} className={className}>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
-          <button type="button" aria-label={ariaLabel} disabled={disabled} className="flex w-full cursor-pointer items-center justify-start gap-2 border-0 bg-transparent p-0 text-left font-normal outline-none disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="button" aria-label={ariaLabel} disabled={disabled} className="flex w-full cursor-pointer items-center justify-start gap-2 border-0 bg-transparent p-0 text-start font-normal outline-none disabled:cursor-not-allowed disabled:opacity-60">
             {showIcon && (icon ? <span className={iconProps.className} style={iconProps.style}>{resolveIcon(icon)}</span> : <Clock className={iconProps.className} style={iconProps.style} />)}
             <span className={cn("flex-1 truncate text-sm tabular-nums", complete ? "text-foreground" : "text-muted-foreground")}>{label}</span>
             {length !== undefined && <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs text-muted-foreground">{formatTimeRangeDuration(length, labels)}</span>}

@@ -180,13 +180,13 @@ export const ComboboxInput: React.FC<ComboboxInputProps> = ({ placeholder = "Sel
             <CommandGroup>
               {showFreeTextOption && (
                 <CommandItem key="__free_text__" value={trimmedQuery} onSelect={() => commit(trimmedQuery)} className="cursor-pointer">
-                  <Check className="mr-2 h-4 w-4 opacity-0" />
+                  <Check className="me-2 h-4 w-4 opacity-0" />
                   Use "{trimmedQuery}"
                 </CommandItem>
               )}
               {normalizedItems.map((item) => (
                 <CommandItem key={item.value} value={item.label} keywords={[item.value, item.label]} onSelect={() => commit(value === item.value ? "" : item.value)} className="cursor-pointer">
-                  <Check className={cn("mr-2 h-4 w-4", value === item.value ? "opacity-100" : "opacity-0")} />
+                  <Check className={cn("me-2 h-4 w-4", value === item.value ? "opacity-100" : "opacity-0")} />
                   {item.label}
                 </CommandItem>
               ))}

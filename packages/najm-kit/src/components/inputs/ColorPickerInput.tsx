@@ -195,7 +195,7 @@ function PopoverColorPicker({
           type="button"
           disabled={disabled}
           className={cn(
-            "flex items-center gap-3 w-full rounded-md border border-border bg-background px-3 py-2 text-left cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+            "flex items-center gap-3 w-full rounded-md border border-border bg-background px-3 py-2 text-start cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
             status === "error" && "border-destructive",
             className
           )}

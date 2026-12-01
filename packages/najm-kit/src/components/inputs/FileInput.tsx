@@ -31,7 +31,7 @@ export const FileInput: React.FC<FileInputProps> = ({ value, onChange, placehold
         {showIcon && (icon ? <span className={iconProps.className} style={iconProps.style}>{resolveIcon(icon)}</span> : <FileUp className={cn(iconProps.className)} />)}
         <Label className="flex cursor-pointer h-full justify-center items-center px-2 text-muted-foreground">Choose File</Label>
       </div>
-      <Label className="ml-2 flex-1 text-foreground">{displayFilename() || <span className="text-muted-foreground">{placeholder}</span>}</Label>
+      <Label className="ms-2 flex-1 text-foreground">{displayFilename() || <span className="text-muted-foreground">{placeholder}</span>}</Label>
     </BaseInput>
   );
 };
