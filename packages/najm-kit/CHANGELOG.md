@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 3.14.4 - 2026-12-01
 
 - Inputs follow the page's direction. `DateInput`, `DateRangeInput` and
   `TimeRangeInput` aligned their value with `text-left`, so on an Arabic
