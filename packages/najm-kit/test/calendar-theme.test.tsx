@@ -55,7 +55,7 @@ describe("Calendar theme", () => {
 describe("Calendar weeks", () => {
   test.each(["single", "range"] as const)("every %s day cell keeps its width when its day is hidden", (mode) => {
     const { container } = render(
-      <Calendar mode={mode} numberOfMonths={2} defaultMonth={new Date(2026, 11, 1)} />,
+      <Calendar mode={mode} numberOfMonths={2} defaultMonth={new Date(2026, 11, 1)} showOutsideDays={false} />,
     )
 
     const hidden = container.querySelectorAll("td[data-hidden]")
@@ -65,5 +65,35 @@ describe("Calendar weeks", () => {
     }
     const firstWeek = container.querySelector("tbody tr")!
     expect(firstWeek.children).toHaveLength(7)
+  })
+})
+
+// Like a desktop calendar: the neighbouring months' days fill the first and
+// last weeks, muted and clickable, and every month has six weeks.
+describe("Calendar outside days", () => {
+  const dayNumbers = (row: Element) => [...row.querySelectorAll("td")].map((cell) => cell.textContent?.trim())
+
+  test.each(["single", "range"] as const)("%s mode shows the neighbouring months' days in six weeks", (mode) => {
+    const { container } = render(<Calendar mode={mode} numberOfMonths={2} defaultMonth={new Date(2026, 11, 1)} />)
+
+    const [december, january] = [...container.querySelectorAll("table")]
+    // 1 December 2026 is a Tuesday; 1 January 2027 a Friday.
+    expect(dayNumbers(december.querySelector("tbody tr")!)).toEqual(["29", "30", "1", "2", "3", "4", "5"])
+    expect(dayNumbers(january.querySelector("tbody tr")!)).toEqual(["27", "28", "29", "30", "31", "1", "2"])
+    expect(december.querySelectorAll("tbody tr")).toHaveLength(6)
+    expect(january.querySelectorAll("tbody tr")).toHaveLength(6)
+
+    const outside = december.querySelector("td[data-outside]")!
+    expect(outside.className).toContain("text-muted-foreground")
+    expect(outside.querySelector("button")).toBeTruthy()
+  })
+
+  test("a calendar can still hide them", () => {
+    const { container } = render(
+      <Calendar numberOfMonths={2} defaultMonth={new Date(2026, 11, 1)} showOutsideDays={false} fixedWeeks={false} />,
+    )
+    const december = container.querySelector("table")!
+    expect(december.querySelector("td[data-outside] button")).toBeNull()
+    expect(december.querySelectorAll("tbody tr")).toHaveLength(5)
   })
 })

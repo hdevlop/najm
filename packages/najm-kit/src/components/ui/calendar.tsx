@@ -28,7 +28,11 @@ const rangeClassNames = {
 }
 
 function Calendar(props: Record<string, any>) {
-  const { className, classNames, formatters, labels, mode = "single", ...rest } = props
+  // Like most desktop calendars, every month shows six full weeks, the
+  // neighbouring months' days in muted text and still clickable: the grid
+  // never starts on a gap and keeps one height as the month changes.
+  // Either can be turned off per calendar.
+  const { className, classNames, formatters, labels, mode = "single", showOutsideDays = true, fixedWeeks = true, ...rest } = props
   const themeMode = useNajmThemeMode()
   // Month, weekday and day labels follow the active locale when a format
   // provider is mounted; without one, react-day-picker keeps its English.
@@ -42,6 +46,8 @@ function Calendar(props: Record<string, any>) {
   return (
     <DayPicker
       mode={mode}
+      showOutsideDays={showOutsideDays}
+      fixedWeeks={fixedWeeks}
       formatters={{ ...localeFormatters, ...formatters }}
       labels={{ labelPrevious: () => kitLabels.previousMonth, labelNext: () => kitLabels.nextMonth, ...localeLabels, ...labels }}
       classNames={{
