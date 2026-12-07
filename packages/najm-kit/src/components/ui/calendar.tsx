@@ -17,7 +17,7 @@ const rangeClassNames = {
   // Several months share one nav; pin its arrows beside the first and last captions.
   button_previous: cn(buttonVariants({ variant: "ghost", size: "icon" }), "size-7 bg-transparent p-0 opacity-50 hover:opacity-100 absolute left-1 top-0 z-10"),
   button_next: cn(buttonVariants({ variant: "ghost", size: "icon" }), "size-7 bg-transparent p-0 opacity-50 hover:opacity-100 absolute right-1 top-0 z-10"),
-  day: "relative p-0 text-center text-sm focus-within:relative focus-within:z-20",
+  day: "relative size-8 p-0 text-center text-sm focus-within:relative focus-within:z-20",
   day_button: "size-8 cursor-pointer rounded-md p-0 font-normal disabled:cursor-not-allowed",
   selected: "",
   range_start: "rounded-l-md bg-primary/15 [&>button]:bg-primary [&>button]:text-primary-foreground",
@@ -65,7 +65,11 @@ function Calendar(props: Record<string, any>) {
         weekdays: "flex",
         weekday: "text-muted-foreground rounded-md w-8 font-normal text-[0.8rem]",
         week: "flex w-full mt-2",
-        day: "relative p-0 text-center text-sm focus-within:relative focus-within:z-20 [&:has([aria-selected])]:bg-accent",
+        // The cell owns its width. A hidden outside day (several months shown)
+        // renders an empty cell with no button; sized by its button it would
+        // collapse in the flex week and slide the first days under the wrong
+        // weekday.
+        day: "relative size-8 p-0 text-center text-sm focus-within:relative focus-within:z-20 [&:has([aria-selected])]:bg-accent",
         day_button: "size-8 cursor-pointer p-0 font-normal aria-selected:bg-primary aria-selected:text-primary-foreground disabled:cursor-not-allowed",
         selected: "bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground focus:bg-primary focus:text-primary-foreground rounded-md",
         today: "bg-accent text-accent-foreground rounded-md",

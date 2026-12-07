@@ -48,3 +48,22 @@ describe("Calendar theme", () => {
     }
   })
 })
+
+// With several months, react-day-picker hides the other month's days and
+// renders their cells empty. A cell sized only by its button collapsed in the
+// flex week, so 1 December 2026, a Tuesday, sat under Sunday.
+describe("Calendar weeks", () => {
+  test.each(["single", "range"] as const)("every %s day cell keeps its width when its day is hidden", (mode) => {
+    const { container } = render(
+      <Calendar mode={mode} numberOfMonths={2} defaultMonth={new Date(2026, 11, 1)} />,
+    )
+
+    const hidden = container.querySelectorAll("td[data-hidden]")
+    expect(hidden.length).toBeGreaterThan(0)
+    for (const cell of container.querySelectorAll("td[role=gridcell]")) {
+      expect(cell.className).toContain("size-8")
+    }
+    const firstWeek = container.querySelector("tbody tr")!
+    expect(firstWeek.children).toHaveLength(7)
+  })
+})
