@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.14.5 - 2026-12-07
+
+- Calendar weeks line up with their weekdays when several months are shown.
+  react-day-picker hides the other month's days and leaves their cells empty;
+  a cell took its width from its day button, so an empty one collapsed and
+  the month's first days slid under the wrong weekday (1 December 2026, a
+  Tuesday, under Sunday). Day cells are now a fixed size in single and range
+  mode.
+
 ## 3.14.4 - 2026-12-01
 
 - Inputs follow the page's direction. `DateInput`, `DateRangeInput` and

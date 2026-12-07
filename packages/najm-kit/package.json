@@ -1,6 +1,6 @@
 {
   "name": "najm-kit",
-  "version": "3.14.4",
+  "version": "3.14.5",
   "license": "MIT",
   "type": "module",
   "description": "Reusable React UI component package for Najm framework",
