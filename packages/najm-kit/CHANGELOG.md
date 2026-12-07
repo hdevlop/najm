@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.14.6 - 2026-12-07
+
+- Calendars show the neighbouring months' days, as a desktop calendar does.
+  The first and last weeks are filled with the previous and next months'
+  days in muted text, still clickable, and every month shows six weeks, so
+  two months side by side have the same height and the popover keeps its
+  size as the month changes. This applies to `Calendar`, `DateInput` and
+  `DateRangeInput`; pass `showOutsideDays={false}` or `fixedWeeks={false}`
+  to a `Calendar` to turn either off.
+
 ## 3.14.5 - 2026-12-07
 
 - Calendar weeks line up with their weekdays when several months are shown.
