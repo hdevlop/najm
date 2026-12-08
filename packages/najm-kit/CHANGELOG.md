@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.14.8 - 2026-12-08
+
+- The click that closes an open select now reaches what it was on. While a
+  list is open the page takes no pointer events, so a click beside it closed
+  the list and went nowhere: the button, field or other select under the
+  pointer had to be clicked again. On release the press is now played again
+  on the element under the pointer, so a button is clicked, a field focused
+  and another select opened at once. A drag, a touch, and a press a page's
+  own `onPointerDownOutside` prevents are left alone.
+
 ## 3.14.7 - 2026-12-08
 
 - A select no longer picks an item with the release of the click that
