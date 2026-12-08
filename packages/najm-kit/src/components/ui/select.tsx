@@ -48,6 +48,25 @@ function SelectScrollDownButton({ className, ...props }: React.ComponentProps<ty
     </SelectPrimitive.ScrollDownButton>
   )
 }
+/**
+ * Whether the press now ending began in the open list. Radix picks an item on
+ * a mouse's pointerup, so a list opened by a press on the trigger picked the
+ * item the release fell on whenever the list opened under the pointer (pushed
+ * over its trigger near the edge of the screen). An item is now picked by a
+ * press and release on it, never by the release of the press that opened it.
+ */
+const SelectPressContext = React.createContext<React.RefObject<boolean> | null>(null)
+
+/** The list's items, remounted at each opening, so every opening starts with no press in it. */
+function SelectList({ children }: { children: React.ReactNode }) {
+  const pressed = React.useRef(false)
+  return (
+    <SelectPressContext.Provider value={pressed}>
+      <div className="p-1" onPointerDown={() => { pressed.current = true }}>{children}</div>
+    </SelectPressContext.Provider>
+  )
+}
+
 function SelectContent({ className, children, position = "popper", style, ...props }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   const container = React.useContext(NajmThemeContainerCtx);
   const recipe = useNajmComponentStyle("select");
@@ -89,7 +108,7 @@ function SelectContent({ className, children, position = "popper", style, ...pro
             position === "popper" && "h-[var(--radix-select-trigger-height)] w-full min-w-[var(--radix-select-trigger-width)]",
           )}
         >
-          <div className="p-1">{children}</div>
+          <SelectList>{children}</SelectList>
         </SelectPrimitive.Viewport>
       </SelectPrimitive.Content>
     </SelectPrimitive.Portal>
@@ -98,10 +117,19 @@ function SelectContent({ className, children, position = "popper", style, ...pro
 function SelectLabel({ className, ...props }: React.ComponentProps<typeof SelectPrimitive.Label>) {
   return <SelectPrimitive.Label data-slot="select-label" className={cn("text-muted-foreground px-2 py-1.5 text-xs", className)} {...props} />
 }
-function SelectItem({ className, children, ...props }: React.ComponentProps<typeof SelectPrimitive.Item>) {
+function SelectItem({ className, children, onPointerUp, ...props }: React.ComponentProps<typeof SelectPrimitive.Item>) {
+  const pressed = React.useContext(SelectPressContext)
   return (
     <SelectPrimitive.Item
       data-slot="select-item"
+      onPointerUp={(event) => {
+        // The release of the press that opened the list: Radix skips a prevented pointerup.
+        if (pressed && !pressed.current && event.pointerType === "mouse") {
+          event.preventDefault()
+          return
+        }
+        onPointerUp?.(event)
+      }}
       className={cn("focus:bg-accent focus:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground relative flex w-full cursor-pointer items-center gap-2 rounded-sm py-1.5 pe-8 ps-2 text-sm outline-none select-none data-[disabled]:pointer-events-none data-[disabled]:cursor-not-allowed data-[disabled]:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2", className)}
       {...props}
     >
