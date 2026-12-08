@@ -67,7 +67,49 @@ function SelectList({ children }: { children: React.ReactNode }) {
   )
 }
 
-function SelectContent({ className, children, position = "popper", style, ...props }: React.ComponentProps<typeof SelectPrimitive.Content>) {
+/** What takes the focus a pressed element would: the field, button or link it is, or is in. */
+const FOCUSABLE = 'input:not([disabled]),textarea:not([disabled]),select:not([disabled]),button:not([disabled]),a[href],[tabindex]:not([tabindex="-1"]),[contenteditable]:not([contenteditable="false"])'
+
+/**
+ * The press that closes an open list reaches what it was on. While a list is
+ * open Radix keeps the page from taking pointer events, so a press outside it
+ * lands on the page itself: the list closes, and the click that press ends in
+ * goes to the page too (the element pressed and the one released over have
+ * only the page in common), so the button, field or select under the pointer
+ * never sees it and must be pressed again. Once the list is gone, on release,
+ * the press is played again on the element under the pointer.
+ */
+function passPressThrough(event: CustomEvent<{ originalEvent: PointerEvent }>) {
+  const press = event.detail.originalEvent
+  // A touch already ends in a click on its target (Radix closes the list on that click).
+  if (press.pointerType === "touch" || press.button !== 0) return
+  const doc = (press.target as Node | null)?.ownerDocument ?? document
+  // Only a press the closed-off page swallowed: one on an element still taking events has worked.
+  if (press.target !== doc.documentElement && press.target !== doc.body) return
+  const release = (up: PointerEvent) => {
+    // Gone before the press is played again, whose own release must not come back here.
+    doc.removeEventListener("pointerup", release, true)
+    // A drag is no click.
+    if (Math.abs(up.clientX - press.clientX) > 10 || Math.abs(up.clientY - press.clientY) > 10) return
+    const target = doc.elementFromPoint(press.clientX, press.clientY) as HTMLElement | null
+    if (!target || target === doc.documentElement || target === doc.body) return
+    const init = {
+      bubbles: true, cancelable: true, composed: true, view: doc.defaultView,
+      clientX: press.clientX, clientY: press.clientY, screenX: press.screenX, screenY: press.screenY,
+      button: 0, buttons: 1, pointerId: press.pointerId, pointerType: press.pointerType, isPrimary: true,
+      ctrlKey: press.ctrlKey, shiftKey: press.shiftKey, altKey: press.altKey, metaKey: press.metaKey,
+    }
+    // A prevented press (another select's trigger opening its list) takes care of the focus itself.
+    const pressed = target.dispatchEvent(new PointerEvent("pointerdown", init)) && target.dispatchEvent(new MouseEvent("mousedown", init))
+    if (pressed) target.closest<HTMLElement>(FOCUSABLE)?.focus()
+    target.dispatchEvent(new PointerEvent("pointerup", { ...init, buttons: 0 }))
+    target.dispatchEvent(new MouseEvent("mouseup", { ...init, buttons: 0 }))
+    target.click()
+  }
+  doc.addEventListener("pointerup", release, { capture: true, once: true })
+}
+
+function SelectContent({ className, children, position = "popper", style, onPointerDownOutside, ...props }: React.ComponentProps<typeof SelectPrimitive.Content>) {
   const container = React.useContext(NajmThemeContainerCtx);
   const recipe = useNajmComponentStyle("select");
   const contentSlot = recipe?.slots?.content;
@@ -99,6 +141,10 @@ function SelectContent({ className, children, position = "popper", style, ...pro
         )}
         style={{ ...recipeStyle, ...style }}
         position={position}
+        onPointerDownOutside={(event) => {
+          onPointerDownOutside?.(event)
+          if (!event.defaultPrevented) passPressThrough(event)
+        }}
         {...props}
       >
         <SelectPrimitive.Viewport
