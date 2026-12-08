@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.14.7 - 2026-12-08
+
+- A select no longer picks an item with the release of the click that
+  opened it. Radix lets that release through once the pointer has moved
+  more than 10px, so a list opened under a moving pointer picked whatever
+  item the release fell on. An item is now picked only by a press and
+  release inside the list; keyboard and touch are unchanged.
+
 ## 3.14.6 - 2026-12-07
 
 - Calendars show the neighbouring months' days, as a desktop calendar does.
