@@ -72,7 +72,17 @@ export interface StorageConfig {
   blockedExtensions?: string[];
   /** Listen to 'namespace:deleted' events and cascade-delete files (default: true) */
   enableCascadeDelete?: boolean;
-  /** HTTP Cache-Control max-age in seconds for served files (default: 31536000) */
+  /**
+   * `Cache-Control` sent with every served file and preview. Default
+   * `'private, no-store'`: neither a shared cache nor the browser keeps a copy,
+   * which is what files served behind guards need. Public assets opt in, for
+   * example `'public, max-age=31536000, immutable'`; a function decides per file.
+   */
+  cacheControl?: string | ((file: { namespace: string; filePath: string }) => string);
+  /**
+   * @deprecated Use `cacheControl`. When set and `cacheControl` is not, files
+   * and previews are sent with `public, max-age=<cacheMaxAge>`, as before 4.2.
+   */
   cacheMaxAge?: number;
   /**
    * URL prefix prepended to serve paths returned by getServePath() and processFile().

@@ -29,7 +29,9 @@ const mergeConfig = (config: StorageConfig): Required<Pick<StorageConfig, 'provi
   allowedCategories: config.allowedCategories,
   blockedExtensions: config.blockedExtensions,
   enableCascadeDelete: config.enableCascadeDelete ?? true,
-  cacheMaxAge: config.cacheMaxAge ?? 31536000,
+  // No default lifetime: without either option, files are not cached (StorageService.cacheControlFor).
+  cacheControl: config.cacheControl,
+  cacheMaxAge: config.cacheMaxAge,
   studio: config.studio ?? false,
   preview: {
     enabled: config.preview?.enabled ?? false,

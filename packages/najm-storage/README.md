@@ -164,6 +164,9 @@ route guards.
 
 Other default protections:
 
+- served files and previews are sent with `Cache-Control: private, no-store`,
+  so neither a shared cache nor the browser keeps a copy. Public assets opt in
+  with `cacheControl` (see Configuration)
 - paths are normalized and reject traversal, null bytes, malformed encodings,
   absolute paths, and empty paths
 - uploads default to 10 MB max size
@@ -238,6 +241,21 @@ server.use(storage({
   allowedMimeTypes: ['image/*', 'application/pdf'],
 }));
 ```
+
+`cacheControl` sets the `Cache-Control` of served files and previews. It
+defaults to `'private, no-store'`. Opt public assets into caching with a string,
+or decide per file:
+
+```ts
+storage({
+  guards: [],
+  cacheControl: ({ namespace }) =>
+    namespace === 'logos' ? 'public, max-age=31536000, immutable' : 'private, no-store',
+});
+```
+
+The deprecated `cacheMaxAge` still sends `public, max-age=<seconds>` when it is
+set and `cacheControl` is not.
 
 To use the React UI, import the studio from the parent package:
 

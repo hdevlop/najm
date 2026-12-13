@@ -1,5 +1,17 @@
 # Changelog
 
+## 4.2.0 - 2026-12-13
+
+- Served files and previews are sent with `Cache-Control: private, no-store`
+  by default. They used to be `public, max-age=31536000`, so a shared cache
+  could keep a file fetched with credentials and a browser kept it for a year.
+- `cacheControl`: the header to send instead, as a string or a function of
+  `{ namespace, filePath }`. Public assets opt into caching here, for example
+  `'public, max-age=31536000, immutable'`.
+- `cacheMaxAge` is deprecated. When it is set and `cacheControl` is not, files
+  and previews are still sent with `public, max-age=<cacheMaxAge>`. Previews
+  used to ignore it.
+
 ## 4.1.0 - 2026-11-17
 
 - `validator`: a `StorageValidator` subclass that replaces it wherever it is

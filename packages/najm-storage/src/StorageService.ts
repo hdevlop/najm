@@ -150,15 +150,28 @@ export class StorageService {
     const data = await this.get(target.namespace, target.filePath);
     const fileData = this.validator.ensureFileExists(data, target.filePath);
     const mimeType = this.validator.resolveMimeType(null, target.filePath);
-    const cacheMaxAge = this.config.cacheMaxAge ?? 31536000;
 
     return new Response(new Uint8Array(fileData), {
       headers: {
         'Content-Type': mimeType,
         'Content-Length': String(fileData.length),
-        'Cache-Control': `public, max-age=${cacheMaxAge}`,
+        'Cache-Control': this.cacheControlFor(target.namespace, target.filePath),
       },
     });
+  }
+
+  /**
+   * The `Cache-Control` of a served file or preview: `cacheControl`, else the
+   * deprecated `cacheMaxAge` as public caching, else nothing kept. Storage
+   * routes usually sit behind guards, and a `public` response may be stored by
+   * a shared cache even when the request carried credentials.
+   */
+  private cacheControlFor(namespace: string, filePath: string): string {
+    const { cacheControl, cacheMaxAge } = this.config;
+    if (typeof cacheControl === 'function') return cacheControl({ namespace, filePath });
+    if (cacheControl) return cacheControl;
+    if (cacheMaxAge !== undefined) return `public, max-age=${cacheMaxAge}`;
+    return 'private, no-store';
   }
 
   async servePreview(namespace: string, rawPath: string, opts: PreviewOptions): Promise<Response | null> {
@@ -176,7 +189,7 @@ export class StorageService {
     return new Response(data as any, {
       headers: {
         'Content-Type': contentType,
-        'Cache-Control': 'public, max-age=31536000',
+        'Cache-Control': this.cacheControlFor(target.namespace, target.filePath),
       },
     });
   }
