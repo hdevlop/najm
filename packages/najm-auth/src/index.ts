@@ -53,6 +53,8 @@ export * from './roles';
 export * from './ownership';
 export * from './shared';
 export * from './tokens';
+// Not part of TokenModule: the plugin registers it, or the application's replacement.
+export * from './tokens/AccountAccessPolicy';
 export * from './users';
 export * from './credentialSetup';
 

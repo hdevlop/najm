@@ -14,6 +14,7 @@ import * as UserModule from './users';
 import * as RoleModule from './roles';
 import * as PermissionModule from './permissions';
 import * as TokenModule from './tokens';
+import { AccountAccessPolicy } from './tokens/AccountAccessPolicy';
 import { ScopeContext } from './ownership';
 import { cookies, type CookiePluginConfig } from 'najm-cookies';
 import { i18n, I18N_CONTRIBUTIONS } from 'najm-i18n';
@@ -282,8 +283,9 @@ export const defaultAuthCookieConfig = (config?: AuthPluginConfig): CookiePlugin
   return protocol === 'http:' && isLoopbackHost(hostname) ? { secure: false } : undefined;
 };
 
-export const auth = (config?: AuthPluginConfig) =>
-  plugin('auth')
+export const auth = (config?: AuthPluginConfig) => {
+  const accountAccess = config?.accountAccess ?? AccountAccessPolicy;
+  const builder = plugin('auth')
     .version('1.0.0')
     .depends(
       configurableDependency(config, 'cache', 'cache', cache),
@@ -308,8 +310,13 @@ export const auth = (config?: AuthPluginConfig) =>
       TokenModule,
       CREDENTIAL_SETUP_MODULE,
       ScopeContext,
+      accountAccess,
     )
     .config(AUTH_CONFIG, resolveAuthConfig(config))
     .set(AUTH_SCHEMA, selectAuthSchema(config))
-    .set(AUTH_ENCRYPTION_KEY, config?.encryptionKey ?? null)
-    .build();
+    .set(AUTH_ENCRYPTION_KEY, config?.encryptionKey ?? null);
+
+  // TokenService injects AccountAccessPolicy by class; the alias hands it the replacement.
+  if (accountAccess !== AccountAccessPolicy) builder.alias(AccountAccessPolicy, accountAccess);
+  return builder.build();
+};

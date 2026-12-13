@@ -20,6 +20,7 @@ import { OAuthFlowError } from '../src/oauth/types';
 import { GoogleOAuthProvider } from '../src/oauth/google/GoogleOAuthProvider';
 import { GoogleTokenVerifier } from '../src/oauth/google/GoogleTokenVerifier';
 import { authSchema } from '../src/schema/sqlite';
+import { OAUTH_ACCOUNT_REFUSED, accountAccessRefused } from '../src/tokens/AccountAccessPolicy';
 
 const encryptionKey = '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef';
 const jwtConfig = {
@@ -576,6 +577,7 @@ describe('shared session issuance', () => {
     const calls: string[] = [];
     const service = new AuthSessionService({
       getSessionVersion: async () => 3,
+      assertAccountAccess: async () => { calls.push('access'); },
       deleteExpiredSessions: async () => { calls.push('prune'); },
       generateTokens: async () => ({
         accessToken: 'access',
@@ -601,7 +603,7 @@ describe('shared session issuance', () => {
     } as any);
     expect(result).toMatchObject({ accessToken: 'access', refreshToken: 'refresh' });
     expect(result).not.toHaveProperty('tokenFamily');
-    expect(calls).toEqual(['prune', 'last-login', 'refresh:refresh', 'session:3']);
+    expect(calls).toEqual(['access', 'prune', 'last-login', 'refresh:refresh', 'session:3']);
   });
 });
 
@@ -650,6 +652,32 @@ describe('OAuth callback orchestration', () => {
     expect(url.searchParams.get('returnTo')).toBe('/dashboard');
     expect(redirect).not.toContain('code=');
     expect(redirect).not.toContain('token');
+  });
+
+  test('an account the access policy refuses returns to sign-in with oauth_account_refused', async () => {
+    const service = new OAuthService(
+      {
+        consume: () => ({
+          provider: 'google' as const, intent: 'login' as const, state: 'state', nonce: 'nonce',
+          codeVerifier: 'verifier', returnTo: '/dashboard', createdAt: Date.now(),
+        }),
+        validateReturnTo: (value: string) => value,
+      } as any,
+      {
+        exchange: async () => ({ provider: 'google', providerAccountId: 'sub', email: 'user@example.com', emailVerified: true }),
+      } as any,
+      {} as any,
+      { resolveForLogin: async () => ({ id: 'user-1', email: 'user@example.com', status: 'active' }) } as any,
+      { establish: async () => accountAccessRefused('This portal is closed') } as any,
+      {} as any,
+      {} as any,
+    );
+    (service as any).config = resolvedConfig;
+    (service as any).logger = { warn() { } };
+
+    const url = new URL(await service.finishGoogleCallback({ code: 'code', state: 'state' }));
+    expect(url.searchParams.get('oauthError')).toBe(OAUTH_ACCOUNT_REFUSED);
+    expect(url.toString()).not.toContain('portal');
   });
 });
 

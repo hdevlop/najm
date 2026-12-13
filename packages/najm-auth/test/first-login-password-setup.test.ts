@@ -526,6 +526,7 @@ describe('session establishment refuses a required user', () => {
     const service = new AuthSessionService(
       {
         getSessionVersion: async () => 1,
+        assertAccountAccess: async () => undefined,
         deleteExpiredSessions: async () => { minted.push('prune'); },
         generateTokens: async () => {
           minted.push('tokens');

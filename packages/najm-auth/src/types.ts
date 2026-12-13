@@ -13,6 +13,7 @@ import type {
   CredentialSetupConfig,
   ResolvedCredentialSetupConfig,
 } from './credentialSetup/types';
+import type { AccountAccessPolicyClass } from './tokens/AccountAccessPolicy';
 
 /**
  * JWT configuration for token generation and verification
@@ -282,6 +283,13 @@ export type AuthPluginConfig = {
    * a user has a durable setup requirement.
    */
   credentialSetup?: CredentialSetupConfig;
+  /**
+   * Who may hold a session beyond account status: a subclass of
+   * `AccountAccessPolicy`, asked at sign-in, at every refresh and on every
+   * bearer request. It is resolved from the container, so it may inject
+   * application services. The default allows every active account.
+   */
+  accountAccess?: AccountAccessPolicyClass;
   /*
    * Auth depends on the cache, cookies, validation, rate-limit and email
    * plugins. The first plugin of a name to register wins, and auth builds its

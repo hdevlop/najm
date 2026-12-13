@@ -16,6 +16,7 @@ import { PASSWORD_SETUP_PURPOSE } from '../credentialSetup/types';
 import { storedTimeMs } from '../shared/storedTime';
 import { Err } from 'najm-core';
 import { credentialFingerprint } from '../auth/credentialState';
+import { AccountAccessPolicy, accountAccessRefused } from './AccountAccessPolicy';
 
 export type SetPasswordTokenType = 'reset' | 'invite';
 
@@ -69,7 +70,33 @@ export class TokenService {
     // below builds the same service over the same cache and repository, so
     // there is exactly one implementation of invalidation either way.
     private sessions?: SessionInvalidationService,
+    // Optional for the same reason; without one, every active account may
+    // hold a session.
+    private accountAccess?: AccountAccessPolicy,
   ) { }
+
+  /**
+   * The application's account-access policy on a loaded account record:
+   * null to allow, or the localized refusal. Asked at session establishment,
+   * refresh, recovery and every bearer request; see AccountAccessPolicy.
+   */
+  private async accountRefusal(user: { id: string; role?: unknown }): Promise<string | null> {
+    if (!this.accountAccess) return null;
+    const role = typeof user.role === 'string' ? user.role : null;
+    const key = await this.accountAccess.refusal({ id: user.id, role });
+    return key ? this.t(key) : null;
+  }
+
+  /**
+   * Refuses, with 403 and ACCOUNT_ACCESS_REFUSED, an account the policy does
+   * not let hold a session. Called before a session is established.
+   */
+  async assertAccountAccess(userId: string): Promise<void> {
+    const user = await this.tokenRepository.getUser(userId);
+    if (!user) return Err(this.t('errors.tokenVerificationFailed'), 401);
+    const refusal = await this.accountRefusal(user);
+    if (refusal) accountAccessRefused(refusal);
+  }
 
   /** The shared invalidation contract — see SessionInvalidationService. */
   private get invalidation(): SessionInvalidationService {
@@ -326,7 +353,10 @@ export class TokenService {
     const token = this.extractAccessToken(auth);
     const { userId } = await this.verifyAccessToken(token);
 
-    return this.requireActiveUser(await this.getUserById(userId));
+    const user = this.requireActiveUser(await this.getUserById(userId));
+    const refusal = await this.accountRefusal(user);
+    if (refusal) accountAccessRefused(refusal);
+    return user;
   }
 
   /**
@@ -754,6 +784,14 @@ export class TokenService {
     if (!user || user.status !== 'active') {
       await this.revokeFamily(tokenFamily);
       this.rejectRefreshSession();
+    }
+
+    // The policy ends the session the same way, but says why.
+    const refusal = await this.accountRefusal(user);
+    if (refusal) {
+      await this.revokeFamily(tokenFamily);
+      this.clearRefreshSessionCookies();
+      accountAccessRefused(refusal);
     }
 
     // Covers refresh and signed-session recovery alike: a requirement marked

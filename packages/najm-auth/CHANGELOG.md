@@ -1,5 +1,22 @@
 # Changelog
 
+## 6.15.0 - 2026-12-13
+
+- `auth({ accountAccess })` takes a subclass of `AccountAccessPolicy` that
+  decides whether an active account may hold a session at all: for example,
+  an application that closes one role's portal. It is asked when a session is
+  established (password and OAuth sign-in), on every refresh and session
+  recovery, and on every bearer request, MCP included. A refusal answers 403
+  with the code `AUTH_ACCOUNT_ACCESS_REFUSED` and the policy's message key,
+  translated in the `auth` namespace. A refused refresh also ends that session
+  family. An OAuth sign-in returns to the sign-in page with
+  `oauthError=oauth_account_refused`.
+- The policy is resolved from the container, so it may inject application
+  services. The default allows every active account, so nothing changes
+  without the option. The signed session cookie is not re-checked: as with a
+  status change, the application ends the sessions a policy change affects
+  (`SessionInvalidationService.invalidateUser`).
+
 ## 6.14.0 - 2026-11-16
 
 - `auth({ cookies })` configures the `cookies()` plugin auth registers when the

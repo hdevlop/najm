@@ -161,6 +161,33 @@ this.app.use('*', async (c, next) => {
 - **USER contract:** every resolution path guarantees at least the `AuthUser` fields (`id`, `email`, plus `name`/`role`/`status`/`permissions` when known). DB-backed paths include more; guards and handlers must not rely on fields outside `AuthUser`.
 - Falls through on failure — protected routes enforce via `@isAuth()`.
 
+### Account-access policy (`auth({ accountAccess })`)
+
+An application that refuses some active accounts (a closed portal, a
+suspended tenant) subclasses `AccountAccessPolicy` and passes it as
+`accountAccess`. The plugin registers it in place of the default, which allows
+everyone, so it may inject the application's services.
+
+```typescript
+@Injectable()
+class PortalPolicy extends AccountAccessPolicy {
+  constructor(private portals: PortalSettings) { super(); }
+  async refusal({ role }: AccountAccessSubject) {
+    return role && !(await this.portals.isOpen(role)) ? 'errors.portalClosed' : null;
+  }
+}
+
+auth({ accountAccess: PortalPolicy });
+```
+
+`refusal` returns null, or a message key in the `auth` namespace. It is asked
+when a session is established, on every refresh and recovery, and on every
+bearer request (MCP included), so cache what it reads. A refusal is 403 with
+code `AUTH_ACCOUNT_ACCESS_REFUSED`; a refused refresh revokes its family, and
+an OAuth sign-in redirects with `oauthError=oauth_account_refused`. The signed
+session cookie is not re-checked, so when the policy starts refusing someone,
+end their sessions with `SessionInvalidationService.invalidateUser`.
+
 ### Access Token Verification ([TokenService.verifyAccessToken](packages/najm-auth/src/tokens/TokenService.ts#L54))
 
 Three gates must all pass:

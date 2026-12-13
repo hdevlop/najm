@@ -5,6 +5,7 @@ import { CredentialSetupRequirementService } from '../credentialSetup/Credential
 import { CREDENTIAL_SETUP_CODES } from '../credentialSetup/errors';
 import { PASSWORD_SETUP_PURPOSE } from '../credentialSetup/types';
 import { TokenService } from '../tokens/TokenService';
+import { ACCOUNT_ACCESS_REFUSED, OAUTH_ACCOUNT_REFUSED } from '../tokens/AccountAccessPolicy';
 import type { AuthConfig, OAuthProvider } from '../types';
 import { UserService } from '../users/UserService';
 import { GitHubOAuthProvider } from './github/GitHubOAuthProvider';
@@ -200,6 +201,9 @@ export class OAuthService {
 
   private publicErrorCode(error: unknown): string {
     if (error instanceof OAuthFlowError) return error.oauthCode;
+    // The policy's message stays on the server: the redirect carries a code
+    // the sign-in page translates.
+    if (Err.hasCode(error, ACCOUNT_ACCESS_REFUSED)) return OAUTH_ACCOUNT_REFUSED;
     if (error instanceof Error && /^oauth_[a-z0-9_]+$/.test(error.message)) return error.message;
     return 'oauth_provider_error';
   }

@@ -36,7 +36,9 @@ export class AuthSessionService {
 
     // Central chokepoint: every path that would mint a normal session goes
     // through here, so one check covers password login, OAuth, and anything an
-    // application adds later.
+    // application adds later. The identity is proven by now, so a refusal
+    // tells nothing to someone who does not hold the account.
+    await this.tokenService.assertAccountAccess(user.id);
     if (await this.credentialSetupRequirements?.isRequired(user.id, PASSWORD_SETUP_PURPOSE)) {
       credentialSetupError(
         CREDENTIAL_SETUP_CODES.REQUIRED,
