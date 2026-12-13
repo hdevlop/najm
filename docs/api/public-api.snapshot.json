@@ -46,6 +46,7 @@
       "export * from './ownership';",
       "export * from './shared';",
       "export * from './tokens';",
+      "export * from './tokens/AccountAccessPolicy';",
       "export * from './users';",
       "export * from './credentialSetup';",
       "export { authSchema } from './schema';",
