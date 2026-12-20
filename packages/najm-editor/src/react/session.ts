@@ -100,6 +100,8 @@ export class EditorSession {
   selection: DocumentSelection | null = null;
   /** Whether `document` was found right: nothing is made from one that was not. */
   right = false;
+  /** The host `document` was found right for: another one checks it again, its rules may not be the same. */
+  checkedWith: EditorHost | null = null;
   /**
    * Counts the times the editor itself put the selection somewhere, and the
    * text it put it in. What the browser selected is never put back: it may
@@ -137,9 +139,10 @@ export class EditorSession {
   // ---- The host's document --------------------------------------------------
 
   /** The value just shown. Like a controlled field's, it is the host's word: a change it did not keep is undone here too. */
-  sync(value: EditorDocument, right: boolean) {
+  sync(value: EditorDocument, right: boolean, host: EditorHost) {
     const { awaited } = this;
     this.right = right;
+    this.checkedWith = right ? host : null;
     // A field that was not drawn does not take the focus later.
     this.wantsFocus = false;
     this.awaited = null;

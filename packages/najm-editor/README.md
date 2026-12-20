@@ -159,6 +159,10 @@ const problems = await pages.current.print(); // [] once it has gone to the prin
 if (problems.length && agreed) await pages.current.print({ anyway: true });
 ```
 
+A document that is not right is never printed: `print` fails at once with a
+`DocumentError`, and the editor's `print()` gives `false`. Pages taken away
+while a print waits for them fail it with an `AbortError`.
+
 - The editor, the preview and the paper share one layout. A text is cut between
   two lines, a table between two rows with its header repeated, and rows joined
   by a cell stay together while a page can hold them.
@@ -212,6 +216,14 @@ const { status, dirty, flush } = useAutosave(value, (document) => save(document)
 One save at a time. `status` is `saved`, `dirty`, `saving` or `failed`. An
 answer speaks only of the document it was sent: what was written since is still
 to save. After a failure the edits stay, and go with the next one or `flush`.
+
+When the same component goes from one document to another, give it `key`, the
+document's id. What the last one had not saved is then sent with that one's own
+`save`, never with the next one's, and the next one starts saved:
+
+```tsx
+const autosave = useAutosave(value, (document) => save(id, document), { key: id });
+```
 
 To undo after the document is opened again, keep the steps beside it. Take them
 when the save begins:
@@ -333,7 +345,10 @@ const { bytes, notices: changed } = await exportDocx(letter, { host, title: 'Let
   how deep it goes. Each is checked before the work it bounds.
 - **A host's own blocks** are written as their `text`, and said. One that has
   none, or that the host does not know, stops the export (`locked`) unless
-  `leaveOut` is set. `extensions`, keyed by type, does more for each:
+  `leaveOut` is set. So does a picture that cannot be read, or that is of a kind
+  Word does not show and `preparePicture` does not redraw (`pictures`, with
+  each one's block in `detail.pictures`). Ask the person before exporting again
+  with `leaveOut`. `extensions`, keyed by type, does more for each:
   `write` gives the text, tables and pictures it is in Word; `keep: true` puts
   its data in the file as well, unseen in Word, so that it comes back whole
   when its words were not changed there; `read` rebuilds the data from what
@@ -458,7 +473,11 @@ const host: EditorHost = {
   refuses unknown ones. `copyBlocks` gives copies ids of their own.
 - **An extension** may say whether it can be deleted (`removable`), what a style
   does to it (`format`), its words in a copy (`text`) and where it may stand
-  (`place`). Its look and tools are its `EditorExtension`, in React.
+  (`place`). Its look and tools are its `EditorExtension`, in React. A block
+  that cannot be deleted stays a block of its type under its id: no change
+  puts another block in its place. A change that would leave one where it
+  cannot stand is refused, whether it was put or moved there or something was
+  put around it; one that came in a document already elsewhere stops nothing.
 - **`math: false`** leaves « 3/4 » and « x^2 » as typed, for ordinary prose.
 - **Pictures** are `data:` URLs of PNG, JPEG or WebP unless `resolveAsset` says
   otherwise. A `blob:` or `file:` address is always refused: it would mean

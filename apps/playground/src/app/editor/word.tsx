@@ -26,6 +26,8 @@ export function WordFiles({ name, locale, value, editor, readOnly, host, extensi
   const [done, setDone] = useState(0);
   const [note, setNote] = useState('');
   const [written, setWritten] = useState<readonly DocxNotice[]>([]);
+  /** What the file would be written without: it is only written once that is agreed to. */
+  const [incomplete, setIncomplete] = useState<string | null>(null);
   const running = useRef<AbortController | null>(null);
   useEffect(() => () => running.current?.abort(), []);
 
@@ -33,7 +35,7 @@ export function WordFiles({ name, locale, value, editor, readOnly, host, extensi
     running.current?.abort();
     const stop = new AbortController();
     running.current = stop;
-    setWork({ label, stop }); setDone(0); setNote(''); setWritten([]);
+    setWork({ label, stop }); setDone(0); setNote(''); setWritten([]); setIncomplete(null);
     try {
       await task({ signal: stop.signal, onProgress: (at) => { if (!stop.signal.aborted) setDone(at); } });
     } catch (error) {
@@ -50,9 +52,19 @@ export function WordFiles({ name, locale, value, editor, readOnly, host, extensi
     setProposal({ file, into, read });
   });
 
-  const save = () => run('Writing', async (options) => {
-    const [{ exportDocx }, own] = await Promise.all([word(), handlers?.()]);
-    const { bytes, notices } = await exportDocx(value, { ...options, host, extensions: own, title: name, preparePicture: redrawPicture });
+  const save = (leaveOut = false) => run('Writing', async (options) => {
+    const [{ exportDocx, DocxError }, own] = await Promise.all([word(), handlers?.()]);
+    let written;
+    try {
+      written = await exportDocx(value, { ...options, host, extensions: own, title: name, preparePicture: redrawPicture, leaveOut });
+    } catch (error) {
+      if (!(error instanceof DocxError) || (error.reason !== 'pictures' && error.reason !== 'locked')) throw error;
+      const pictures = error.detail.pictures?.length ?? 0;
+      const blocks = error.detail.blocks?.length ?? 0;
+      setIncomplete([pictures && `${pictures} picture${pictures > 1 ? 's' : ''}`, blocks && `${blocks} block${blocks > 1 ? 's' : ''}`].filter(Boolean).join(' and '));
+      return;
+    }
+    const { bytes, notices } = written;
     options.signal.throwIfAborted();
     const url = URL.createObjectURL(new Blob([bytes.slice()], { type: TYPE }));
     Object.assign(window.document.createElement('a'), { href: url, download: `${name}.docx` }).click();
@@ -74,6 +86,11 @@ export function WordFiles({ name, locale, value, editor, readOnly, host, extensi
           <input type="file" accept={`${TYPE},.docx,.doc`} className="sr-only" onChange={({ target }) => { if (target.files?.[0]) void open(target.files[0], false); target.value = ''; }} />
         </label>
         <button type="button" className="underline" onClick={() => void save()}>Save Word</button>
+        {incomplete && <span role="alert">
+          The Word file would be without {incomplete} that cannot be put in it.{' '}
+          <button type="button" className="underline" onClick={() => void save(true)}>Save without them</button>{' '}
+          <button type="button" className="underline" onClick={() => setIncomplete(null)}>Cancel</button>
+        </span>}
         {work && <>
           <progress aria-label={work.label} value={done} max={1} />
           <button type="button" className="underline" onClick={() => work.stop.abort()}>Stop</button>

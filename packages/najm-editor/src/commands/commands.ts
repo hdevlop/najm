@@ -106,18 +106,32 @@ function removable(block: Block, host: EditorHost) {
   try { return own.known.removable(own.block.data); } catch { return false; }
 }
 
+/** What a block the host does not let go must still be after a change: the same block of the same type, by its id. */
+function kept(before: readonly Block[], after: readonly Block[], host: EditorHost): number {
+  const now = new Map(after.map((block) => [block.id, block]));
+  return before.findIndex((block) => {
+    const same = now.get(block.id);
+    // Gone, or another block in its place under its id.
+    return (!same || same.kind !== block.kind || (block.kind === 'extension' && (same.kind !== 'extension' || same.type !== block.type))) && !removable(block, host);
+  });
+}
+
 /**
- * The first of the host's blocks put somewhere it says it cannot stand: one
- * new, or one moved. -1 when there is none.
+ * The first of the host's blocks that a change leaves somewhere it says it
+ * cannot stand: one new or moved, or one that stood well and no longer does
+ * for what changed around it. -1 when there is none. One that stood wrong
+ * before, as a document came, stops nothing else.
  */
-function misplaced(before: readonly Block[], after: EditorDocument, operation: DocumentOperation, host: EditorHost): number {
-  const was = new Map(before.map((block, index) => [block.id, index]));
+function misplaced(before: EditorDocument, after: EditorDocument, host: EditorHost): number {
+  const was = new Map(before.blocks.map((block, index) => [block.id, index]));
+  // A host whose answer fails has not let it stand there.
+  const stands = (document: EditorDocument, index: number, place: (document: EditorDocument, index: number) => boolean) => { try { return place(document, index); } catch { return false; } };
   return after.blocks.findIndex((block, index) => {
     const own = extensionOf(block, host);
+    if (!own?.known.place || stands(after, index, own.known.place)) return false;
     const at = was.get(block.id);
-    if (!own?.known.place || (at !== undefined && (operation !== 'move' || at === index))) return false;
-    // A host whose answer fails has not let it stand there.
-    try { return !own.known.place(after, index); } catch { return true; }
+    const old = at === undefined ? undefined : before.blocks[at];
+    return old?.kind !== 'extension' || old.type !== own.block.type || stands(before, at!, own.known.place);
   });
 }
 
@@ -134,10 +148,9 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
 
   const done = (next: readonly Block[], selection: DocumentSelection, operation: DocumentOperation, more: { typing?: string; replaced?: number; left?: number } = {}, base = document): CommandResult => {
     const after: EditorDocument = { ...base, blocks: [...next] };
-    const ids = new Set(next.map((block) => block.id));
-    const index = blocks.findIndex((block) => !ids.has(block.id) && !removable(block, host));
+    const index = kept(blocks, next, host);
     if (index >= 0) return refused('kept', [{ path: `blocks[${index}]`, blockId: blocks[index].id, code: 'locked', message: 'is kept by its application' }]);
-    const placing = misplaced(blocks, after, operation, host);
+    const placing = misplaced(document, after, host);
     if (placing >= 0) return refused('place', [{ path: `blocks[${placing}]`, blockId: next[placing].id, code: 'value', message: 'cannot stand there, its application says' }]);
     const problems = checkChange(document, after, host);
     if (problems.length) return refused(problems[0].code === 'limit' || problems[0].code === 'locked' ? problems[0].code : 'invalid', problems);

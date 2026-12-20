@@ -7,10 +7,11 @@ import type { LockedBlock } from '../document/host';
  * carries code; `notDocx`: no Word document; `damaged`: a part of it cannot be
  * read whole; `tooLarge`: past `DocxLimits`; `tooLong`: more than a document
  * holds (`problems`); `empty`: nothing in it to import; `locked`: blocks that
- * would be missing from the file (`blocks`), see `ExportOptions.leaveOut`;
- * `invalid`: what was given is no document (`problems`).
+ * would be missing from the file (`blocks`), and `pictures`: pictures that
+ * would be (`pictures`), see `ExportOptions.leaveOut`; `invalid`: what was
+ * given is no document (`problems`).
  */
-export type DocxReason = 'legacy' | 'encrypted' | 'macro' | 'notDocx' | 'damaged' | 'tooLarge' | 'tooLong' | 'empty' | 'locked' | 'invalid';
+export type DocxReason = 'legacy' | 'encrypted' | 'macro' | 'notDocx' | 'damaged' | 'tooLarge' | 'tooLong' | 'empty' | 'locked' | 'pictures' | 'invalid';
 
 const REASONS: Readonly<Record<DocxReason, string>> = {
   legacy: 'is a Word 97-2003 file (.doc): open it in Word and save it as a Word document (.docx)',
@@ -22,16 +23,20 @@ const REASONS: Readonly<Record<DocxReason, string>> = {
   tooLong: 'holds more than a document can',
   empty: 'holds nothing to import',
   locked: 'would be written without blocks that cannot be put in a Word file',
+  pictures: 'would be written without pictures that cannot be read or put in a Word file',
   invalid: 'is not a document of this version',
 };
 
 /** A block a Word file cannot hold: unknown to the host, of another version, or known with no words to give (`ExtensionDefinition.text`). */
 export type UnwrittenBlock = { blockId: string; type: string; reason: LockedBlock['reason'] | 'unwritten' };
 
+/** A picture a Word file would be written without: none could be read (`picture`), or none of a kind Word shows (`pictureFormat`). */
+export type UnwrittenPicture = { blockId?: string; near: string; reason: 'picture' | 'pictureFormat' };
+
 /** A cancelled conversion is no `DocxError`: it fails with the signal's own reason. */
 export class DocxError extends Error {
   override name = 'DocxError';
-  constructor(readonly reason: DocxReason, readonly detail: { problems?: readonly Problem[]; blocks?: readonly UnwrittenBlock[] } = {}) {
+  constructor(readonly reason: DocxReason, readonly detail: { problems?: readonly Problem[]; blocks?: readonly UnwrittenBlock[]; pictures?: readonly UnwrittenPicture[] } = {}) {
     super(`The file ${REASONS[reason]}`);
   }
 }

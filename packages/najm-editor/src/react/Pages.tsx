@@ -1,6 +1,7 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { directionOf } from '../document/direction';
 import { checkDocument } from '../document/check';
+import { DocumentError } from '../document/document';
 import type { EditorHost } from '../document/host';
 import { pageGeometry, type DocumentPage, type EditorDocument, type TableBlock, type TextBlock } from '../document/model';
 import { PX_MM, pageNumber, type PageRoom } from '../page/sheet';
@@ -163,7 +164,10 @@ export interface NDocumentPagesHandle {
   /**
    * Opens the browser's printer window. What would not be on paper as it
    * should is given back instead, and nothing is printed; `anyway` prints it
-   * all the same.
+   * all the same. A document that is not right is not printed: it fails at
+   * once with a `DocumentError`, and so does a print still waiting for its
+   * pages when the document turns wrong. Pages taken away before they are
+   * laid out fail it with an `AbortError`.
    */
   print: (options?: { anyway?: boolean }) => Promise<readonly PageProblem[]>;
 }
@@ -182,29 +186,44 @@ export const NDocumentPages = forwardRef<NDocumentPagesHandle, NDocumentPagesPro
   const setup = useMemo(() => setUpExtensions(extensions, host), [extensions, host]);
   const sheets = useRef<HTMLDivElement>(null);
   const [laid, setLaid] = useState<Laid | null>(null);
-  const waiting = useRef<(() => void)[]>([]);
+  const waiting = useRef<{ go: () => void; stop: (error: unknown) => void }[]>([]);
   const mounted = useSyncExternalStore(never, () => true, () => false);
   const messages = useMemo(() => messagesFor(locale, own), [locale, own]);
   const words = useMemo<BlockWords>(() => ({ picture: messages.picture, pictureMissing: messages.pictureMissing, unknownBlock: messages.unknownBlock }), [messages]);
   const options = useMemo<ContentOptions>(() => ({ fonts, math: host.math }), [fonts, host]);
   const invalid = useMemo(() => checkDocument(value, host)[0], [value, host]);
   const onLaid = useCallback((next: Laid) => setLaid((now) => (now?.stamp === next.stamp ? now : next)), []);
-  const latest = useRef({ value, title, laid });
-  useLayoutEffect(() => { latest.current = { value, title, laid }; });
+  const latest = useRef({ value, title, laid, invalid });
+  useLayoutEffect(() => { latest.current = { value, title, laid, invalid }; });
   useEffect(() => {
     if (!laid) return;
     onPages?.({ pages: laid.pages, problems: laid.problems });
-    for (const go of waiting.current.splice(0)) go();
+    for (const { go } of waiting.current.splice(0)) go();
   }, [laid, onPages]);
+  // A wrong document is never laid out: what waits for it is told so.
+  useEffect(() => { if (invalid) for (const { stop } of waiting.current.splice(0)) stop(new DocumentError([invalid])); }, [invalid]);
+  // Gone for good, not only taken away and put back at once as React's strict mode does.
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+      setTimeout(() => { if (!here.current) for (const { stop } of waiting.current.splice(0)) stop(new DOMException('The pages were taken away before they were printed', 'AbortError')); }, 0);
+    };
+  }, []);
 
   useImperativeHandle(ref, () => ({
     print: async ({ anyway = false } = {}) => {
-      if (!latest.current.laid) await new Promise<void>((done) => { waiting.current.push(done); });
+      const { invalid: wrong } = latest.current;
+      if (wrong) throw new DocumentError([wrong]);
+      if (!latest.current.laid) await new Promise<void>((go, stop) => { waiting.current.push({ go, stop }); });
+      const gone = () => new DOMException('The pages were taken away before they were printed', 'AbortError');
       const element = sheets.current;
-      if (!element) return [];
+      if (!element) throw gone();
       await Promise.all([element.ownerDocument.fonts?.ready, ...Array.from(element.querySelectorAll('img'), (image) => image.decode().catch(() => undefined))]);
       // What just came is drawn, or said to be missing, before it is looked at.
       await new Promise((done) => { setTimeout(done, 20); });
+      if (!element.isConnected) throw gone();
       const { value: document, title: name, laid: now } = latest.current;
       const pages = Array.from(element.children);
       // What is there only in name: a picture that cannot be shown, a block this host does not draw.

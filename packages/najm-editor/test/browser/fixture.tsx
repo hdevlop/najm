@@ -36,7 +36,7 @@ export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissi
   extended?: boolean;
 }
 
-interface Place { layouts: PageLayout[]; value: EditorDocument; editor: NDocumentEditorHandle; changes: Omit<DocumentChange, 'base'>[]; based: boolean; refused: string[]; set: (value: EditorDocument) => void; asked: string[]; stored: (() => void)[]; released: string[]; saves: { value: EditorDocument; answer: (kept: boolean) => void }[]; autosave?: Autosave; keep: (key: HistoryKey) => string }
+interface Place { layouts: PageLayout[]; value: EditorDocument; editor: NDocumentEditorHandle; changes: Omit<DocumentChange, 'base'>[]; based: boolean; refused: string[]; set: (value: EditorDocument) => void; asked: string[]; stored: (() => void)[]; released: string[]; saves: { value: EditorDocument; answer: (kept: boolean) => void }[]; autosave?: Autosave; keep: (key: HistoryKey) => string; setHost: (more: Partial<EditorHost>) => void }
 const DOT = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const places: Record<string, Place> = {};
 let root: Root | undefined;
@@ -73,10 +73,11 @@ const BOXES: readonly EditorExtension[] = [{
 function Editor({ name, shown: { value: first, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, extended, ...props } }: { name: string; shown: Shown }) {
   const [value, setValue] = useState(first);
   const editor = useRef<NDocumentEditorHandle>(null);
-  const [host] = useState<EditorHost>(() => ({ ...known, limits, math, ...(plainFirst ? { firstPageHeader: false } : {}), ...(store ? { resolveAsset: (src: string) => (src === 'stored:gone' ? 'data:image/png;base64,AAAA' : src.startsWith('stored:') ? DOT : src.startsWith('data:') ? src : null) } : {}) }));
+  const [host, setHost] = useState<EditorHost>(() => ({ ...known, limits, math, ...(plainFirst ? { firstPageHeader: false } : {}), ...(store ? { resolveAsset: (src: string) => (src === 'stored:gone' ? 'data:image/png;base64,AAAA' : src.startsWith('stored:') ? DOT : src.startsWith('data:') ? src : null) } : {}) }));
   const [steps, setSteps] = useState({ past: [] as EditorDocument[], future: [] as EditorDocument[] });
   const [start] = useState(() => kept && openHistory(kept.text, kept.key, host));
-  const place: Place = places[name] ??= { layouts: [], value, editor: null!, changes: [], based: true, refused: [], set: () => {}, asked: [], stored: [], released: [], saves: [], keep: (key: HistoryKey): string => keepHistory(places[name].editor.getHistory(), key) };
+  const place: Place = places[name] ??= { layouts: [], value, editor: null!, changes: [], based: true, refused: [], set: () => {}, asked: [], stored: [], released: [], saves: [], keep: (key: HistoryKey): string => keepHistory(places[name].editor.getHistory(), key), setHost: () => {} };
+  place.setHost = (more) => flushSync(() => setHost((was) => ({ ...was, ...more })));
   place.autosave = useAutosave(value, (next) => new Promise<void>((done, failed) => { place.saves.push({ value: next, answer: (right) => (right ? done() : failed(new Error('refused'))) }); }), { ...saving, enabled: Boolean(saving) });
   place.value = value;
   place.set = (next) => flushSync(() => setValue(next));
@@ -117,7 +118,24 @@ function Preview({ value: first, plainFirst, mark, extended, ...props }: Pick<Sh
   return <section id="preview"><NDocumentPages {...props} extensions={extended ? BOXES : undefined} decoratePage={mark ? watermark : undefined} host={host} value={value} onPages={(layout) => page.layouts.push(layout)} ref={(handle) => { page.preview = handle; }} /></section>;
 }
 
+/** Two documents saved by one hook, each with a `save` of its own that names it. */
+type Saving = { doc: 'A' | 'B'; value: string; enabled: boolean; keyed: boolean };
+function Saver({ first }: { first: Saving }) {
+  const [now, setNow] = useState(first);
+  page.saver.set = (next) => flushSync(() => setNow((was) => ({ ...was, ...next })));
+  const { doc } = now;
+  page.saver.autosave = useAutosave(now.value, async (value) => { page.saver.saves.push({ doc, value }); }, { delay: 30, enabled: now.enabled, ...(now.keyed ? { key: doc } : {}) });
+  return <p id="saver">{now.doc}: {now.value}</p>;
+}
+
 const page = {
+  saver: { saves: [] as { doc: string; value: string }[], set: (() => {}) as (next: Partial<Saving>) => void, autosave: null as Autosave | null },
+  showSaver(first: Saving, { strict = false } = {}) {
+    page.clear();
+    page.saver.saves = [];
+    root = createRoot(document.getElementById('root')!);
+    flushSync(() => root!.render(strict ? <StrictMode><Saver first={first} /></StrictMode> : <Saver first={first} />));
+  },
   preview: null as NDocumentPagesHandle | null,
   setPreview: (() => {}) as (value: EditorDocument) => void,
   layouts: [] as PageLayout[],

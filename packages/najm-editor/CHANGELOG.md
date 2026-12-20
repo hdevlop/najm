@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.2.0 - unreleased
+
+Fixes found in a review of 0.1.0. Two of them change what a call does: see
+« Word files » and « Printing ».
+
+- **Saving:** `useAutosave` takes `key`, the document's id. An edit not yet
+  saved when the same component goes to another document is sent with its own
+  document's `save`, never the next one's, and the next one starts saved.
+  Turning saving off sends what was left with the `save` it was written under.
+- **Blocks the host keeps:** a block that cannot be deleted can no longer be
+  replaced by another block under its id. A change that would leave a host's
+  block where its `place` says it cannot stand is refused also when something
+  is put around it, not only when the block itself is put or moved.
+- **Rules that change:** the editor checks its document again when the host
+  changes, and a document the new rules refuse can no longer be edited.
+- **Word files:** a picture that cannot be read, or that is of a kind Word does
+  not show, now stops `exportDocx` (`DocxError`, `pictures`, with each one in
+  `detail.pictures`) unless `leaveOut` is set, as blocks already did. A file is
+  never written without them unasked.
+- **Printing:** `NDocumentPages.print()` fails at once with a `DocumentError`
+  for a document that is not right, instead of waiting for ever, and with an
+  `AbortError` when the pages are taken away before they are printed. The
+  editor's `print()` then gives `false`.
+
 ## 0.1.0 - 2026-12-20
 
 - The package carries its licence (MIT), a guide to install it and the

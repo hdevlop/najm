@@ -286,6 +286,26 @@ describe('a block of the host’s', () => {
     expect(reason(applyCommand(end, caret('p', 1), { type: 'insertText', text: 'x' }, { ...placing, extensions: { 'invoice.total': { ...placed, place: () => { throw new Error('no'); } } } }))).toBe('done');
     expect(reason(put.call(null, caret('q', 1)))).toBe('done');
   });
+
+  it('is not left where it cannot stand by what is put around it', () => {
+    const end = doc(text('p', ['a']), totalBlock);
+    const after: EditorCommand = { type: 'insertContent', content: { blocks: [text('n', ['after'])] } };
+    // At the end, under it: it would no longer be last.
+    expect(reason(applyCommand(end, { before: null }, after, placing))).toBe('place');
+    expect(reason(applyCommand(end, { before: 'total' }, after, placing))).toBe('done');
+    // A document that came with it elsewhere stops nothing.
+    const wrong = doc(totalBlock, text('p', ['a']));
+    expect(reason(applyCommand(wrong, caret('p', 1), { type: 'insertText', text: 'x' }, placing))).toBe('done');
+  });
+
+  it('that must stay is not replaced by another block under its id', () => {
+    const kept: EditorHost = { ...host, extensions: { 'invoice.total': { ...known.extensions!['invoice.total'], removable: () => false } } };
+    const before = doc(text('p', ['a']), totalBlock);
+    const other = (block: Block) => ({ ...before, blocks: [text('p', ['a']), block] });
+    const replace = (next: EditorDocument) => reason(applyCommand(before, null, { type: 'replaceDocument', document: next }, kept));
+    expect(replace(other(text('total', ['Total : 0'])))).toBe('kept');
+    expect(replace(other({ ...totalBlock, data: { currency: 'MAD', rows: [] } }))).toBe('done');
+  });
 });
 
 describe('kept steps', () => {

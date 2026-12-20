@@ -151,9 +151,10 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const [session] = useState(() => new EditorSession(value, options, render));
   const [paster] = useState(() => new Paster(session, {}, render));
   useLayoutEffect(() => { session.options = options; paster.options = { storePicture, releasePicture, confirmPaste }; });
-  // Only what came from outside is read whole: a change made here was checked as it was made.
-  const problems = useMemo(() => (session.right && value === session.document ? [] : checkDocument(value, host)), [value, host]);
-  useLayoutEffect(() => { session.sync(value, !problems.length); paster.changed(); });
+  // Only what came from outside is read whole: a change made here was checked as it was made, by
+  // the same host. A host with other rules has the document read again.
+  const problems = useMemo(() => (session.right && value === session.document && session.checkedWith === host ? [] : checkDocument(value, host)), [value, host]);
+  useLayoutEffect(() => { session.sync(value, !problems.length, host); paster.changed(); });
   useEffect(() => () => paster.cancel(), [paster]);
 
   const messages = useMemo(() => messagesFor(locale, own), [locale, own]);
@@ -267,7 +268,15 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const shifts = useShifts(pages && straight?.of === pages ? straight.laid.shifts : pages?.shifts);
   useEffect(() => { if (pages) onPages?.({ pages: pages.pages, problems: pages.problems }); }, [pages, onPages]);
   const print = useCallback(async (anyway: boolean) => {
-    const found = await printer.current?.print({ anyway }) ?? [];
+    let found: readonly PageProblem[];
+    // A document that is not right has no pages to print, and pages gone print nothing.
+    try {
+      if (!printer.current) throw new Error('No pages');
+      found = await printer.current.print({ anyway });
+    } catch {
+      setPrinting((now) => { now?.answer(false); return null; });
+      return;
+    }
     setPrinting((now) => {
       if (!now) return now;
       if (found.length) return { ...now, problems: found };

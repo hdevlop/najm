@@ -939,6 +939,42 @@ await check('what could not be saved stays, and a late answer says nothing of wh
   assert.equal(await status(), 'saved');
 });
 
+await check('an edit is saved with its own document, never with the one shown after it', async () => {
+  const saves = () => page.evaluate(() => window.page.saver.saves.map(({ doc, value }) => `${doc}:${value}`));
+  const set = (next: { doc?: 'A' | 'B'; value?: string; enabled?: boolean }) => page.evaluate((change) => window.page.saver.set(change), next);
+  const wait = () => page.waitForTimeout(150);
+  for (const strict of [false, true]) {
+    // Written in A, then B shown at once with saving off: A's edit goes to A, and B gets nothing.
+    for (const keyed of [true, false]) {
+      await page.evaluate(([first, inStrict]) => window.page.showSaver(first, { strict: inStrict }), [{ doc: 'A', value: 'a0', enabled: true, keyed }, strict] as const);
+      await set({ value: 'a1' });
+      await set({ doc: 'B', value: 'b0', enabled: false });
+      await wait();
+      assert.deepEqual(await saves(), ['A:a1'], `keyed ${keyed}, strict ${strict}`);
+    }
+    // The same with saving on in B: B starts saved, and its own edits go to it.
+    await page.evaluate((inStrict) => window.page.showSaver({ doc: 'A', value: 'a0', enabled: true, keyed: true }, { strict: inStrict }), strict);
+    await set({ value: 'a1' });
+    await set({ doc: 'B', value: 'b0' });
+    await wait();
+    assert.deepEqual([await saves(), await page.evaluate(() => window.page.saver.autosave!.status)], [['A:a1'], 'saved']);
+    await set({ value: 'b1' });
+    assert.equal(await page.evaluate(() => window.page.saver.autosave!.status), 'dirty');
+    await wait();
+    assert.deepEqual(await saves(), ['A:a1', 'B:b1']);
+  }
+});
+
+await check('a host that changes its rules has the same document read again', async () => {
+  await show({ a: { value: doc([text('p', ['Six mots ici'])]) } });
+  await focus('p', 3);
+  await page.evaluate(() => window.page.places.a.setHost({ limits: { characters: 4 } }));
+  await settled();
+  assert.equal(await page.locator('#a .ne-invalid').count(), 1, 'it is said to be wrong');
+  await page.keyboard.type('x');
+  assert.deepEqual([await page.evaluate(() => window.page.places.a.changes.length), (await block('p')).paragraphs[0]], [0, 'Six mots ici']);
+});
+
 await check('mathematics can be turned off', async () => {
   const value = doc([text('p', ['Le 3/4 et x^2']), table]);
   await show({ a: { value, math: false }, b: { value } });
@@ -954,7 +990,13 @@ const DOTS = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYa
 const cellField = (place: string, name = 'a') => page.locator(`#${name} .ne-sheet [data-cell="${place}"] .ne-cell`);
 const inCell = (row: number, column: number, start: number, end = start, name = 'a') => select({ blockId: 'grid', cell: { row, column }, start, end }, name);
 const grid = (name = 'a') => block<TableBlock>('grid', name);
-const centre = async (selector: string, name = 'a') => { const box = (await page.locator(`#${name} ${/^(?:\[data-|\.ne-frame)/u.test(selector) ? '.ne-sheet ' : ''}${selector}`).boundingBox())!; return { x: box.x + box.width / 2, y: box.y + box.height / 2, ...{ box } }; };
+/** The middle of what is there, once it is drawn: a grip comes a little after what it is for. */
+const centre = async (selector: string, name = 'a') => {
+  const target = page.locator(`#${name} ${/^(?:\[data-|\.ne-frame)/u.test(selector) ? '.ne-sheet ' : ''}${selector}`);
+  await target.waitFor({ state: 'visible' });
+  const box = (await target.boundingBox())!;
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2, ...{ box } };
+};
 /** Pressed, taken in steps to another place, and let go there unless told otherwise. */
 async function carry(from: { x: number; y: number }, to: { x: number; y: number }, end: 'up' | 'Escape' | 'held' = 'up') {
   await page.mouse.move(from.x, from.y);
@@ -1442,6 +1484,22 @@ function samePlaces(one: Awaited<ReturnType<typeof placesIn>>, other: typeof one
   assert.deepEqual(off.slice(0, 5), []);
 }
 const showPages = (value: EditorDocument, more: object = {}) => page.evaluate(([document, how]) => window.page.showPages({ value: JSON.parse(document), ...JSON.parse(how) }), [JSON.stringify(value), JSON.stringify(more)] as const);
+
+await check('a document that is not right is not printed, and no print waits for ever', async () => {
+  const wrong = doc([text('x', ['a']), text('x', ['b'])]);
+  await showPages(wrong);
+  assert.equal(await page.evaluate(() => window.page.preview!.print().then(() => 'printed', (error: Error) => error.name)), 'DocumentError');
+  await show({ a: { value: wrong } });
+  assert.equal(await page.evaluate(() => Promise.race([window.page.places.a.editor.print(), new Promise((done) => { setTimeout(() => done('waiting'), 3000); })])), false);
+  // Drawn twice over in strict mode, as Next.js does in development: it prints all the same.
+  await show({ a: { value: doc([text('p', ['Une page'])]) } }, { strict: true });
+  await page.evaluate(() => void window.page.places.a.editor.print());
+  await page.waitForFunction(() => (window as unknown as { sent?: string }).sent);
+  assert.match(await page.evaluate(() => { const own = window as unknown as { sent?: string }; const { sent } = own; delete own.sent; return sent!; }), /Une page/u);
+  // Pages taken away while a print waits for them.
+  await showPages(doc([text('p', ['Une page'])]));
+  assert.equal(await page.evaluate(() => { const printing = window.page.preview!.print(); window.page.clear(); return printing.then(() => 'printed', (error: Error) => error.name); }), 'AbortError');
+});
 const previewed = (count: number) => page.locator(`.ne-page[data-page="${count}"]`).waitFor();
 /** What was sent to the printer last, and forgets it. */
 const printed = async () => {
@@ -1682,6 +1740,13 @@ await check('zoom and narrow screens change what is seen, not the pages', async 
   await page.mouse.click(word.x + 1, word.y + 4);
   assert.equal((await at())![1], textOfBlock(value.blocks[0] as TextBlock).indexOf('P2'));
   await select({ anchor: { blockId: 'g2', whole: true }, focus: { blockId: 'g2', whole: true } });
+  // The grip is drawn after the selection, and placed a frame later: measured once it stays still.
+  await page.locator('#a .ne-handle-move').waitFor({ state: 'visible' });
+  await page.waitForFunction(() => new Promise((done) => {
+    const box = () => JSON.stringify(document.querySelector('#a .ne-handle-move')?.getBoundingClientRect());
+    const first = box();
+    requestAnimationFrame(() => requestAnimationFrame(() => done(first === box())));
+  }));
   const [grip, grid] = [(await centre('.ne-handle-move')).box, (await page.locator('#a .ne-sheet [data-block=g2] table').boundingBox())!];
   assert.ok(Math.abs(grip.x + grip.width / 2 - grid.x) < 24 && Math.abs(grip.y + grip.height / 2 - grid.y) < 24, JSON.stringify([grip, grid]));
   await page.setViewportSize({ width: 375, height: 700 });

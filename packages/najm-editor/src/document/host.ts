@@ -14,15 +14,16 @@ export interface ExtensionDefinition {
   upgrade?: { readonly [from: number]: (data: Json) => Json };
   /** The payload of a copied block, the ids in it renewed. None: the same payload. */
   copy?: (data: Json, newId: () => string) => Json;
-  /** Whether it may be deleted or written over. None: yes. Moving it is always allowed. */
+  /** Whether it may be deleted or written over, its id given to another block among them. None: yes. Moving it is always allowed. */
   removable?: (data: Json) => boolean;
   /** Its payload once a selection it is in is formatted. None: it keeps its own look. */
   format?: (data: Json, command: TextCommand) => Json;
   /** What other programs are given of it in a copy. None: nothing. */
   text?: (data: Json) => string;
   /**
-   * Whether it can stand at `index` of the document, once put or moved there:
-   * one total at the end of an invoice. None: anywhere.
+   * Whether it can stand at `index` of the document, once put or moved there
+   * or once something is put around it: one total at the end of an invoice.
+   * One that already stood elsewhere stops no other change. None: anywhere.
    */
   place?: (document: EditorDocument, index: number) => boolean;
   /** How it goes on pages. `keepNext`: never the last thing of one, as a heading; `breakBefore`: it begins one. None: where it fits, in one piece. */

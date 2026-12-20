@@ -99,13 +99,19 @@ describe('what the file says', () => {
     const webp = 'data:image/webp;base64,UklGRhYAAABXRUJQVlA4TAoAAAAvCcAEAAAAAAA=';
     const picture = (id: string, of: string) => ({ id, kind: 'image' as const, src: of, width: 30, ratio: 2, align: 'left' as const });
     const document = french(picture('a', src.png), picture('b', src.png), picture('c', webp), text(['mot']));
-    const plain = await exportDocx(document);
+    // Never written without a picture unasked.
+    expect(await exportDocx(document).catch((error: DocxError) => [error.reason, error.detail.pictures])).toEqual(['pictures', [{ blockId: 'c', near: '', reason: 'pictureFormat' }]]);
+    const plain = await exportDocx(document, { leaveOut: true });
     expect(plain.notices).toEqual([expect.objectContaining({ kind: 'pictureFormat', severity: 'loss', places: [{ near: '', blockId: 'c' }] })]);
     expect(Object.keys(contents(plain.bytes)).filter((name) => name.includes('media'))).toEqual(['word/media/image1.png']);
     const asked: number[] = [];
     const made = await exportDocx(document, { preparePicture: (_, { width }) => { asked.push(width); return { mediaType: 'image/png', bytes: png(10, 5) }; } });
     expect([made.notices, asked]).toEqual([[], [48]]);
-    const lost = await exportDocx({ ...document, blocks: [picture('a', 'asset:1'), text(['mot'])] }, { host: { resolveAsset: (of) => of } });
+    const gone = { ...document, blocks: [picture('a', 'asset:1'), text(['mot'])] };
+    await expect(exportDocx(gone, { host: { resolveAsset: (of) => of } })).rejects.toMatchObject({ reason: 'pictures', detail: { pictures: [{ blockId: 'a', reason: 'picture' }] } });
+    // A document of one picture that cannot be read is not written empty.
+    await expect(exportDocx({ ...document, blocks: [picture('a', 'asset:1')] }, { host: { resolveAsset: (of) => of } })).rejects.toMatchObject({ reason: 'pictures' });
+    const lost = await exportDocx(gone, { host: { resolveAsset: (of) => of }, leaveOut: true });
     expect(kinds(lost)).toEqual(['picture']);
   });
 

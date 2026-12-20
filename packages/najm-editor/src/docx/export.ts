@@ -6,7 +6,7 @@ import { copyJson, defined, lockedBlocks, type EditorHost } from '../document/ho
 import { pageGeometry, type Block, type EditorDocument, type ExtensionBlock, type ImageBlock, type ParagraphLayout, type TableBlock, type TextBlock, type TextRun } from '../document/model';
 import { cellText } from '../text/cells';
 import { textPieces } from '../text/edit';
-import { DocxError, excerpt, groupNotices, stopIfCancelled, work, type DocxNotice, type DocxNoticeKind, type Steps, type UnwrittenBlock, type WorkOptions } from './common';
+import { DocxError, excerpt, groupNotices, stopIfCancelled, work, type DocxNotice, type DocxNoticeKind, type Steps, type UnwrittenBlock, type UnwrittenPicture, type WorkOptions } from './common';
 import { Writer, type WordParagraph } from './package';
 import { KEPT_TAG, KEPT_VARIABLE, blockWords, keptValue, type DocxExtensions } from './extensions';
 import { plainPicture, type Turn } from '../document/plain';
@@ -19,9 +19,9 @@ export interface ExportOptions extends WorkOptions {
   /** What Word shows as the file's title. None: the file has none. */
   title?: string;
   /**
-   * Blocks that cannot be put in the file are left out, and said in `notices`.
-   * Without it they stop the export (`DocxError`, `locked`): a file with
-   * something missing is never written unasked.
+   * Blocks and pictures that cannot be put in the file are left out, and said
+   * in `notices`. Without it they stop the export (`DocxError`, `locked` or
+   * `pictures`): a file with something missing is never written unasked.
    */
   leaveOut?: boolean;
   /** A picture that is neither a PNG nor a JPEG, or a photograph kept on its side, drawn again as one, `width` millimetres wide at most. Null leaves it out. */
@@ -295,6 +295,10 @@ export async function exportDocx(document: EditorDocument, { host = {}, title, l
 
   await work(body.write(), options, 0.5, 0.95);
   stopIfCancelled(signal);
+  if (!leaveOut) {
+    const lost = body.notes.flatMap(({ kind, blockId, near }): UnwrittenPicture[] => (kind === 'picture' || kind === 'pictureFormat' ? [{ ...(blockId ? { blockId } : {}), near: excerpt(near), reason: kind }] : []));
+    if (lost.length) throw new DocxError('pictures', { pictures: lost });
+  }
   const rtl = directionOf(document.language) === 'rtl';
   const bytes = writer.build({ page, language: document.language, rtl, headerRtl: wayOf(page.header ?? '', false) === 'rtl', ...(title ? { title } : {}), firstHeader: host.firstPageHeader !== false });
   onProgress?.(1);
