@@ -10,18 +10,21 @@ provider or server of Najm. Each names `najm-editor` as an ordinary dependency.
 
 ## Run one
 
-From a copy of the folder, with the package from npm or from an archive
-(`npm pack` in `packages/najm-editor`, after its build):
+Copy the folder anywhere. Once the package is published, `bun install` there is
+all it needs. Before that, use an archive of it (`npm pack` in
+`packages/najm-editor`, after its build, or a release candidate's archive):
+the example names version 0.1.0, which the registry does not have yet, so take
+that name away and add the archive in its place.
 
 ```sh
+bun remove najm-editor
+bun add ./najm-editor-0.1.0.tgz
+
 # headless
-bun add ./najm-editor-0.1.0.tgz     # or the published version
 bun check.mjs && node check.mjs
 bunx tsc -p tsconfig.json
 
 # react
-bun add ./najm-editor-0.1.0.tgz
-bun install
 bun run types && bun run build && bun run serve   # then open the address it prints
 ```
 
