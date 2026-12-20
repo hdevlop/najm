@@ -1,0 +1,243 @@
+import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { checkDocument } from '../document/check';
+import type { EditorHost } from '../document/host';
+import { pageGeometry, type DocumentPage, type EditorDocument, type TableBlock, type TextBlock } from '../document/model';
+import { PX_MM, pageNumber, type PageRoom } from '../page/sheet';
+import { tablePart } from '../text/grid';
+import { ImageView, TableView, UnknownView, type PictureWords } from './blocks';
+import { SHEET_GAP, blocksOn, layPages, type Laid, type Measured, type PageProblem, type PageSlice } from './measure';
+import { directionOf, messagesFor, type EditorMessages } from './messages';
+import { printSheets } from './print';
+import { TextContent, fontFamily, type ContentOptions, type FontStacks } from './TextContent';
+
+export type BlockWords = PictureWords & Pick<EditorMessages, 'unknownBlock'>;
+/** The share of a block a page shows; null for none of it. */
+type ShareOf = (blockId: string) => PageSlice | null;
+const everything: ShareOf = (blockId) => ({ blockId, from: 0, to: null });
+
+/** What a document's words are written in where nothing else is said. */
+export const typeOf = ({ defaults: { font, pt } = {} }: Pick<EditorDocument, 'defaults'>, fonts?: FontStacks): CSSProperties =>
+  ({ ...(font ? { fontFamily: fontFamily(font, fonts) } : {}), ...(pt ? { fontSize: `${pt}pt` } : {}) });
+
+/** What a block leaves under it, and a hair: a picture as tall as the page has that much less. */
+const UNDER_MM = 2.5;
+/** The sheet's sizes, as the styles read them. */
+export function sheetSizes(page: DocumentPage, room?: PageRoom) {
+  const { width, height, margins, textHeight } = pageGeometry(page);
+  const tall = room ? Math.min(room.body, room.firstBody) : textHeight;
+  return {
+    '--ne-page-width': `${width}mm`, '--ne-page-height': `${height}mm`, '--ne-page-right': `${margins.right}mm`, '--ne-page-left': `${margins.left}mm`,
+    '--ne-page-top': `${room?.firstTop ?? margins.top}mm`, '--ne-page-bottom': `${room?.bottom ?? margins.bottom}mm`, '--ne-picture-height': `${Math.max(1, tall - UNDER_MM)}mm`,
+  } as CSSProperties;
+}
+
+const TextShare = memo(function TextShare({ block, listFrom, from, to, locked, options }: { block: TextBlock; listFrom: number; from: number; to: number | null; locked: boolean; options: ContentOptions }) {
+  return <div className="ne-text" data-block={block.id} data-locked={locked ? '' : undefined}><TextContent content={block} part={from || to !== null ? { from, to } : undefined} listFrom={listFrom} {...options} /></div>;
+});
+const TableShare = memo(function TableShare({ block, from, to, ...rest }: { block: TableBlock; from: number; to: number | null; host: EditorHost; words: PictureWords; options: ContentOptions }) {
+  const part = useMemo(() => tablePart(block, from, to), [block, from, to]);
+  return <TableView block={part} {...rest} />;
+});
+
+/** A document's blocks as they are read and printed, or a page's share of them: the same drawing as where they are written. */
+function Blocks({ document, host, words, options, share }: { document: EditorDocument; host: EditorHost; words: BlockWords; options: ContentOptions; share: ShareOf }) {
+  return blocksOn(document, host).map(({ block, locked, listFrom }) => {
+    const slice = share(block.id);
+    if (!slice) return null;
+    const { from, to } = slice;
+    if (block.kind === 'text') return <TextShare key={block.id} block={block} listFrom={listFrom} from={from} to={to} locked={locked} options={options} />;
+    if (block.kind === 'table') return <TableShare key={block.id} block={block} from={from} to={to} host={host} words={words} options={options} />;
+    if (block.kind === 'image') return <ImageView key={block.id} block={block} host={host} words={words} />;
+    return <UnknownView key={block.id} id={block.id} type={block.type} messages={words} />;
+  });
+}
+
+const RunningFoot = ({ text, number, measured }: { text: string; number: string | null; measured?: boolean }) => (
+  <div className="ne-foot" data-running={measured ? 'foot' : undefined}><span dir="auto">{text}</span>{number && <span className="ne-number" dir="ltr">{number}</span>}</div>
+);
+/** The lines that run on a page, in its margins: they are no part of the document's words. */
+function Running({ page, index, count, host }: { page: DocumentPage; index: number; count: number; host: EditorHost }) {
+  const number = pageNumber(page, index, count);
+  return (
+    <>
+      {page.header && (index > 0 || host.firstPageHeader !== false) && <div className="ne-head" dir="auto">{page.header}</div>}
+      {page.footer ? <RunningFoot text={page.footer} number={number} /> : number && <div className="ne-foot ne-alone"><span className="ne-number" dir="ltr">{number}</span></div>}
+    </>
+  );
+}
+
+/**
+ * The document laid out once as a single flow, out of sight, and dealt onto
+ * pages whenever its words, its sheet or its fonts change. Nothing in it can
+ * be typed in or selected: the pages never depend on the editor around them.
+ */
+export const PageMeasure = memo(function PageMeasure({ document, host, words, options, onLaid }: {
+  document: EditorDocument; host: EditorHost; words: BlockWords; options: ContentOptions; onLaid: (laid: Laid) => void;
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const flow = useRef<HTMLDivElement>(null);
+  const [kept] = useState<Measured>(() => new WeakMap());
+  const arrivals = useRef(0);
+  const { page } = document;
+  const measure = useCallback(() => {
+    const element = flow.current;
+    if (!element?.offsetWidth) return;
+    const tall = (name: string) => root.current!.querySelector<HTMLElement>(`[data-running=${name}]`)?.offsetHeight ?? 0;
+    const { fontFamily: font, fontSize, lineHeight } = getComputedStyle(element);
+    const look = [element.offsetWidth, font, fontSize, lineHeight, element.ownerDocument.defaultView?.devicePixelRatio, arrivals.current].join('|');
+    onLaid(layPages(element, document, host, { head: tall('head'), foot: tall('foot') }, kept, look));
+  }, [document, host, kept, onLaid]);
+  // Before anything is painted; and again when a font arrives, or something in it grows by itself.
+  useLayoutEffect(measure, [measure, words, options]);
+  const latest = useRef(measure);
+  useLayoutEffect(() => { latest.current = measure; });
+  useEffect(() => {
+    const element = flow.current;
+    if (!element) return;
+    const { fonts } = element.ownerDocument;
+    const arrived = () => { arrivals.current++; latest.current(); };
+    const observer = new ResizeObserver(() => latest.current());
+    observer.observe(element);
+    fonts?.addEventListener('loadingdone', arrived);
+    return () => { observer.disconnect(); fonts?.removeEventListener('loadingdone', arrived); };
+  }, []);
+  return (
+    <div ref={root} className="ne-measure ne-type" aria-hidden="true" lang={document.language} dir={directionOf(document.language)} style={{ ...typeOf(document, options.fonts), ...sheetSizes(page) }}>
+      <div ref={flow} className="ne-flow"><Blocks document={document} host={host} words={words} options={options} share={everything} /></div>
+      {page.header && <div className="ne-head" data-running="head" dir="auto">{page.header}</div>}
+      {page.footer && <RunningFoot text={page.footer} number={page.numbers === 'none' ? null : '99 / 99'} measured />}
+    </div>
+  );
+});
+
+/** What a host draws on each page beside the document: a frame, a watermark. It takes no room from the writing. */
+export type PageDecoration = (index: number, count: number) => ReactNode;
+/** The pages of a document, and what does not fit them. */
+export type PageLayout = Pick<Laid, 'pages' | 'problems'>;
+
+/** Over an editor's sheet: the desk between two pages, what runs in their margins, and the header a table repeats. */
+export const PageBands = memo(function PageBands({ laid: { sheets, room }, document, host, words, options, decorate }: {
+  laid: Laid; document: EditorDocument; host: EditorHost; words: BlockWords; options: ContentOptions; decorate?: PageDecoration;
+}) {
+  const { page, blocks, language } = document;
+  return (
+    <div className="ne-bands ne-type" aria-hidden="true" lang={language} dir={directionOf(language)} style={{ ...typeOf(document, options.fonts), ...sheetSizes(page, room) }}>
+      {sheets.map(({ top, height, writing, again, cover }, index) => {
+        const table = again === undefined ? undefined : blocks.find((block) => block.id === again);
+        return (
+          <div key={index}>
+            {cover !== undefined && <div className="ne-cover" style={{ top: cover, height: writing - cover }} />}
+            <div className="ne-edge" style={{ top, height }}>{decorate?.(index, sheets.length)}<Running page={page} index={index} count={sheets.length} host={host} /></div>
+            {index > 0 && <div className="ne-between" style={{ top: top - SHEET_GAP, height: SHEET_GAP }} />}
+            {table?.kind === 'table' && <div className="ne-again ne-flow" style={{ top: writing }}><TableShare block={table} from={table.rows.length} to={table.rows.length} host={host} words={words} options={options} /></div>}
+          </div>
+        );
+      })}
+    </div>
+  );
+});
+
+export interface NDocumentPagesProps {
+  value: EditorDocument;
+  /** What the application brings. Keep the same object from one render to the next. */
+  host?: EditorHost;
+  fonts?: FontStacks;
+  /** The language of what is said around the document. */
+  locale?: string;
+  messages?: Partial<EditorMessages>;
+  /** How large the sheets are seen: 1 is their size on paper. What is printed is never scaled. */
+  zoom?: number;
+  decoratePage?: PageDecoration;
+  /** Told of the pages each time they are laid another way. */
+  onPages?: (layout: PageLayout) => void;
+  /** The name a PDF is saved under. None: the page's own title. */
+  title?: string;
+  className?: string;
+  style?: CSSProperties;
+}
+export interface NDocumentPagesHandle {
+  /**
+   * Opens the browser's printer window. What would not be on paper as it
+   * should is given back instead, and nothing is printed; `anyway` prints it
+   * all the same.
+   */
+  print: (options?: { anyway?: boolean }) => Promise<readonly PageProblem[]>;
+}
+
+const NO_HOST: EditorHost = {};
+const never = () => () => {};
+
+/**
+ * A document on its pages, to read and to print. The same pages as the
+ * editor's, and nothing of an editor in them: each word is there once, a
+ * table's repeated header apart.
+ */
+export const NDocumentPages = forwardRef<NDocumentPagesHandle, NDocumentPagesProps>(function NDocumentPages({
+  value, host = NO_HOST, fonts, locale = 'en', messages: own, zoom = 1, decoratePage, onPages, title, className, style,
+}, ref) {
+  const sheets = useRef<HTMLDivElement>(null);
+  const [laid, setLaid] = useState<Laid | null>(null);
+  const waiting = useRef<(() => void)[]>([]);
+  const mounted = useSyncExternalStore(never, () => true, () => false);
+  const messages = useMemo(() => messagesFor(locale, own), [locale, own]);
+  const words = useMemo<BlockWords>(() => ({ picture: messages.picture, pictureMissing: messages.pictureMissing, unknownBlock: messages.unknownBlock }), [messages]);
+  const options = useMemo<ContentOptions>(() => ({ fonts, math: host.math }), [fonts, host]);
+  const invalid = useMemo(() => checkDocument(value, host)[0], [value, host]);
+  const onLaid = useCallback((next: Laid) => setLaid((now) => (now?.stamp === next.stamp ? now : next)), []);
+  const latest = useRef({ value, title, laid });
+  useLayoutEffect(() => { latest.current = { value, title, laid }; });
+  useEffect(() => {
+    if (!laid) return;
+    onPages?.({ pages: laid.pages, problems: laid.problems });
+    for (const go of waiting.current.splice(0)) go();
+  }, [laid, onPages]);
+
+  useImperativeHandle(ref, () => ({
+    print: async ({ anyway = false } = {}) => {
+      if (!latest.current.laid) await new Promise<void>((done) => { waiting.current.push(done); });
+      const element = sheets.current;
+      if (!element) return [];
+      await Promise.all([element.ownerDocument.fonts?.ready, ...Array.from(element.querySelectorAll('img'), (image) => image.decode().catch(() => undefined))]);
+      // What just came is drawn, or said to be missing, before it is looked at.
+      await new Promise((done) => { setTimeout(done, 20); });
+      const { value: document, title: name, laid: now } = latest.current;
+      const pages = Array.from(element.children);
+      const missing = Array.from(element.querySelectorAll<HTMLElement>('.ne-missing'), (picture): PageProblem => ({
+        kind: 'missingPicture', blockId: picture.closest<HTMLElement>('[data-block]')?.dataset.block ?? '', page: pages.findIndex((page) => page.contains(picture)),
+      }));
+      const problems = [...now?.problems ?? [], ...missing];
+      if (problems.length && !anyway) return problems;
+      await printSheets(element, document.page, name);
+      return [];
+    },
+  }), []);
+
+  const around = { className: className ? `najm-editor ${className}` : 'najm-editor', style, lang: locale, dir: directionOf(locale) };
+  if (invalid) return <div {...around}><p className="ne-invalid" role="alert">{messages.invalid} <code dir="ltr">{`${invalid.path} ${invalid.message}`.trim()}</code></p></div>;
+  const { width } = pageGeometry(value.page);
+  const room = laid?.room;
+  // Until it is measured, the whole document on one sheet.
+  const pages = laid?.pages ?? [null];
+  return (
+    <div {...around}>
+      <div className="ne-desk">
+      <div className="ne-seen" style={zoom === 1 ? undefined : { width: width * PX_MM * zoom, height: laid ? laid.height * zoom : undefined }}>
+        <div ref={sheets} className="ne-pages" style={zoom === 1 ? undefined : { width: width * PX_MM, transform: `scale(${zoom})` }}>
+          {pages.map((slices, index) => {
+            const shares = slices && new Map(slices.map((slice) => [slice.blockId, slice]));
+            return (
+              <div key={index} className="ne-page ne-type" lang={value.language} dir={directionOf(value.language)} data-page={index + 1}
+                style={{ ...typeOf(value, fonts), ...sheetSizes(value.page, room), ...(room && index ? { paddingTop: `${room.top}mm` } : {}) }}>
+                {decoratePage?.(index, pages.length)}
+                <div className="ne-flow"><Blocks document={value} host={host} words={words} options={options} share={shares ? (id) => shares.get(id) ?? null : everything} /></div>
+                <Running page={value.page} index={index} count={pages.length} host={host} />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      </div>
+      {mounted && <PageMeasure document={value} host={host} words={words} options={options} onLaid={onLaid} />}
+    </div>
+  );
+});

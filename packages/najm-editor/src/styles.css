@@ -32,17 +32,53 @@
 .najm-editor .ne-find output{min-width:4em;font-variant-numeric:tabular-nums}
 .najm-editor .ne-find>button{margin-inline-start:auto}
 
-.najm-editor .ne-desk{position:relative;min-width:0;padding:16px;background:var(--ne-desk,#e5e7eb)}
+.najm-editor .ne-desk{position:relative;min-width:0;padding:16px;overflow-x:auto;overflow-y:hidden;background:var(--ne-desk,#e5e7eb)}
+/* The document's words, wherever they are drawn: written, measured or printed, their lines break at the same places. */
+.najm-editor .ne-type{--ne-words:var(--ne-font,"Times New Roman",Tinos,"Liberation Serif","Noto Naskh Arabic",serif);color:var(--ne-ink,#111);font-family:var(--ne-words);font-size:var(--ne-size,12pt);line-height:var(--ne-line-height,1.5);text-align:start;text-rendering:geometricPrecision}
+.najm-editor .ne-flow{display:flow-root}
 /* Narrower than its page, the sheet gives its margins up first. */
-.najm-editor .ne-sheet{--ne-font:"Times New Roman",Tinos,"Liberation Serif","Noto Naskh Arabic",serif;display:flow-root;width:min(100%,var(--ne-page-width));margin:0 auto;padding:var(--ne-page-top) min(var(--ne-page-right),8%) var(--ne-page-bottom) min(var(--ne-page-left),8%);background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font-family:var(--ne-font);font-size:var(--ne-size,12pt);line-height:var(--ne-line-height,1.5);text-align:start}
+.najm-editor .ne-sheet{width:min(100%,var(--ne-page-width));margin:0 auto;padding:var(--ne-page-top) min(var(--ne-page-right),8%) var(--ne-page-bottom) min(var(--ne-page-left),8%);background:var(--ne-paper,#fff)}
+/* As pages, it is as wide as they are; what stands around it makes it larger or smaller. */
+.najm-editor .ne-sheet[data-view=pages]{width:var(--ne-page-width);padding:var(--ne-page-top) var(--ne-page-right) 0 var(--ne-page-left)}
+.najm-editor .ne-seen{position:relative;margin:0 auto}
+.najm-editor .ne-board{position:relative;margin:0 auto;transform-origin:0 0}
+/* Over the sheet: between its pages, and in their margins. */
+.najm-editor .ne-bands{position:absolute;inset:0;overflow:hidden;pointer-events:none;user-select:none}
+.najm-editor .ne-bands>div>*{position:absolute;left:0;right:0}
+.najm-editor .ne-between{background:var(--ne-desk,#e5e7eb)}
+.najm-editor .ne-cover{background:var(--ne-paper,#fff)}
+.najm-editor .ne-bands .ne-again{left:var(--ne-page-left);right:var(--ne-page-right)}
+.najm-editor :is(.ne-head,.ne-foot){position:absolute;left:var(--ne-page-left);right:var(--ne-page-right);color:#4b5563;font-size:8.5pt;line-height:1.25;overflow-wrap:anywhere}
+.najm-editor .ne-head{top:7mm;text-align:center}
+.najm-editor .ne-foot{bottom:7mm;display:flex;align-items:flex-end;justify-content:space-between;gap:4mm}
+.najm-editor .ne-foot>:first-child{min-width:0}
+.najm-editor .ne-foot.ne-alone{bottom:6mm;justify-content:center;line-height:1}
+.najm-editor .ne-number{flex:none}
+/* Where a page turns: a band the line breaks under, and breaks no line by itself; in a table, a row with nothing of one. */
+.najm-editor span.ne-turn{float:left;width:100%;user-select:none;pointer-events:none}
+.najm-editor .ne-table tr.ne-turn>td{padding:0;border:0}
+/* The copy the pages are measured on: drawn nowhere, and nothing around it moves for it. */
+.najm-editor .ne-measure{position:absolute;top:0;left:0;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none;contain:strict}
+.najm-editor .ne-measure>.ne-flow{width:calc(var(--ne-page-width) - var(--ne-page-left) - var(--ne-page-right))}
+.najm-editor .ne-measure>:is(.ne-head,.ne-foot){right:auto;width:calc(var(--ne-page-width) - var(--ne-page-left) - var(--ne-page-right))}
+.najm-editor .ne-away{position:absolute;width:0;height:0;overflow:hidden;visibility:hidden;pointer-events:none}
+/* The pages to read and to print, each its sheet's own size. */
+.najm-editor .ne-pages{display:flex;flex-direction:column;align-items:center;gap:20px;transform-origin:0 0}
+.najm-editor .ne-page{position:relative;flex:none;width:var(--ne-page-width);min-height:var(--ne-page-height);padding:var(--ne-page-top) var(--ne-page-right) var(--ne-page-bottom) var(--ne-page-left);background:var(--ne-paper,#fff)}
+/* At the top of a page the room before its first paragraph is the margin. */
+.najm-editor .ne-page:not([data-page="1"])>.ne-flow>.ne-text:first-child>[data-paragraph]:first-child{margin-block-start:0!important}
+.najm-editor .ne-notice{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 12px;padding:6px 12px;border:1px solid #f59e0b;background:#fffbeb;color:#78350f}
+.najm-editor .ne-notice button{min-height:32px;padding:0 12px;border:1px solid currentColor;border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}
 /* On a phone they are one line, taken sideways: the page keeps the rest. */
 @media (max-width:640px){.najm-editor .ne-tools{flex-wrap:nowrap;overflow-x:auto}.najm-editor .ne-tools>span{flex:none}}
-@media (max-width:640px){.najm-editor .ne-desk{padding:0}.najm-editor .ne-sheet{padding-block:20px}}
+@media (max-width:640px){.najm-editor .ne-desk{padding:0}.najm-editor .ne-sheet[data-view=flow]{padding-block:20px}}
 
-.najm-editor .ne-sheet>*{clear:both;margin:0 0 var(--ne-gap,1.5mm)}
+.najm-editor .ne-flow>*{clear:both;margin:0 0 var(--ne-gap,1.5mm)}
 .najm-editor .ne-text{min-height:1lh;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:4}
 .najm-editor .ne-text[contenteditable]{outline:none;cursor:text}
 .najm-editor .ne-gap{border-radius:3px}
+/* On pages, a place to write between two things takes no room until it is written in: it is not on paper. */
+.najm-editor .ne-sheet[data-view=pages]>.ne-gap:not(:only-child,:focus){position:relative;z-index:1;height:8px;min-height:0;margin-block:-4px;overflow:hidden}
 .najm-editor .ne-gap:hover{background:color-mix(in srgb,var(--ne-accent,#2563eb) 8%,transparent)}
 .najm-editor [data-paragraph]{position:relative;min-height:1lh}
 .najm-editor [data-list]{padding-inline-start:2.8em}
@@ -50,8 +86,9 @@
 /* Set to the middle or the far side, a list's number goes with its words. */
 .najm-editor :is([data-list][data-align=center],[data-list][data-align=right]:dir(ltr),[data-list][data-align=left]:dir(rtl)){padding-inline-start:0}
 .najm-editor :is([data-list][data-align=center],[data-list][data-align=right]:dir(ltr),[data-list][data-align=left]:dir(rtl))::before{position:static;width:auto;margin-inline-end:.5em}
-.najm-editor [data-page-break]{margin-top:1.6em;border-top:1px dashed var(--ne-accent,#2563eb)}
-.najm-editor [data-page-break]::after{content:attr(data-page-break);position:absolute;top:-1.5em;inset-inline-start:0;color:var(--ne-accent,#2563eb);font:11px/1.4 system-ui,sans-serif;user-select:none}
+.najm-editor [data-page-break]{clear:both}
+.najm-editor .ne-sheet[data-view=flow] [data-page-break]{margin-top:1.6em;border-top:1px dashed var(--ne-accent,#2563eb)}
+.najm-editor .ne-sheet[data-view=flow] [data-page-break]::after{content:attr(data-page-break);position:absolute;top:-1.5em;inset-inline-start:0;color:var(--ne-accent,#2563eb);font:11px/1.4 system-ui,sans-serif;user-select:none}
 
 /* What is selected over several blocks, and what is found: coloured by the browser, where it can. */
 .najm-editor ::highlight(ne-range){background-color:#b3d4fc;color:#111}
@@ -99,6 +136,9 @@
 .najm-editor .ne-table table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.92em;line-height:1.4}
 .najm-editor .ne-table :is(td,th){padding:1.5mm;border:1px solid #475569;vertical-align:top;font-weight:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
 .najm-editor .ne-cell{min-height:1lh;outline:none;cursor:text}
+/* Nothing written beside its pictures: the place to write is over the foot of them, and not on paper. */
+.najm-editor .ne-table :is(td,th):has(>[data-bare]){position:relative}
+.najm-editor .ne-cell[data-bare]{position:absolute;inset:auto 1.5mm 1.5mm}
 .najm-editor .ne-table th{background:#f1f5f9;font-weight:700}
 .najm-editor .ne-table [data-list]{padding-inline-start:1.9em}
 .najm-editor .ne-table [data-marker]::before{width:1.4em}
@@ -134,7 +174,11 @@
 
 .najm-editor .ne-fields{display:flex;flex-wrap:wrap;gap:8px 16px;margin:12px 0 16px}
 .najm-editor .ne-fields label{display:inline-flex;align-items:center;gap:6px}
-.najm-editor .ne-fields input[type=number]{width:5em;height:36px;padding:0 6px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font:inherit}
+.najm-editor fieldset.ne-fields{padding:8px 12px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px}
+.najm-editor .ne-fields input[type=number]{width:5em}
+.najm-editor .ne-fields input[type=text]{width:100%}
+.najm-editor .ne-fields label:has(input[type=text]){flex:1 0 100%;flex-direction:column;align-items:stretch}
+.najm-editor .ne-fields :is(input[type=number],input[type=text],select){height:36px;padding:0 6px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font:inherit}
 .najm-editor .ne-dialog .ne-note{margin:8px 0;font-weight:400}
 .najm-editor .ne-stage{position:relative;max-width:100%;max-height:50vh;margin:0 auto 14px;overflow:hidden;touch-action:none;user-select:none}
 .najm-editor .ne-stage img{display:block;width:100%;height:100%}
@@ -155,6 +199,10 @@
 .najm-editor .ne-invalid{margin:0;padding:16px;border:1px solid #b91c1c;border-radius:6px;color:#b91c1c}
 
 @media print{
-.najm-editor :is(.ne-toolbar,.ne-find,.ne-gap,.ne-holder,.ne-handle,.ne-drop){display:none}
+.najm-editor :is(.ne-toolbar,.ne-find,.ne-notice,.ne-gap,.ne-holder,.ne-handle,.ne-drop){display:none}
 .najm-editor .ne-desk{padding:0;background:none}
+/* Each sheet a page of paper, and what is taller than one goes on to the next instead of being cut. */
+.najm-editor .ne-pages{display:block}
+.najm-editor .ne-page{break-after:page}
+.najm-editor .ne-page:last-child{break-after:auto}
 }

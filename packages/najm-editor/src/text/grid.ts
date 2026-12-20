@@ -238,3 +238,32 @@ export function mirrorTable(table: TableBlock): TableBlock {
   const turned = <T extends CellPlace>(items?: readonly T[]) => items?.map((item) => ({ ...item, column: last - item.column - ((table.merges?.find((merge) => merge.row === item.row && merge.column === item.column)?.columns ?? 1) - 1) })).sort(inOrder);
   return tidy({ ...table, rows, merges, align: table.align.toReversed(), widths: table.widths?.toReversed(), shading: turned(table.shading), formats: turned(table.formats), pictures: turned(table.pictures) });
 }
+
+/**
+ * What a page shows of a table: its rows `from` up to `to` (null: the last),
+ * its header above them. A joined cell the page cuts goes on as an empty one.
+ */
+export function tablePart(table: TableBlock, from: number, to: number | null): TableBlock {
+  const head = table.header ? 1 : 0;
+  const start = Math.max(from, head);
+  const end = to ?? table.rows.length;
+  if (start <= head && end >= table.rows.length) return table;
+  const line = (row: number) => (row < head ? row : row >= start && row < end ? row - start + head : -1);
+  const shown = <T>(list: readonly T[]) => list.filter((_, row) => line(row) >= 0);
+  const moved = <T extends { row: number }>(list: readonly T[] | undefined) => list?.flatMap((item) => (line(item.row) < 0 ? [] : [{ ...item, row: line(item.row) }]));
+  const { rows, heights, merges, shading, formats, pictures, ...same } = table;
+  return tidy({
+    ...same, rows: shown(rows), ...(heights ? { heights: shown(heights) } : {}),
+    merges: merges?.flatMap((merge) => {
+      if (merge.row < head) return [merge];
+      const [first, last] = [Math.max(merge.row, start), Math.min(merge.row + merge.rows, end)];
+      return last <= first || (last - first) * merge.columns < 2 ? [] : [{ ...merge, row: line(first), rows: last - first }];
+    }),
+    // What colours a joined cell goes on colouring it.
+    shading: [...(moved(shading) ?? []), ...(shading ?? []).flatMap(({ row, column, color }) => {
+      const merge = merges?.find((item) => item.row === row && item.column === column);
+      return merge && row >= head && row < start && row + merge.rows > start && start < end ? [{ row: head, column, color }] : [];
+    })],
+    formats: moved(formats), pictures: moved(pictures),
+  });
+}

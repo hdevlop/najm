@@ -41,6 +41,12 @@ export interface EditorMessages {
   pictureLeft: string; pictureCenter: string; pictureRight: string; pictureWrap: string; pictureBelow: string; crop: string;
   cropHint: string; cropWhole: string; cropApply: string; cropThin: string; cropLeft: string; cropTop: string;
   cropRight: string; cropBottom: string; deletePicture: string; pictureMissing: string; moveUp: string; moveDown: string;
+  pageSetup: string; print: string; paperSize: string; orientation: string; portrait: string; landscape: string;
+  margins: string; marginTop: string; marginRight: string; marginBottom: string; marginLeft: string; pageHeader: string; pageFooter: string;
+  pageNumbers: string; numbersAuto: string; numbersTotal: string; numbersOnly: string; numbersNone: string; pageNoRoom: string; apply: string;
+  /** Something does not fit one page; `{page}` is the number of the page it is on, here and in what is said before printing. */
+  tooTall: string; show: string;
+  printTitle: string; printAnyway: string; printTooTall: string; printMissing: string;
   /** The colours of cells, in the order of `SHADES`, none first, between bars. */
   shades: string;
 }
@@ -65,6 +71,11 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pictureRight: 'Picture on the right', pictureWrap: 'Text beside the picture', pictureBelow: 'Picture under the words', crop: 'Crop the picture', cropHint: 'Drag the frame’s edges or corners. The whole picture is kept.', cropWhole: 'Whole picture', cropApply: 'Crop',
     cropThin: 'The part kept is too thin.', cropLeft: 'Left edge', cropTop: 'Top edge', cropRight: 'Right edge', cropBottom: 'Bottom edge', deletePicture: 'Delete the picture', pictureMissing: 'This picture cannot be shown.',
     moveUp: 'Move up', moveDown: 'Move down',
+    pageSetup: 'Page setup', print: 'Print', orientation: 'Orientation', portrait: 'Upright', landscape: 'On its side', marginTop: 'Top',
+    marginRight: 'Right', marginBottom: 'Bottom', marginLeft: 'Left', margins: 'Margins, in millimetres', paperSize: 'Paper', pageHeader: 'Line at the top',
+    pageFooter: 'Line at the foot', pageNumbers: 'Page numbers', numbersAuto: 'When there are several', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'None',
+    pageNoRoom: 'These margins leave no room to write.', apply: 'Apply', tooTall: 'Something on page {page} is taller than a page. Make it smaller or split it.', show: 'Show it', printTitle: 'Some of this will not print as it should:', printAnyway: 'Print anyway',
+    printTooTall: 'Taller than its page (page {page}).', printMissing: 'A picture cannot be shown (page {page}).',
   },
   fr: {
     toolbar: 'Mise en forme', undo: 'Annuler', redo: 'Rétablir', title: 'Titre', smaller: 'Texte plus petit', larger: 'Texte plus grand', bold: 'Gras', italic: 'Italique', underline: 'Souligné',
@@ -85,6 +96,11 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pictureRight: 'Image à droite', pictureWrap: 'Texte à côté de l’image', pictureBelow: 'Image sous les mots', crop: 'Rogner l’image', cropHint: 'Faites glisser les bords ou les coins du cadre. L’image entière est conservée.', cropWhole: 'Image entière', cropApply: 'Rogner',
     cropThin: 'La partie gardée est trop étroite.', cropLeft: 'Bord gauche', cropTop: 'Bord haut', cropRight: 'Bord droit', cropBottom: 'Bord bas', deletePicture: 'Supprimer l’image', pictureMissing: 'Cette image ne peut pas être affichée.',
     moveUp: 'Monter', moveDown: 'Descendre',
+    pageSetup: 'Mise en page', print: 'Imprimer', orientation: 'Orientation', portrait: 'Portrait', landscape: 'Paysage', marginTop: 'Haut',
+    marginRight: 'Droite', marginBottom: 'Bas', marginLeft: 'Gauche', margins: 'Marges, en millimètres', paperSize: 'Papier', pageHeader: 'Ligne en haut',
+    pageFooter: 'Ligne en bas', pageNumbers: 'Numéros de page', numbersAuto: 'S’il y en a plusieurs', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'Aucun',
+    pageNoRoom: 'Ces marges ne laissent pas de place pour écrire.', apply: 'Appliquer', tooTall: 'Un élément de la page {page} est plus haut qu’une page. Réduisez-le ou divisez-le.', show: 'Le montrer', printTitle: 'Une partie ne s’imprimera pas comme il faut :', printAnyway: 'Imprimer quand même',
+    printTooTall: 'Plus haut que sa page (page {page}).', printMissing: 'Une image ne peut pas être affichée (page {page}).',
   },
   ar: {
     toolbar: 'التنسيق', undo: 'تراجع', redo: 'إعادة', title: 'عنوان', smaller: 'نص أصغر', larger: 'نص أكبر', bold: 'غامق', italic: 'مائل', underline: 'تسطير',
@@ -105,6 +121,11 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pictureRight: 'الصورة إلى اليمين', pictureWrap: 'النص بجانب الصورة', pictureBelow: 'الصورة تحت الكلمات', crop: 'اقتصاص الصورة', cropHint: 'اسحب حواف الإطار أو زواياه. تبقى الصورة كاملة محفوظة.', cropWhole: 'الصورة كاملة', cropApply: 'اقتصاص',
     cropThin: 'الجزء المتبقي ضيق جدًا.', cropLeft: 'الحافة اليسرى', cropTop: 'الحافة العليا', cropRight: 'الحافة اليمنى', cropBottom: 'الحافة السفلى', deletePicture: 'حذف الصورة', pictureMissing: 'لا يمكن عرض هذه الصورة.',
     moveUp: 'نقل إلى الأعلى', moveDown: 'نقل إلى الأسفل',
+    pageSetup: 'إعداد الصفحة', print: 'طباعة', orientation: 'الاتجاه', portrait: 'عمودي', landscape: 'أفقي', marginTop: 'أعلى',
+    marginRight: 'يمين', marginBottom: 'أسفل', marginLeft: 'يسار', margins: 'الهوامش بالمليمتر', paperSize: 'الورق', pageHeader: 'سطر في الأعلى',
+    pageFooter: 'سطر في الأسفل', pageNumbers: 'أرقام الصفحات', numbersAuto: 'عند وجود عدة صفحات', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'بدون',
+    pageNoRoom: 'لا تترك هذه الهوامش مكانًا للكتابة.', apply: 'تطبيق', tooTall: 'عنصر في الصفحة {page} أطول من صفحة. صغّره أو قسّمه.', show: 'إظهاره', printTitle: 'جزء من هذا لن يُطبع كما ينبغي:', printAnyway: 'طباعة على أي حال',
+    printTooTall: 'أطول من صفحته (الصفحة {page}).', printMissing: 'لا يمكن عرض صورة (الصفحة {page}).',
   },
   es: {
     toolbar: 'Formato', undo: 'Deshacer', redo: 'Rehacer', title: 'Título', smaller: 'Texto más pequeño', larger: 'Texto más grande', bold: 'Negrita', italic: 'Cursiva', underline: 'Subrayado',
@@ -125,6 +146,11 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pictureRight: 'Imagen a la derecha', pictureWrap: 'Texto junto a la imagen', pictureBelow: 'Imagen debajo de las palabras', crop: 'Recortar la imagen', cropHint: 'Arrastra los bordes o las esquinas del marco. La imagen entera se conserva.', cropWhole: 'Imagen entera', cropApply: 'Recortar',
     cropThin: 'La parte conservada es demasiado estrecha.', cropLeft: 'Borde izquierdo', cropTop: 'Borde superior', cropRight: 'Borde derecho', cropBottom: 'Borde inferior', deletePicture: 'Eliminar la imagen', pictureMissing: 'Esta imagen no se puede mostrar.',
     moveUp: 'Subir', moveDown: 'Bajar',
+    pageSetup: 'Configurar página', print: 'Imprimir', orientation: 'Orientación', portrait: 'Vertical', landscape: 'Horizontal', marginTop: 'Arriba',
+    marginRight: 'Derecha', marginBottom: 'Abajo', marginLeft: 'Izquierda', margins: 'Márgenes, en milímetros', paperSize: 'Papel', pageHeader: 'Línea superior',
+    pageFooter: 'Línea inferior', pageNumbers: 'Números de página', numbersAuto: 'Si hay varias', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'Ninguno',
+    pageNoRoom: 'Estos márgenes no dejan espacio para escribir.', apply: 'Aplicar', tooTall: 'Un elemento de la página {page} es más alto que una página. Redúzcalo o divídalo.', show: 'Mostrarlo', printTitle: 'Una parte no se imprimirá como debe:', printAnyway: 'Imprimir de todos modos',
+    printTooTall: 'Más alto que su página (página {page}).', printMissing: 'Una imagen no se puede mostrar (página {page}).',
   },
 };
 

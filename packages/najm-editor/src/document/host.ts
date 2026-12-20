@@ -20,6 +20,8 @@ export interface ExtensionDefinition {
   format?: (data: Json, command: TextCommand) => Json;
   /** What other programs are given of it in a copy. None: nothing. */
   text?: (data: Json) => string;
+  /** How it goes on pages. `keepNext`: never the last thing of one, as a heading; `breakBefore`: it begins one. None: where it fits, in one piece. */
+  layout?: (data: Json) => { keepNext?: boolean; breakBefore?: boolean };
 }
 
 /** What a document may hold, at most. */
@@ -63,6 +65,8 @@ export interface EditorHost {
   loadAsset?: (src: string) => AssetBytes | null | Promise<AssetBytes | null>;
   /** An id no block of the document has. */
   newId?: () => string;
+  /** False: the first page has no running header, as under an official one of its own. */
+  firstPageHeader?: boolean;
   /** False: « 3/4 » and « x^2 » stay as they are typed, as in ordinary prose. */
   math?: boolean;
 }

@@ -88,8 +88,8 @@ describe('the built package', () => {
       names: [
         'DEFAULT_LIMITS', 'DEFAULT_MARGINS', 'DocumentError', 'EMPTY_HISTORY', 'HIGHLIGHTS', 'SCHEMA_VERSION', 'TEXT_SIZES', 'addBrackets', 'addStructure',
         'addWords', 'applyCommand', 'assetsIn', 'caretStop', 'checkBlocks', 'checkChange', 'checkDocument', 'clipboardText', 'copyBlocks', 'copySelection',
-        'countSelection', 'createDocument', 'decodeAsset', 'encodeAsset', 'equationAt', 'equationProblem', 'eraseBefore', 'findInDocument', 'keepHistory', 'leftToRight', 'loadAsset', 'lockedBlocks',
-        'matchFrom', 'mathExpressions', 'mathTokens', 'openDocument', 'openHistory', 'pageGeometry', 'paragraphsOf', 'pictureSize', 'pictureState', 'placeEquation', 'readEquation',
+        'countSelection', 'createDocument', 'dealPages', 'decodeAsset', 'encodeAsset', 'equationAt', 'equationProblem', 'eraseBefore', 'findInDocument', 'keepHistory', 'leftToRight', 'loadAsset', 'lockedBlocks',
+        'matchFrom', 'mathExpressions', 'mathTokens', 'openDocument', 'openHistory', 'pageGeometry', 'pageNumber', 'pageRoom', 'paragraphsOf', 'pictureSize', 'pictureState', 'placeEquation', 'readEquation',
         'recordStep', 'redoStep', 'resolveAsset', 'selectAll', 'selectionState', 'serializeDocument', 'settleSelection', 'stepSelection', 'tableState', 'textOf',
         'typeWords', 'undoStep', 'writeEquation',
       ],

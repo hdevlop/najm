@@ -7,9 +7,9 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import type { EditorDocument, EditorHost } from '../../src';
 import { keepHistory, openHistory, type HistoryKey } from '../../src';
-import { NDocumentEditor, useAutosave, type Autosave, type DocumentChange, type NDocumentEditorHandle, type NDocumentEditorProps } from '../../src/react';
+import { NDocumentEditor, NDocumentPages, useAutosave, type Autosave, type DocumentChange, type NDocumentEditorHandle, type NDocumentEditorProps, type NDocumentPagesHandle, type NDocumentPagesProps, type PageLayout } from '../../src/react';
 
-export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissions' | 'locale' | 'messages' | 'toolbar' | 'fonts' | 'find'> {
+export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissions' | 'locale' | 'messages' | 'toolbar' | 'fonts' | 'find' | 'view' | 'zoom' | 'title'> {
   value: EditorDocument;
   /** What the host does with a change: keeps it, refuses it, or says nothing and gives the old value back. */
   answer?: 'keep' | 'refuse' | 'ignore';
@@ -26,11 +26,15 @@ export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissi
   /** Saved as it is written: each save waits for its answer, in `saves`. */
   saving?: { delay?: number; maxWait?: number };
   math?: boolean;
+  /** The host draws a word across each page. */
+  mark?: boolean;
+  /** The host wants no running header on the first page. */
+  plainFirst?: boolean;
   /** The bar is the host's own: one button, and a field of its own. */
   ownBar?: boolean;
 }
 
-interface Place { value: EditorDocument; editor: NDocumentEditorHandle; changes: Omit<DocumentChange, 'base'>[]; based: boolean; refused: string[]; set: (value: EditorDocument) => void; asked: string[]; stored: (() => void)[]; released: string[]; saves: { value: EditorDocument; answer: (kept: boolean) => void }[]; autosave?: Autosave; keep: (key: HistoryKey) => string }
+interface Place { layouts: PageLayout[]; value: EditorDocument; editor: NDocumentEditorHandle; changes: Omit<DocumentChange, 'base'>[]; based: boolean; refused: string[]; set: (value: EditorDocument) => void; asked: string[]; stored: (() => void)[]; released: string[]; saves: { value: EditorDocument; answer: (kept: boolean) => void }[]; autosave?: Autosave; keep: (key: HistoryKey) => string }
 const DOT = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const places: Record<string, Place> = {};
 let root: Root | undefined;
@@ -40,13 +44,13 @@ const known: EditorHost = {
   extensions: { 'sample.box': { version: 1, check: () => [], text: (data) => `[${(data as { label: string }).label}]`, removable: (data) => (data as { label: string }).label !== 'fixed' } },
 };
 
-function Editor({ name, shown: { value: first, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, ...props } }: { name: string; shown: Shown }) {
+function Editor({ name, shown: { value: first, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, ...props } }: { name: string; shown: Shown }) {
   const [value, setValue] = useState(first);
   const editor = useRef<NDocumentEditorHandle>(null);
-  const [host] = useState<EditorHost>(() => ({ ...known, limits, math, ...(store ? { resolveAsset: (src: string) => (src === 'stored:gone' ? 'data:image/png;base64,AAAA' : src.startsWith('stored:') ? DOT : src.startsWith('data:') ? src : null) } : {}) }));
+  const [host] = useState<EditorHost>(() => ({ ...known, limits, math, ...(plainFirst ? { firstPageHeader: false } : {}), ...(store ? { resolveAsset: (src: string) => (src === 'stored:gone' ? 'data:image/png;base64,AAAA' : src.startsWith('stored:') ? DOT : src.startsWith('data:') ? src : null) } : {}) }));
   const [steps, setSteps] = useState({ past: [] as EditorDocument[], future: [] as EditorDocument[] });
   const [start] = useState(() => kept && openHistory(kept.text, kept.key, host));
-  const place: Place = places[name] ??= { value, editor: null!, changes: [], based: true, refused: [], set: () => {}, asked: [], stored: [], released: [], saves: [], keep: (key: HistoryKey): string => keepHistory(places[name].editor.getHistory(), key) };
+  const place: Place = places[name] ??= { layouts: [], value, editor: null!, changes: [], based: true, refused: [], set: () => {}, asked: [], stored: [], released: [], saves: [], keep: (key: HistoryKey): string => keepHistory(places[name].editor.getHistory(), key) };
   place.autosave = useAutosave(value, (next) => new Promise<void>((done, failed) => { place.saves.push({ value: next, answer: (right) => (right ? done() : failed(new Error('refused'))) }); }), { ...saving, enabled: Boolean(saving) });
   place.value = value;
   place.set = (next) => flushSync(() => setValue(next));
@@ -65,6 +69,8 @@ function Editor({ name, shown: { value: first, answer = 'keep', limits, ownBar, 
         toolbar={ownBar ? (state, commands) => (
           <p className="own"><input aria-label="own" /><button type="button" disabled={!state.text} onClick={() => commands.format({ color: 'c00000' })}>red {String(state.canUndo)}</button></p>
         ) : props.toolbar}
+        decoratePage={mark ? watermark : undefined}
+        onPages={(layout) => place.layouts.push(layout)}
         onRefused={({ reason }) => place.refused.push(reason)}
         onChange={(next, { base, ...change }) => {
           place.changes.push(change);
@@ -76,7 +82,24 @@ function Editor({ name, shown: { value: first, answer = 'keep', limits, ownBar, 
   );
 }
 
+const watermark = (index: number, count: number) => <i className="own-mark">{`COPIE ${index + 1} of ${count}`}</i>;
+/** The same document on its pages, with no editor. */
+function Preview({ value: first, plainFirst, mark, ...props }: Pick<Shown, 'plainFirst' | 'mark'> & NDocumentPagesProps) {
+  const [value, setValue] = useState(first);
+  const [host] = useState<EditorHost>(() => ({ ...known, ...(plainFirst ? { firstPageHeader: false } : {}) }));
+  page.setPreview = (next) => flushSync(() => setValue(next));
+  return <section id="preview"><NDocumentPages {...props} decoratePage={mark ? watermark : undefined} host={host} value={value} onPages={(layout) => page.layouts.push(layout)} ref={(handle) => { page.preview = handle; }} /></section>;
+}
+
 const page = {
+  preview: null as NDocumentPagesHandle | null,
+  setPreview: (() => {}) as (value: EditorDocument) => void,
+  layouts: [] as PageLayout[],
+  showPages(props: Pick<Shown, 'plainFirst' | 'mark'> & NDocumentPagesProps) {
+    page.clear();
+    root = createRoot(document.getElementById('root')!);
+    flushSync(() => root!.render(<Preview {...props} />));
+  },
   react: version,
   places,
   show(editors: Record<string, Shown>, { strict = false } = {}) {
@@ -88,6 +111,7 @@ const page = {
   clear() {
     root?.unmount();
     root = undefined;
+    page.layouts = [];
     for (const name of Object.keys(places)) delete places[name];
   },
   /** What is on `document` now, for what an editor leaves behind. */

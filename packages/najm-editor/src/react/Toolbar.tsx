@@ -20,14 +20,16 @@ export interface EditorCommands {
   resize: (by: { width?: 1 | -1; height?: 1 | -1 }) => boolean;
   /** A picture's file put after what is selected, or in the cell. False when it cannot be read or put there. */
   insertPicture: (file: Blob) => Promise<boolean>;
-  /** Asks for a new table's size, a picture's file, or the part of the picture selected to keep. */
-  open: (what: 'table' | 'picture' | 'crop') => void;
+  /** Asks for a new table's size, a picture's file, the part of the picture selected to keep, or how the pages are. */
+  open: (what: 'table' | 'picture' | 'crop' | 'page') => void;
+  /** The browser's printer window, after asking when something will not be on paper as it should. False when nothing was sent to it. */
+  print: () => Promise<boolean>;
   /** Opens the search, or shows what it finds next; with `replace`, the words to put in too. */
   find: (options?: { replace?: boolean }) => void;
 }
 
 /** The editor's small bar. A host may draw its own from the same state and commands. */
-export function Toolbar({ state, commands, messages: m, find }: { state: EditorState; commands: EditorCommands; messages: EditorMessages; find: boolean }) {
+export function Toolbar({ state, commands, messages: m, find, print }: { state: EditorState; commands: EditorCommands; messages: EditorMessages; find: boolean; print: boolean }) {
   const { text, selection } = state;
   const { style = {}, paragraph = {} } = text ?? {};
   const button = (label: string, content: ReactNode, run: () => void, { pressed, enabled = Boolean(text) }: { pressed?: boolean; enabled?: boolean } = {}) => (
@@ -73,6 +75,10 @@ export function Toolbar({ state, commands, messages: m, find }: { state: EditorS
       <span>
         {button(m.selectMore, ICONS.more, commands.selectMore, { enabled: Boolean(selection) })}
         {find && button(m.find, ICONS.find, () => commands.find(), { enabled: true })}
+      </span>
+      <span>
+        {button(m.pageSetup, ICONS.page, () => commands.open('page'), { enabled: true })}
+        {print && button(m.print, ICONS.print, () => void commands.print(), { enabled: true })}
       </span>
     </div>
   );

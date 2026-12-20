@@ -1,6 +1,6 @@
 import { checkChange, type Problem } from '../document/check';
 import { DEFAULT_LIMITS, copyBlocks, defined, lockedBlocks, randomId, sameJson, type EditorHost } from '../document/host';
-import { pageGeometry, type Block, type EditorDocument, type ImageBlock, type Json, type TextStyle } from '../document/model';
+import { pageGeometry, type Block, type DocumentPage, type EditorDocument, type ImageBlock, type Json, type TextStyle } from '../document/model';
 import {
   caretAt, flowOf, isCellSelection, isGapSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, settleSelection, textAt, valueOf,
   type DocumentSelection, type Flow, type Piece,
@@ -45,9 +45,11 @@ export type EditorCommand =
    * (1), or to a place; with words selected, their paragraphs up or down.
    * `side`: where a picture goes across the page.
    */
-  | { type: 'move'; to: 1 | -1 | BlockPlace; blockId?: string; side?: ImageBlock['align'] };
+  | { type: 'move'; to: 1 | -1 | BlockPlace; blockId?: string; side?: ImageBlock['align'] }
+  /** The sheet's size, sides, running lines and numbers: what is said of them, the rest as it was. `undefined`: the usual. */
+  | { type: 'page'; page: Partial<DocumentPage> };
 
-export type DocumentOperation = 'write' | 'delete' | 'paste' | 'format' | 'replace' | 'insert' | 'table' | 'picture' | 'move';
+export type DocumentOperation = 'write' | 'delete' | 'paste' | 'format' | 'replace' | 'insert' | 'table' | 'picture' | 'move' | 'page';
 
 /**
  * Why a command changes nothing. `selection`: there is none, or what it stood
@@ -107,8 +109,8 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
   const flow = flowOf(document, host);
   const { blocks } = document;
 
-  const done = (next: readonly Block[], selection: DocumentSelection, operation: DocumentOperation, more: { typing?: string; replaced?: number; left?: number } = {}): CommandResult => {
-    const after: EditorDocument = { ...document, blocks: [...next] };
+  const done = (next: readonly Block[], selection: DocumentSelection, operation: DocumentOperation, more: { typing?: string; replaced?: number; left?: number } = {}, page = document.page): CommandResult => {
+    const after: EditorDocument = { ...document, page, blocks: [...next] };
     const ids = new Set(next.map((block) => block.id));
     const index = blocks.findIndex((block) => !ids.has(block.id) && !removable(block, host));
     if (index >= 0) return refused('kept', [{ path: `blocks[${index}]`, blockId: blocks[index].id, code: 'locked', message: 'is kept by its application' }]);
@@ -136,7 +138,8 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
     return done(next, (only ? null : settleSelection({ ...document, blocks: next }, at, host)) ?? there, 'replace', { replaced, left });
   }
 
-  const selection = settleSelection(document, at, host);
+  // The sheet is nowhere in the words: with nothing selected, the caret is at their start.
+  const selection = settleSelection(document, at, host) ?? (command.type === 'page' ? caretAt(flow, { index: 0, offset: 0 }) : null);
   if (!selection) return refused('selection');
   const unchanged: CommandResult = { status: 'unchanged', selection };
   const context = { document, flow, host, newId };
@@ -147,6 +150,12 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
     return done(next, where, operation, typing ? { typing } : {});
   };
   switch (command.type) {
+    case 'page': {
+      const line = (text: string | undefined) => text?.replace(/[\r\n\t\0\u2028\u2029]+/gu, ' ').trim() || undefined;
+      const said = { ...command.page, ...('header' in command.page ? { header: line(command.page.header) } : {}), ...('footer' in command.page ? { footer: line(command.page.footer) } : {}) };
+      const page = Object.fromEntries(Object.entries({ ...document.page, ...said }).filter(([, value]) => value !== undefined)) as unknown as DocumentPage;
+      return sameJson(page, document.page) ? unchanged : done(blocks, selection, 'page', {}, page);
+    }
     case 'table': return become(changeTable(context, selection, command.change, command.blockId));
     case 'picture': return become(changePicture(context, selection, command.change));
     case 'move': return become(move(context, selection, command));

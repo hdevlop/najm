@@ -9,6 +9,10 @@ export type { TextCommand, TextFragment, TextRange, TextState } from './text/edi
 export type { CellArea, CellPlace } from './text/cells';
 export type { FindOptions } from './text/find';
 
+export { dealPages } from './page/pages';
+export type { PageBlock, PageHeights, PagePart, PageRow, TooTall } from './page/pages';
+export { pageNumber, pageRoom } from './page/sheet';
+export type { PageRoom } from './page/sheet';
 export { pictureState, tableState } from './commands/objects';
 export type { PictureChange, PictureState, TableChange, TableState } from './commands/objects';
 export type { BlockPlace } from './commands/move';

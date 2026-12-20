@@ -1,15 +1,16 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import type { Refusal } from '../commands/commands';
 import { checkDocument } from '../document/check';
-import { DEFAULT_LIMITS, type EditorHost } from '../document/host';
+import { DEFAULT_LIMITS, sameJson, type EditorHost } from '../document/host';
 import { pageGeometry, type EditorDocument } from '../document/model';
+import { PX_MM } from '../page/sheet';
 import {
   caretAt, flowOf, isCellSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, selectAll, stepSelection, type DocumentSelection, type RangeSelection,
 } from '../document/selection';
 import { textOf } from '../document/text';
 import type { DocumentHistory } from '../history/history';
 import type { TextRange } from '../text/edit';
-import { ImageView, TableView, UnknownView, type PictureWords, type TableEditing } from './blocks';
+import { ImageView, TableView, UnknownView, type TableEditing } from './blocks';
 import { cellKey, heldCellKey } from './cells';
 import type { PasteNotice } from './clipboard/html';
 import { Paster } from './clipboard/paste';
@@ -17,14 +18,18 @@ import { CropDialog } from './CropDialog';
 import { rowHeight } from './drag';
 import { FindBar } from './FindBar';
 import { Handles } from './Handles';
+import { straighten, type Laid, type PageProblem, type Shift } from './measure';
 import { directionOf, messagesFor, type EditorMessages } from './messages';
+import { PageDialog } from './PageDialog';
+import { NDocumentPages, PageBands, PageMeasure, sheetSizes, typeOf, type BlockWords, type NDocumentPagesHandle, type PageDecoration, type PageLayout } from './Pages';
 import { PasteDialog } from './PasteDialog';
+import { PrintDialog } from './PrintDialog';
 import { usePointerSelection } from './range';
 import { RangeField } from './RangeField';
 import { atEdgeLine, fieldParagraphs, placeRange, readDirected, readRange } from './selection';
 import { EditorSession, fieldPlace, whole, type DocumentChange, type EditorState, type HistoryOptions, type HostHistory } from './session';
-import { edgeLine, paintSelection, readsFromRight, scrollerOf, showPoint } from './sheet';
-import { TextContent, fontFamily, type ContentOptions, type FontStacks } from './TextContent';
+import { blockOf, edgeLine, paintSelection, readsFromRight, scrollerOf, showOn, showPoint } from './sheet';
+import { TextContent, type ContentOptions, type FontStacks } from './TextContent';
 import { TableDialog } from './TableDialog';
 import { TextField } from './TextField';
 import { Toolbar, type EditorCommands } from './Toolbar';
@@ -46,11 +51,25 @@ export interface NDocumentEditorProps {
   host?: EditorHost;
   /** To read, select, copy and look for words only. */
   readOnly?: boolean;
-  /** What a reader may do. Copying is allowed unless it says otherwise. */
-  permissions?: { copy?: boolean };
+  /** What a reader may do. Copying and printing are allowed unless it says otherwise. */
+  permissions?: { copy?: boolean; print?: boolean };
   /** The language of the editor's own words, apart from the document's: `en`, `fr`, `ar` or `es`. */
   locale?: string;
   messages?: Partial<EditorMessages>;
+  /**
+   * `pages`: the sheets as they print, one under the other; `flow`: one sheet
+   * as wide as there is room, its words broken again to fit. `auto` (by
+   * default): pages, unless they would be too small to read, as on a phone.
+   */
+  view?: 'pages' | 'flow' | 'auto';
+  /** How large the pages are seen: 1 is their size on paper. None: as wide as there is room, never larger. What is printed is never scaled. */
+  zoom?: number;
+  /** Draws something on each page beside the document, here and on paper: a frame, a watermark. It takes no room from the writing. */
+  decoratePage?: PageDecoration;
+  /** Told of the pages each time they are laid another way, where they are shown. */
+  onPages?: (layout: PageLayout) => void;
+  /** The name a PDF is saved under. None: the page's own title. */
+  title?: string;
   /** The small bar (by default, unless read-only), none, or one of the host's. */
   toolbar?: boolean | ((state: EditorState, commands: EditorCommands) => ReactNode);
   /** Ctrl+F and Ctrl+H look in the document. False leaves them to the browser. */
@@ -79,6 +98,8 @@ export interface NDocumentEditorHandle extends EditorCommands {
 
 const NO_HOST: EditorHost = {};
 const NO_HISTORY: HistoryOptions = {};
+/** Pages seen smaller than this are no longer read: `auto` shows the words as one sheet instead. */
+const LEGIBLE = 0.6;
 const never = () => () => {};
 
 /** The key, whatever the keyboard writes: with the Arabic layout on, Ctrl and the B key say « لا ». */
@@ -88,7 +109,7 @@ function shortcutKey({ key, keyCode }: KeyboardEvent) {
 
 export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditorProps>(function NDocumentEditor({
   value, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, find = true, fonts, history = NO_HISTORY,
-  storePicture, releasePicture, confirmPaste, className, style,
+  storePicture, releasePicture, confirmPaste, view = 'auto', zoom, decoratePage, onPages, title, className, style,
 }, ref) {
   const root = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -96,10 +117,23 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   // Drawn on a server, and its scripts not there yet: what would be written then would be lost.
   const ready = useSyncExternalStore(never, () => true, () => false);
   const chooser = useRef<HTMLInputElement>(null);
-  const [asking, setAsking] = useState<'table' | 'crop' | null>(null);
+  const [asking, setAsking] = useState<'table' | 'crop' | 'page' | null>(null);
+  const desk = useRef<HTMLDivElement>(null);
+  const board = useRef<HTMLDivElement>(null);
+  const printer = useRef<NDocumentPagesHandle>(null);
   const [finding, setFinding] = useState<{ replace: boolean; asked: number } | null>(null);
   // With the host's own update, in the same turn: the value it gives back is there when this is drawn.
   const render = useCallback(() => setTurn((turn) => turn + 1), []);
+  // The sheets as large as there is room for, and how tall they stand together.
+  const [room, setRoom] = useState<number | null>(null);
+  const [tall, setTall] = useState(0);
+  const { width: pageWidth } = useMemo(() => pageGeometry(value.page), [value.page]);
+  const sheetWidth = pageWidth * PX_MM;
+  const fit = room === null ? 1 : Math.min(1, room / sheetWidth);
+  const paged = view === 'pages' || (view === 'auto' && (zoom ?? fit) >= LEGIBLE);
+  const scale = paged ? zoom ?? fit : 1;
+  const [laid, setLaid] = useState<Laid | null>(null);
+  const [printing, setPrinting] = useState<{ answer: (printed: boolean) => void; problems: readonly PageProblem[] | null } | null>(null);
   const options = { onChange, onRefused, host, readOnly, history };
   const [session] = useState(() => new EditorSession(value, options, render));
   const [paster] = useState(() => new Paster(session, {}, render));
@@ -111,7 +145,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
 
   const messages = useMemo(() => messagesFor(locale, own), [locale, own]);
   const drawing = useMemo<ContentOptions>(() => ({ pageBreak: messages.pageBreak, fonts, math: host.math }), [messages, fonts, host]);
-  const pictured = useMemo<PictureWords>(() => ({ picture: messages.picture, pictureMissing: messages.pictureMissing }), [messages]);
+  const pictured = useMemo<BlockWords>(() => ({ picture: messages.picture, pictureMissing: messages.pictureMissing, unknownBlock: messages.unknownBlock }), [messages]);
   const editing = useMemo<TableEditing>(() => ({ session, paster, ready, cell: messages.cell }), [session, paster, ready, messages]);
   /** The browser says a selection changed a little after it did: a command looks for itself. */
   const look = useCallback(() => {
@@ -138,10 +172,12 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       insertPicture: (file) => now(() => (session.composing ? Promise.resolve(false) : paster.insertPicture(file, session.selection))),
       open: (what) => now(() => {
         const { selection, picture, table } = session.state();
-        if (!selection || session.composing) return;
+        if ((!selection && what !== 'page') || session.composing) return;
         if (what === 'picture') chooser.current?.click();
+        else if (what === 'page') { if (!session.options.readOnly) setAsking(what); }
         else if (what === 'table' ? !table : picture && !picture.cell) setAsking(what);
       }),
+      print: () => new Promise((answer) => { setPrinting((now) => { if (now) { answer(false); return now; } return { answer, problems: null }; }); }),
       find: ({ replace = false } = {}) => { look(); setFinding((was) => ({ replace: replace || Boolean(was?.replace), asked: (was?.asked ?? 0) + 1 })); },
       focus: (at) => session.focus(at), getState: () => now(() => session.state()), getHistory: () => session.getHistory(),
     };
@@ -176,6 +212,51 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     };
   }, [session, look]);
   usePointerSelection(session, sheet, !readOnly && !problems.length);
+
+  // ---- The pages ------------------------------------------------------------
+
+  const right = !problems.length;
+  useLayoutEffect(() => {
+    const [on, under] = [desk.current, board.current];
+    if (!on || !under || typeof ResizeObserver === 'undefined') return;
+    const look = () => {
+      const { paddingLeft, paddingRight } = getComputedStyle(on);
+      setRoom(on.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight));
+      setTall(under.offsetHeight);
+    };
+    look();
+    const observer = new ResizeObserver(look);
+    for (const element of [on, under]) observer.observe(element);
+    return () => observer.disconnect();
+  }, [right]);
+  const onLaid = useCallback((next: Laid) => setLaid((now) => (now?.stamp === next.stamp ? now : next)), []);
+  const pages = paged && right ? laid : null;
+  session.pages = pages?.pages.length ?? null;
+  // The places to write may stand a hair off the copy that was measured: put right once drawn, before it is seen.
+  const [straight, setStraight] = useState<{ of: Laid; laid: Laid } | null>(null);
+  useLayoutEffect(() => { if (pages && straight?.of !== pages && sheet.current) setStraight({ of: pages, laid: straighten(sheet.current, pages) }); }, [pages, straight]);
+  const shifts = useShifts(pages && straight?.of === pages ? straight.laid.shifts : pages?.shifts);
+  useEffect(() => { if (pages) onPages?.({ pages: pages.pages, problems: pages.problems }); }, [pages, onPages]);
+  const print = useCallback(async (anyway: boolean) => {
+    const found = await printer.current?.print({ anyway }) ?? [];
+    setPrinting((now) => {
+      if (!now) return now;
+      if (found.length) return { ...now, problems: found };
+      now.answer(true);
+      return null;
+    });
+  }, []);
+  const started = printing !== null;
+  useEffect(() => { if (started) void print(false); }, [started, print]);
+  /** Where something that does not fit its page is. */
+  const show = ({ blockId, row }: PageProblem) => {
+    const on = sheet.current;
+    if (!on) return;
+    const block = value.blocks.find((item) => item.id === blockId);
+    if (!readOnly) session.focus(row !== undefined && block?.kind === 'table' ? { blockId, cell: { row, column: 0 }, start: 0, end: 0 } : whole(blockId));
+    const element = blockOf(on, blockId);
+    showOn(on, row === undefined ? element : element?.querySelector(`[data-cell^="${row}:"]`) ?? element);
+  };
 
   const { selection } = session;
   // After each draw: what it was painted on may have been drawn anew.
@@ -245,6 +326,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     const mod = (event.ctrlKey || event.metaKey) && !event.altKey;
     const take = (run: () => void) => { event.preventDefault(); event.stopPropagation(); run(); };
     if (mod && find && (key === 'f' || (key === 'h' && !readOnly)) && !event.shiftKey) { take(() => commands.find({ replace: key === 'h' })); return; }
+    if (mod && key === 'p' && !event.shiftKey && permissions?.print !== false) { take(() => void commands.print()); return; }
     if (readOnly) return;
     if (key === 'f10' && event.altKey) { take(() => Array.from(root.current!.querySelectorAll<HTMLElement>('.ne-tools button:enabled, .ne-toolbar button:enabled')).sort((a, b) => Number(Boolean(b.closest('.ne-tools'))) - Number(Boolean(a.closest('.ne-tools'))))[0]?.focus()); return; }
     if (key === 'escape' && target.closest('.ne-toolbar')) { take(() => session.focus()); return; }
@@ -308,14 +390,9 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   }
 
   const state = session.state();
-  const { width, margins } = pageGeometry(value.page);
-  const { font, pt } = value.defaults ?? {};
-  const size = {
-    '--ne-page-width': `${width}mm`, '--ne-page-top': `${margins.top}mm`, '--ne-page-right': `${margins.right}mm`, '--ne-page-bottom': `${margins.bottom}mm`, '--ne-page-left': `${margins.left}mm`,
-    ...(font ? { fontFamily: fontFamily(font, fonts) } : {}), ...(pt ? { fontSize: `${pt}pt` } : {}),
-  } as CSSProperties;
+  const size: CSSProperties = { ...typeOf(value, fonts), ...sheetSizes(value.page, pages?.room), ...(pages ? { minHeight: pages.height } : {}) };
   const copying = permissions?.copy === false ? { onCopyCapture: refuse, onCutCapture: refuse, onDragStartCapture: refuse } : {};
-  const bar = typeof toolbar === 'function' ? toolbar(state, commands) : toolbar && !readOnly && <Toolbar state={state} commands={commands} messages={messages} find={find} />;
+  const bar = typeof toolbar === 'function' ? toolbar(state, commands) : toolbar && !readOnly && <Toolbar state={state} commands={commands} messages={messages} find={find} print={permissions?.print !== false} />;
   const { selected, table } = state;
   const taken = isCellSelection(selection) && table ? `${messages.cells} ${table.cells.rows} × ${table.cells.columns}` : selected && (['paragraphs', 'tables', 'pictures', 'others'] as const).flatMap((kind) => (selected[kind] ? [`${messages[kind]} ${selected[kind]}`] : [])).join(', ');
   const said = taken ? `${messages.selected} ${taken}` : isPictureSelection(selection) ? `${messages.selected} ${messages.pictures} 1` : '';
@@ -326,30 +403,43 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     <div ref={root} className={className ? `najm-editor ${className}` : 'najm-editor'} style={style} lang={locale} dir={directionOf(locale)} data-read-only={readOnly ? '' : undefined} onKeyDown={onKeyDown}>
       {bar}
       {finding && <FindBar session={session} document={value} sheet={sheet} replacing={finding.replace} asked={finding.asked} readOnly={readOnly} messages={messages} onClose={() => setFinding(null)} />}
-      <div className="ne-desk" {...copying}>
+      <div ref={desk} className="ne-desk" {...copying}>
         {!readOnly && <RangeField session={session} paster={paster} label={said || messages.text} placed={session.placed} />}
-        <div ref={sheet} className="ne-sheet" lang={value.language} dir={directionOf(value.language)} style={size} tabIndex={readOnly ? -1 : undefined}>
+        <div className="ne-seen" style={paged && scale !== 1 ? { width: sheetWidth * scale, height: tall * scale } : undefined}>
+        <div ref={board} className="ne-board" style={paged ? { width: sheetWidth, ...(scale === 1 ? {} : { transform: `scale(${scale})` }) } : undefined}>
+        <div ref={sheet} className="ne-sheet ne-flow ne-type" data-view={paged ? 'pages' : 'flow'} lang={value.language} dir={directionOf(value.language)} style={size} tabIndex={readOnly ? -1 : undefined}>
           {session.items(value).map((item) => {
             const id = item.kind === 'gap' ? item.id : item.block.id;
             const block = item.kind === 'gap' ? undefined : item.block;
+            const shift = shifts.get(id);
             if (item.kind === 'block' && item.locked) {
               // A text another app said something of is read here, not written in.
-              if (item.block.kind === 'text') return <div key={id} className="ne-text" data-block={id} data-locked=""><TextContent content={item.block} listFrom={item.listFrom} {...drawing} /></div>;
-              return <UnknownView key={id} id={id} type={item.block.kind === 'extension' ? item.block.type : ''} messages={messages} />;
+              if (item.block.kind === 'text') return <div key={id} className="ne-text" data-block={id} data-locked="" style={pushed(shift)}><TextContent content={item.block} turns={shift?.turns} listFrom={item.listFrom} {...drawing} /></div>;
+              return <UnknownView key={id} id={id} shift={shift} type={item.block.kind === 'extension' ? item.block.type : ''} messages={messages} />;
             }
-            if (block?.kind === 'image') return <ImageView key={id} block={block} host={host} words={pictured} />;
+            if (block?.kind === 'image') return <ImageView key={id} block={block} host={host} words={pictured} shift={shift} />;
             if (block?.kind === 'table') {
               const here = session.placedIn !== undefined && fieldPlace(session.placedIn).blockId === id;
-              return <TableView key={id} block={block} host={host} words={pictured} options={drawing} editing={readOnly ? undefined : editing} placedIn={here ? session.placedIn : undefined} placed={here ? session.placed : 0} />;
+              return <TableView key={id} block={block} host={host} words={pictured} options={drawing} shift={shift} editing={readOnly ? undefined : editing} placedIn={here ? session.placedIn : undefined} placed={here ? session.placed : 0} />;
             }
-            if (block?.kind === 'extension') return <UnknownView key={id} id={id} type={block.type} messages={messages} />;
+            if (block?.kind === 'extension') return <UnknownView key={id} id={id} shift={shift} type={block.type} messages={messages} />;
             const listFrom = item.kind === 'block' ? item.listFrom : 0;
-            if (readOnly) return <div key={id} className="ne-text" data-block={id}><TextContent content={block!} listFrom={listFrom} {...drawing} /></div>;
-            return <TextField key={id} session={session} paster={paster} id={id} block={block} listFrom={listFrom} label={messages.text} options={drawing} ready={ready} placed={session.placedIn === id ? session.placed : 0} />;
+            if (readOnly) return <div key={id} className="ne-text" data-block={id} style={pushed(shift)}><TextContent content={block!} turns={shift?.turns} listFrom={listFrom} {...drawing} /></div>;
+            return <TextField key={id} session={session} paster={paster} id={id} block={block} shift={shift} listFrom={listFrom} label={messages.text} options={drawing} ready={ready} placed={session.placedIn === id ? session.placed : 0} />;
           })}
         </div>
+        {pages && <PageBands laid={pages} document={value} host={host} words={pictured} options={drawing} decorate={decoratePage} />}
+        </div>
+        </div>
         <Handles session={session} sheet={sheet} active={!readOnly} />
+        {paged && ready && <PageMeasure document={value} host={host} words={pictured} options={drawing} onLaid={onLaid} />}
       </div>
+      {pages && pages.problems.length > 0 && (
+        <div className="ne-notice" role="status">
+          <span>{messages.tooTall.replace('{page}', String(pages.problems[0].page + 1))}</span>
+          <button type="button" onClick={() => show(pages.problems[0])}>{messages.show}</button>
+        </div>
+      )}
       {toolbar === true && !readOnly && <Tools state={state} commands={commands} messages={messages} />}
       {!readOnly && (
         <input ref={chooser} type="file" accept="image/*" hidden aria-hidden="true" tabIndex={-1} onChange={({ currentTarget }) => {
@@ -363,6 +453,18 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       {asking === 'table' && (
         <TableDialog rows={limits.tableRows} columns={limits.tableColumns} messages={messages} onCancel={close} onInsert={(rows, columns, header) => { close(); session.run({ type: 'insertTable', rows, columns, header }); }} />
       )}
+      {asking === 'page' && (
+        <PageDialog page={value.page} messages={messages} onCancel={close} accept={(page) => session.result({ type: 'page', page }).status !== 'refused'} onSet={(page) => { close(); session.run({ type: 'page', page }); }} />
+      )}
+      {printing && (
+        <div className="ne-away" aria-hidden="true">
+          <NDocumentPages ref={printer} value={value} host={host} fonts={fonts} locale={locale} messages={own} decoratePage={decoratePage} title={title} />
+        </div>
+      )}
+      {printing?.problems && (
+        <PrintDialog problems={printing.problems} messages={messages} onCancel={() => { printing.answer(false); setPrinting(null); if (!readOnly) session.focus(); }}
+          onShow={() => { const [first] = printing.problems!; printing.answer(false); setPrinting(null); show(first); }} onPrint={() => void print(true)} />
+      )}
       {asking === 'crop' && state.picture && (
         <CropDialog picture={state.picture} host={host} messages={messages} onCancel={close} accept={(crop) => session.result({ type: 'picture', change: { crop } }).status !== 'refused'}
           onCrop={(crop) => { close(); session.run({ type: 'picture', change: { crop } }); }} />
@@ -371,6 +473,15 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   );
 });
 
+const pushed = (shift: Shift | undefined) => (shift?.push === undefined ? undefined : { marginTop: shift.push });
+const NO_SHIFTS: ReadonlyMap<string, Shift> = new Map();
+/** The same object for each block that goes down as it did: only what moved is drawn again. */
+function useShifts(next: ReadonlyMap<string, Shift> = NO_SHIFTS): ReadonlyMap<string, Shift> {
+  const last = useRef(NO_SHIFTS);
+  const shifts = useMemo(() => new Map([...next].map(([id, shift]) => { const before = last.current.get(id); return [id, before && sameJson(before, shift) ? before : shift]; })), [next]);
+  useLayoutEffect(() => { last.current = shifts; }, [shifts]);
+  return shifts;
+}
 const lengthOf = (field: HTMLElement) => textOf(fieldParagraphs(field)).length;
 /** Nor does it reach the field, which would copy by itself. */
 const refuse = (event: { preventDefault: () => void; stopPropagation: () => void }) => { event.preventDefault(); event.stopPropagation(); };

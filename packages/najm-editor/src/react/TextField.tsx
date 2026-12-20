@@ -7,6 +7,7 @@ import { copyOut, type Paster } from './clipboard/paste';
 import { handleInput } from './input';
 import { fieldParagraphs, placeRange, readRange } from './selection';
 import type { EditorSession } from './session';
+import type { Shift } from './measure';
 import { TextContent, type ContentOptions } from './TextContent';
 
 const EMPTY = [''];
@@ -17,7 +18,7 @@ const EMPTY = [''];
  * composes (an accent, Arabic suggestions, a phone's keyboard) it writes in the
  * field itself, and what it wrote is read once it is done.
  */
-export const TextField = memo(function TextField({ session, paster, id, block, cell, listFrom, label, options, ready, placed }: {
+export const TextField = memo(function TextField({ session, paster, id, block, cell, bare, shift, listFrom, label, options, ready, placed }: {
   session: EditorSession;
   paster: Paster;
   id: string;
@@ -25,6 +26,10 @@ export const TextField = memo(function TextField({ session, paster, id, block, c
   block?: TextBlock;
   /** The cell whose words these are, in the table `block` is named by. */
   cell?: CellPlace;
+  /** Nothing is written in this cell, which has pictures: the place to write stands over them, and takes no room. */
+  bare?: boolean;
+  /** Where its pages begin. */
+  shift?: Shift;
   listFrom?: number;
   label: string;
   options: ContentOptions;
@@ -73,7 +78,7 @@ export const TextField = memo(function TextField({ session, paster, id, block, c
     placeRange(field, caret);
     // What is written by a script is not followed by the page: the caret is kept in sight here.
     field.ownerDocument.getSelection()?.focusNode?.parentElement?.scrollIntoView({ block: 'nearest' });
-  }, [session, id, placed, block, written]);
+  }, [session, id, placed, block, shift, written]);
 
   useLayoutEffect(() => {
     const field = ref.current;
@@ -88,7 +93,7 @@ export const TextField = memo(function TextField({ session, paster, id, block, c
 
   return (
     <div ref={ref} className={cell ? 'ne-cell' : block ? 'ne-text' : 'ne-text ne-gap'} contentEditable={ready} suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label={label}
-      data-ne-field="" data-block={cell ? undefined : block?.id}
+      data-ne-field="" data-block={cell ? undefined : block?.id} data-bare={bare ? '' : undefined} style={shift?.push === undefined ? undefined : { marginTop: shift.push }}
       onCompositionStart={() => { composed.current = range(); session.composing = true; }}
       onCompositionEnd={() => {
         const field = ref.current;
@@ -109,7 +114,7 @@ export const TextField = memo(function TextField({ session, paster, id, block, c
         const at = selection();
         if (!composed.current && copyOut(session, event.clipboardData, at)) session.run({ type: 'delete' }, at);
       }}>
-      <TextContent key={written} content={block ?? { paragraphs }} listFrom={listFrom} {...options} />
+      <TextContent key={written} content={block ?? { paragraphs }} listFrom={listFrom} turns={shift?.turns} {...options} />
     </div>
   );
 });

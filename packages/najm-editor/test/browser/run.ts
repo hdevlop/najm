@@ -41,6 +41,8 @@ const server = Bun.serve({
 
 const browser = await chromium.launch({ headless: !process.env.HEADED });
 const context = await browser.newContext({ viewport: { width: 1400, height: 1000 }, permissions: ['clipboard-read', 'clipboard-write'] });
+// The printer window is the browser's own: what would go to it is kept instead.
+await context.addInitScript(() => { if (window !== window.top) window.print = () => { (window.top as Window & { sent?: string }).sent = `<!doctype html>${document.documentElement.outerHTML}`; window.dispatchEvent(new Event('afterprint')); }; });
 const page = await context.newPage();
 const ime: CDPSession = await context.newCDPSession(page);
 const noise: string[] = [];
@@ -75,7 +77,7 @@ const placeOf = (name = 'a') => page.evaluate((key) => { const { changes, refuse
 const select = (selection: DocumentSelection, name = 'a') => page.evaluate(([key, where]) => window.page.places[key].editor.focus(JSON.parse(where)), [name, JSON.stringify(selection)] as const);
 const focus = (blockId: string, start: number, end = start, name = 'a') => select({ blockId, start, end }, name);
 const range = (a: [string, number], b: [string, number]): DocumentSelection => ({ anchor: { blockId: a[0], offset: a[1] }, focus: { blockId: b[0], offset: b[1] } });
-const field = (id: string, name = 'a') => page.locator(`#${name} [data-block="${id}"]`);
+const field = (id: string, name = 'a') => page.locator(`#${name} .ne-sheet [data-block="${id}"]`);
 const button = (label: string, name = 'a') => page.locator(`#${name} .ne-toolbar`).getByRole('button', { name: label, exact: true });
 /** What the browser has selected, as the field's own words. */
 const selected = () => page.evaluate(() => getSelection()!.toString());
@@ -189,7 +191,7 @@ await check('a command given before the browser says what is selected is for wha
   await stateOf();
   // All in one turn: `selectionchange` comes after it.
   await page.evaluate(() => {
-    const field = document.querySelector<HTMLElement>('#a [data-block=p2]')!;
+    const field = document.querySelector<HTMLElement>('#a .ne-sheet [data-block=p2]')!;
     field.focus();
     getSelection()!.setBaseAndExtent(field.querySelector('span')!.firstChild!, 0, field.querySelector('span')!.firstChild!, 4);
     field.dispatchEvent(new KeyboardEvent('keydown', { key: 'b', keyCode: 66, ctrlKey: true, bubbles: true, cancelable: true }));
@@ -206,7 +208,7 @@ await check('what the browser selected last stays, whatever is drawn for what it
   await stateOf();
   // A double click: the caret of its first press is told, then the word is selected before that is drawn.
   await page.evaluate(() => {
-    const words = document.querySelector('#a [data-block=p2] span')!.firstChild!;
+    const words = document.querySelector('#a .ne-sheet [data-block=p2] span')!.firstChild!;
     getSelection()!.collapse(words, 3);
     document.dispatchEvent(new Event('selectionchange'));
     getSelection()!.setBaseAndExtent(words, 0, words, 12);
@@ -228,7 +230,7 @@ await check('paragraphs, soft breaks, lists and pages', async () => {
   await page.keyboard.press('Enter');
   await page.keyboard.press('Enter');
   assert.deepEqual(await block('p'), text('p', ['Un', 'Deux\nsuite', ''], { layout: [{ index: 0, list: 'number' }, { index: 1, list: 'number' }] }));
-  assert.deepEqual(await page.locator('#a [data-marker]').evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.marker)), ['1.', '2.']);
+  assert.deepEqual(await page.locator('#a .ne-sheet [data-marker]').evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.marker)), ['1.', '2.']);
   await page.keyboard.type('Fin');
   await page.keyboard.press('Home');
   await page.keyboard.press('Control+Enter');
@@ -389,14 +391,14 @@ await check('a reader reads: no key, paste, drop or command writes', async () =>
   const answers = await page.evaluate(() => {
     const { editor } = window.page.places.b;
     editor.focus({ blockId: 'p2', start: 0, end: 4 });
-    const sheet = document.querySelector('#b [data-block=p2]')!;
+    const sheet = document.querySelector('#b .ne-sheet [data-block=p2]')!;
     const data = new DataTransfer();
     data.setData('text/plain', 'dropped');
     for (const type of ['dragover', 'drop']) sheet.dispatchEvent(new DragEvent(type, { dataTransfer: data, bubbles: true, cancelable: true }));
     sheet.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
     return [editor.format({ toggle: 'bold' }), editor.insertText('x'), editor.undo(), editor.redo(), editor.getState()];
   });
-  assert.deepEqual(answers, [false, false, false, false, { readOnly: true, canUndo: false, canRedo: false, selection: null, text: null, selected: null, table: null, picture: null }]);
+  assert.deepEqual(answers, [false, false, false, false, { readOnly: true, canUndo: false, canRedo: false, selection: null, text: null, selected: null, table: null, picture: null, pages: 1 }]);
   assert.deepEqual([await valueOf('b'), (await placeOf('b')).operations], [sample(), []]);
 });
 
@@ -409,7 +411,7 @@ await check('copying can be refused', async () => {
   await page.keyboard.press('Control+c');
   await page.keyboard.press('Control+x');
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'before');
-  assert.deepEqual(await page.evaluate(() => ['a', 'b'].map((name) => document.querySelector(`#${name} [data-block=p2]`)!.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true })))), [false, false]);
+  assert.deepEqual(await page.evaluate(() => ['a', 'b'].map((name) => document.querySelector(`#${name} .ne-sheet [data-block=p2]`)!.dispatchEvent(new DragEvent('dragstart', { bubbles: true, cancelable: true })))), [false, false]);
   assert.deepEqual(await valueOf(), sample());
 });
 
@@ -483,12 +485,12 @@ await check('the languages of the editor, the document and a paragraph are three
   const directions = (name: string) => page.evaluate((key) => [`#${key} .najm-editor`, `#${key} .ne-sheet`].map((item) => getComputedStyle(document.querySelector(item)!).direction), name);
   assert.deepEqual([await directions('a'), await directions('b')], [['rtl', 'ltr'], ['ltr', 'rtl']]);
   assert.equal(await button('سميك').count() + await button('مائل').count() + await button('Italic', 'b').count(), 3);
-  const paragraphs = (name: string) => page.locator(`#${name} [data-block=p1] [data-paragraph]`).evaluateAll((items) => items.map((item) => getComputedStyle(item).direction));
+  const paragraphs = (name: string) => page.locator(`#${name} .ne-sheet [data-block=p1] [data-paragraph]`).evaluateAll((items) => items.map((item) => getComputedStyle(item).direction));
   assert.deepEqual([await paragraphs('a'), await paragraphs('b')], [['ltr', 'ltr', 'rtl'], ['ltr', 'ltr', 'rtl']]);
   // A new paragraph goes its document's way until its words say theirs.
   await focus('p2', 12, 12, 'b');
   await page.keyboard.press('Enter');
-  const last = page.locator('#b [data-block=p2] [data-paragraph]').last();
+  const last = page.locator('#b .ne-sheet [data-block=p2] [data-paragraph]').last();
   assert.equal(await last.evaluate((item) => getComputedStyle(item).direction), 'rtl');
   await page.keyboard.type('Oui');
   assert.equal(await last.evaluate((item) => getComputedStyle(item).direction), 'ltr');
@@ -522,6 +524,7 @@ await check('it looks as the document says, on a phone too', async () => {
   assert.match(look[0], /^Courier New/u);
   assert.deepEqual([...look.slice(1, 3).map((item) => Math.round(parseFloat(item) * 10) / 10), ...look.slice(3)], [18.7, 793.7, 'inline-flex', 'relative']);
   await page.setViewportSize({ width: 360, height: 740 });
+  await page.locator('#a .ne-sheet[data-view=flow]').waitFor();
   assert.deepEqual(await page.evaluate(() => [document.documentElement.scrollWidth, document.querySelector('.ne-sheet')!.getBoundingClientRect().width]), [360, 360]);
   await focus('p2', 12);
   await page.keyboard.type('.');
@@ -629,7 +632,7 @@ await check('a thing is taken whole, and cells by the rectangle', async () => {
   await show({ a: { value: two() } });
   await field('logo').locator('img').click();
   assert.deepEqual(await at(), ['logo', 'whole', 'logo', 'whole']);
-  assert.equal(await page.locator('#a [data-block=logo][data-selected]').count(), 1);
+  assert.equal(await page.locator('#a .ne-sheet [data-block=logo][data-selected]').count(), 1);
   await page.keyboard.press('Control+x');
   assert.equal((await valueOf()).blocks.length, 3);
   await select({ blockId: 'fr', start: 7, end: 7 });
@@ -640,10 +643,10 @@ await check('a thing is taken whole, and cells by the rectangle', async () => {
   for (let step = 0; step < 2; step++) await page.keyboard.press('Control+z');
   assert.deepEqual(await valueOf(), two());
 
-  const cell = (place: string) => page.locator(`#a [data-block=grid] [data-cell="${place}"]`).boundingBox().then((box) => ({ x: box!.x + 5, y: box!.y + 5 }));
+  const cell = (place: string) => page.locator(`#a .ne-sheet [data-block=grid] [data-cell="${place}"]`).boundingBox().then((box) => ({ x: box!.x + 5, y: box!.y + 5 }));
   await drag(await cell('0:1'), await cell('1:1'));
   assert.deepEqual(await at(), ['grid', 0, 1, 2, 1]);
-  assert.equal(await page.locator('#a [data-cell][data-selected]').count(), 2);
+  assert.equal(await page.locator('#a .ne-sheet [data-cell][data-selected]').count(), 2);
   await button('Bold').click();
   assert.deepEqual((await block<TableBlock>('grid')).formats, [{ row: 0, column: 1, runs: [{ start: 0, end: 6, bold: true }] }, { row: 1, column: 1, runs: [{ start: 0, end: 1, bold: true }] }]);
   await page.keyboard.press('Delete');
@@ -806,7 +809,7 @@ await check('pictures are read, kept by the host, and waited for', async () => {
   await show({ a: { value: doc([text('p', ['Avant après'])]) } });
   await focus('p', 5);
   await paste({}, [{ type: 'image/png', base64 }]);
-  await page.locator('#a img').waitFor();
+  await page.locator('#a .ne-sheet img').waitFor();
   let { blocks } = await valueOf();
   assert.deepEqual(blocks.map((item) => item.kind), ['text', 'image', 'text']);
   assert.match((blocks[1] as ImageBlock).src, /^data:image\//u);
@@ -939,7 +942,7 @@ await check('what could not be saved stays, and a late answer says nothing of wh
 await check('mathematics can be turned off', async () => {
   const value = doc([text('p', ['Le 3/4 et x^2']), table]);
   await show({ a: { value, math: false }, b: { value } });
-  assert.deepEqual([await page.locator('#a .ne-frac').count(), await page.locator('#b .ne-frac').count()], [0, 2]);
+  assert.deepEqual([await page.locator('#a .ne-sheet .ne-frac').count(), await page.locator('#b .ne-sheet .ne-frac').count()], [0, 2]);
   await focus('p', 6);
   await page.keyboard.press('Backspace');
   assert.equal((await block('p')).paragraphs[0], 'Le 3/ et x^2');
@@ -948,10 +951,10 @@ await check('mathematics can be turned off', async () => {
 // ---- Tables, pictures and moves ---------------------------------------------------
 
 const DOTS = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAEUlEQVR4nGM4YWPzH4YZkDkArV0Ne3wTlfEAAAAASUVORK5CYII=';
-const cellField = (place: string, name = 'a') => page.locator(`#${name} [data-cell="${place}"] .ne-cell`);
+const cellField = (place: string, name = 'a') => page.locator(`#${name} .ne-sheet [data-cell="${place}"] .ne-cell`);
 const inCell = (row: number, column: number, start: number, end = start, name = 'a') => select({ blockId: 'grid', cell: { row, column }, start, end }, name);
 const grid = (name = 'a') => block<TableBlock>('grid', name);
-const centre = async (selector: string, name = 'a') => { const box = (await page.locator(`#${name} ${selector}`).boundingBox())!; return { x: box.x + box.width / 2, y: box.y + box.height / 2, ...{ box } }; };
+const centre = async (selector: string, name = 'a') => { const box = (await page.locator(`#${name} ${/^(?:\[data-|\.ne-frame)/u.test(selector) ? '.ne-sheet ' : ''}${selector}`).boundingBox())!; return { x: box.x + box.width / 2, y: box.y + box.height / 2, ...{ box } }; };
 /** Pressed, taken in steps to another place, and let go there unless told otherwise. */
 async function carry(from: { x: number; y: number }, to: { x: number; y: number }, end: 'up' | 'Escape' | 'held' = 'up') {
   await page.mouse.move(from.x, from.y);
@@ -978,7 +981,7 @@ await check('a cell is written in as a text is', async () => {
   await page.keyboard.press('End');
   await page.keyboard.type(' x^2');
   assert.equal((await grid()).rows[1][1], '2 x^2');
-  assert.equal(await page.locator('#a [data-cell="1:1"] sup').innerText(), '2');
+  assert.equal(await page.locator('#a .ne-sheet [data-cell="1:1"] sup').innerText(), '2');
   await compose('م', 'مر');
   await page.keyboard.press('Enter');
   await page.keyboard.type('fin');
@@ -1071,7 +1074,7 @@ await check('a table is made and changed from the bar, each change one step', as
   assert.deepEqual(await at(), [id, 1, 1, 2, 1]);
   await button('Merge cells').click();
   assert.deepEqual([(await own()).merges, (await own()).rows[1][1]], [[{ row: 1, column: 1, rows: 2, columns: 1 }], 'deux\nquatre']);
-  assert.equal(await page.locator('#a [data-cell="1:1"]').getAttribute('rowspan'), '2');
+  assert.equal(await page.locator('#a .ne-sheet [data-cell="1:1"]').getAttribute('rowspan'), '2');
   await button('Split cell').click();
   assert.equal((await own()).merges, undefined);
   await page.keyboard.press('Control+z');
@@ -1114,10 +1117,10 @@ await check('the lines of a table are dragged, shown as they go, and given up wi
     await settled();
     assert.equal(await page.locator('#a .ne-sheet').getAttribute('data-line'), 'column');
     await carry(line, to, 'held');
-    assert.deepEqual([await page.locator('#a col').first().getAttribute('style'), (await grid()).widths], ['width: 60%;', undefined]);
+    assert.deepEqual([await page.locator('#a .ne-sheet col').first().getAttribute('style'), (await grid()).widths], ['width: 60%;', undefined]);
     await page.keyboard.press('Escape');
     await page.mouse.up();
-    assert.deepEqual([await page.locator('#a col').first().getAttribute('style'), await valueOf()], ['width: 50%;', value]);
+    assert.deepEqual([await page.locator('#a .ne-sheet col').first().getAttribute('style'), await valueOf()], ['width: 50%;', value]);
     await carry(line, to);
     assert.deepEqual((await grid()).widths, [60, 40]);
     // The caret stays where it was.
@@ -1145,12 +1148,12 @@ await check('a picture comes from a file, on the page and over and under a cell�
   };
   await inCell(1, 1, 0);
   await choose(file);
-  await page.locator('#a [data-cell="1:1"] img').waitFor();
+  await page.locator('#a .ne-sheet [data-cell="1:1"] img').waitFor();
   assert.deepEqual(await at(), ['grid', '1:1', 'picture', 0]);
   await page.keyboard.press('Escape');
   await page.keyboard.press('End');
   await choose(file);
-  await page.locator('#a [data-cell="1:1"] .ne-cell ~ .ne-cell-pictures img').waitFor();
+  await page.locator('#a .ne-sheet [data-cell="1:1"] .ne-cell ~ .ne-cell-pictures img').waitFor();
   const { pictures } = await grid();
   assert.deepEqual(pictures!.map(({ row, column, below, ratio }) => [row, column, below, ratio]), [[1, 1, undefined, 1.5], [1, 1, true, 1.5]]);
   // Made larger by a finger, and one step larger by the keys.
@@ -1171,7 +1174,7 @@ await check('a picture comes from a file, on the page and over and under a cell�
   await page.waitForFunction(() => window.page.places.a.refused.length === 1);
   assert.deepEqual((await placeOf()).refused, ['unreadable']);
   await choose(file);
-  await page.locator('#a .ne-image').nth(1).waitFor();
+  await page.locator('#a .ne-sheet .ne-image').nth(1).waitFor();
   assert.deepEqual((await valueOf()).blocks.map((item) => item.kind), ['text', 'image', 'table', 'text', 'image']);
 });
 
@@ -1261,9 +1264,9 @@ await check('things are dragged between paragraphs, a line showing where', async
 
 await check('a picture that cannot be shown says so, and is not cut', async () => {
   await show({ a: { value: doc([{ ...image, src: 'stored:gone' } as Block, text('p', ['Un'])]), store: true } });
-  await page.locator('#a .ne-missing').waitFor();
-  assert.equal(await page.locator('#a .ne-missing').innerText(), 'This picture cannot be shown.');
-  await page.locator('#a .ne-missing').click();
+  await page.locator('#a .ne-sheet .ne-missing').waitFor();
+  assert.equal(await page.locator('#a .ne-sheet .ne-missing').innerText(), 'This picture cannot be shown.');
+  await page.locator('#a .ne-sheet .ne-missing').click();
   await button('Crop the picture').click();
   const dialog = page.getByRole('dialog', { name: 'Crop the picture' });
   assert.equal(await dialog.getByRole('alert').innerText(), 'This picture cannot be shown.');
@@ -1286,7 +1289,7 @@ await check('a stored picture is let go once nothing holds it', async () => {
   assert.deepEqual(await released(), ['stored:1']);
   await paste({}, [picture]);
   await answer(1);
-  await page.locator('#a .ne-image').waitFor();
+  await page.locator('#a .ne-sheet .ne-image').waitFor();
   const { id } = (await valueOf()).blocks.find((item) => item.kind === 'image')!;
   await select({ anchor: { blockId: id, whole: true }, focus: { blockId: id, whole: true } });
   await page.keyboard.press('Delete');
@@ -1329,7 +1332,7 @@ await check('a press finds its cell, its picture and, with Shift or a finger, th
   const { box } = await centre('[data-cell="1:0"]');
   await page.mouse.click(box.x + box.width - 12, box.y + box.height - 6);
   assert.deepEqual((await at())!.slice(0, 2), ['grid', '1:0']);
-  await page.locator('#a [data-cell="0:1"] img').click();
+  await page.locator('#a .ne-sheet [data-cell="0:1"] img').click();
   assert.deepEqual(await at(), ['grid', '0:1', 'picture', 0]);
   await page.keyboard.press('Control+c');
   await focus('p', 2);
@@ -1349,7 +1352,7 @@ await check('a press finds its cell, its picture and, with Shift or a finger, th
   await button('Select more').click();
   assert.deepEqual(await at(), ['grid', 0, 0, 1, 1]);
   const below = await point('1:0');
-  await page.locator('#a [data-cell="1:0"]').dispatchEvent('click', { button: 0, clientX: below.x, clientY: below.y });
+  await page.locator('#a .ne-sheet [data-cell="1:0"]').dispatchEvent('click', { button: 0, clientX: below.x, clientY: below.y });
   assert.deepEqual(await at(), ['grid', 0, 0, 2, 1]);
   await button('Bold').click();
   assert.deepEqual((await grid()).formats!.map(({ row, column }) => [row, column]), [[0, 0], [1, 0]]);
@@ -1393,6 +1396,298 @@ await check('read and printed, a sheet has no grips; on a phone, all of it fits'
     assert.ok(dialog.x >= 0 && dialog.x + dialog.width <= 375);
     await page.keyboard.press('Escape');
   } finally { await page.setViewportSize({ width: 1400, height: 1000 }); }
+});
+
+// ---- On pages ---------------------------------------------------------------------
+
+const FRENCH = 'Le conseil s’est réuni pour examiner les comptes de l’exercice, la répartition des charges et le programme des travaux, puis a voté les résolutions suivantes. ';
+const LINES = 'اجتمع المجلس لدراسة حسابات السنة وتوزيع التكاليف وبرنامج الأشغال المبرمجة في الربيع ثم صوت على القرارات التالية. ';
+const SQUARE = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
+/** Six pages: words cut in both languages, a table with its header on two, a picture beside words, a page break. */
+const report = () => doc([
+  text('t1', ['Compte rendu', ...Array.from({ length: 8 }, (_, index) => `P${index + 1} ${FRENCH.repeat(2 + (index % 3))}`), `Équation 3/4 + x^2 = y_1 ${FRENCH.repeat(3)}`], { layout: [{ index: 0, title: true, align: 'center' }, { index: 3, align: 'justify' }, { index: 6, align: 'justify', before: 12, after: 12 }] }),
+  { id: 'g1', kind: 'table', header: true, align: ['left', 'center', 'left'], merges: [{ row: 3, column: 0, rows: 4, columns: 1 }], rows: [['Article', 'Qté', 'Note'], ...Array.from({ length: 24 }, (_, index) => [index > 2 && index < 6 ? '' : `Ligne ${index + 1}`, `n° ${index}`, index % 4 ? '—' : FRENCH.slice(0, 90)])] },
+  { id: 'im', kind: 'image', src: SQUARE, width: 35, ratio: 2, align: 'left', wrap: true },
+  text('t2', [`À côté. ${FRENCH.repeat(3)}`, LINES.repeat(5), `Nouvelle page ${FRENCH}`, 'un', 'deux'], { layout: [{ index: 2, pageBreak: true }, { index: 3, list: 'number' }, { index: 4, list: 'number' }] }),
+  text('t3', Array.from({ length: 18 }, (_, index) => `Q${index + 1} ${(index % 2 ? LINES : FRENCH).repeat(3)}`)),
+  { id: 'g2', kind: 'table', header: false, align: ['left', 'left'], rows: [['a', 'b'], ['c', 'd']] }, text('t4', ['Fin.']),
+], { page: { size: 'A4', orientation: 'portrait', margins: { top: 25, right: 20, bottom: 25, left: 20 }, header: 'Société Exemple — شركة المثال', footer: 'Document de travail' } });
+
+const textOfBlock = ({ paragraphs }: TextBlock) => paragraphs.join('\n');
+/** Once the pages are laid out and put right. */
+const paged = async (count?: number, name = 'a') => { await page.waitForFunction(([key, wanted]) => { const now = window.page.places[key].editor.getState().pages; return wanted === null ? now !== null : now === wanted; }, [name, count ?? null] as const, { timeout: 5000 }).catch(async () => assert.equal((await stateOf(name)).pages, count, 'the pages')); await settled(); };
+const layoutOf = (name = 'a') => page.evaluate((key) => window.page.places[key].layouts.at(-1)!, name);
+/** Every piece of words of a sheet and where it is drawn, from its top left: each once, a table's repeated header apart. */
+const placesIn = (selector: string) => page.evaluate((root) => {
+  const sheet = document.querySelector(root)!;
+  const from = { top: sheet.getBoundingClientRect().top, left: (sheet.querySelector('.ne-page') ?? sheet).getBoundingClientRect().left };
+  const seen = new Map<string, number>();
+  return Array.from(sheet.querySelectorAll<HTMLElement>('[data-block] [data-offset]')).flatMap((item) => {
+    const box = item.getClientRects()[0];
+    const cell = item.closest<HTMLElement>('[data-cell]');
+    if (!box?.height || !item.textContent || cell?.closest('thead')) return [];
+    const { block } = item.closest<HTMLElement>('[data-block]')!.dataset;
+    const key = cell ? `${block}/${cell.dataset.cell!.split(':')[1]} ${item.textContent}` : `${block}:${item.dataset.offset}`;
+    seen.set(key, (seen.get(key) ?? 0) + 1);
+    return [{ key: `${key} ${seen.get(key)}`, top: box.top - from.top, left: box.left - from.left, words: item.textContent }];
+  });
+}, selector);
+/** The words of one sheet stand where those of the other do. */
+function samePlaces(one: Awaited<ReturnType<typeof placesIn>>, other: typeof one, within = 0.6) {
+  assert.deepEqual(one.map((item) => item.key), other.map((item) => item.key));
+  const off = one.flatMap((item, index) => { const by = [item.top - other[index].top, item.left - other[index].left]; return by.some((value) => Math.abs(value) > within) ? [`${item.key} ${by}`] : []; });
+  assert.deepEqual(off.slice(0, 5), []);
+}
+const showPages = (value: EditorDocument, more: object = {}) => page.evaluate(([document, how]) => window.page.showPages({ value: JSON.parse(document), ...JSON.parse(how) }), [JSON.stringify(value), JSON.stringify(more)] as const);
+const previewed = (count: number) => page.locator(`.ne-page[data-page="${count}"]`).waitFor();
+/** What was sent to the printer last, and forgets it. */
+const printed = async () => {
+  await page.waitForFunction(() => (window as unknown as { sent?: string }).sent);
+  return page.evaluate(() => { const own = window as unknown as { sent?: string }; const { sent } = own; delete own.sent; return sent!; });
+};
+
+await check('the pages are the same where they are written, read and printed', async () => {
+  const value = report();
+  await show({ a: { value } });
+  await paged(6);
+  const written = await placesIn('.ne-sheet');
+  const { pages, problems } = await layoutOf();
+  assert.deepEqual(problems, []);
+  assert.deepEqual([pages[0].map((slice) => slice.blockId), pages[0][0].from, pages[5].at(-1)], [['t1'], 0, { blockId: 't4', from: 0, to: null }]);
+  // The header of the table that goes on, and what runs on each page.
+  assert.deepEqual(await page.locator('#a .ne-bands .ne-again').evaluateAll((items) => items.map((item) => (item as HTMLElement).innerText.split(/\s+/u))), [['Article', 'Qté', 'Note']]);
+  assert.deepEqual(await page.locator('#a .ne-bands .ne-number').allInnerTexts(), [1, 2, 3, 4, 5, 6].map((number) => `${number} / 6`));
+  assert.deepEqual([await page.locator('#a .ne-bands .ne-head').count(), await valueOf(), (await placeOf()).operations], [6, value, []], 'nothing changed for it');
+
+  await showPages(value);
+  await previewed(6);
+  samePlaces(written, await placesIn('.ne-pages'));
+  assert.equal(await page.locator('#preview :is([contenteditable], button, input, .ne-handle, .ne-gap)').count(), 0);
+  // Each paragraph once and whole, whatever page it is on.
+  const words = (root: string) => page.evaluate((at) => { const all: Record<string, string> = {}; for (const item of document.querySelectorAll<HTMLElement>(`${at} .ne-text [data-offset]`)) { const { block } = item.closest<HTMLElement>('[data-block]')!.dataset; all[block!] = (all[block!] ?? '') + item.textContent; } return all; }, root);
+  assert.deepEqual(await words('.ne-pages'), Object.fromEntries(value.blocks.flatMap((item) => (item.kind === 'text' ? [[item.id, item.paragraphs.join('')]] : []))));
+
+  assert.deepEqual(await page.evaluate(() => window.page.preview!.print()), []);
+  const html = await printed();
+  const paper = await context.newPage();
+  try {
+    await paper.goto(server.url.href);
+    await paper.setContent(html, { waitUntil: 'load' });
+    await paper.evaluate(() => document.fonts.ready);
+    const pdf = (await paper.pdf({ preferCSSPageSize: true })).toString('latin1');
+    assert.equal(pdf.match(/\/Type \/Page\b/gu)?.length, 6);
+    assert.deepEqual([...new Set(pdf.match(/\/MediaBox \[[^\]]+\]/gu))].length, 1);
+  } finally { await paper.close(); }
+  assert.equal(await page.locator('iframe').count(), 0, 'the frame is gone once it has printed');
+});
+
+await check('words typed at the turn of a page go on to it, and the caret with them', async () => {
+  const value = report();
+  await show({ a: { value } });
+  await paged(6);
+  const { pages } = await layoutOf();
+  const turn = pages[1][0].from;
+  const caretTop = () => page.evaluate(() => { const at = getSelection()!.getRangeAt(0).getClientRects(); const sheet = document.querySelector('.ne-sheet')!.getBoundingClientRect(); return at[at.length - 1].top - sheet.top; });
+  await focus('t1', turn + 3);
+  const second = 1122.52 + 20;
+  assert.ok(await caretTop() > second, 'on the second page');
+  await focus('t1', turn - 30);
+  assert.ok(await caretTop() < second);
+  // From the last line of one page to the first of the next, by the arrow.
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await caretTop() > second);
+  await page.keyboard.press('ArrowUp');
+  assert.ok(await caretTop() < second);
+
+  const words = 'Ajouté ici pour pousser la fin de la page plus bas. ';
+  await page.keyboard.type(words.repeat(3));
+  await settled();
+  const now = textOfBlock(await block('t1'));
+  assert.equal(now.replace(words.repeat(3), ''), textOfBlock(value.blocks[0] as TextBlock));
+  assert.notEqual((await layoutOf()).pages[1][0].from, turn);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual([await valueOf(), (await stateOf()).canUndo], [value, false], 'one step, and none for the pages');
+
+  // An input method across the turn, and a selection over it.
+  await focus('t1', turn);
+  await compose('م', 'مر', 'مرحبا');
+  assert.equal(textOfBlock(await block('t1')).slice(turn, turn + 5), 'مرحبا');
+  await page.keyboard.press('Control+z');
+  await focus('t1', turn - 12, turn + 12);
+  assert.equal((await selected()).replaceAll('\n', ''), textOfBlock(value.blocks[0] as TextBlock).slice(turn - 12, turn + 12));
+  await page.keyboard.press('Control+b');
+  assert.ok((await block('t1')).runs!.some((run) => run.start === turn - 12 && run.end === turn + 12));
+});
+
+await check('the cells of a table over two pages are written, sized and merged as on one', async () => {
+  const value = report();
+  await show({ a: { value } });
+  await paged(6);
+  const { pages } = await layoutOf();
+  const [, , third] = pages;
+  const { from } = third.find((slice) => slice.blockId === 'g1')!;
+  assert.ok(from > 1);
+  const inside = (row: number): DocumentSelection => ({ blockId: 'g1', cell: { row, column: 1 }, start: 0, end: 0 });
+  await select(inside(from - 1));
+  await page.keyboard.press('ArrowDown');
+  assert.deepEqual((await at())!.slice(0, 2), ['g1', `${from}:1`], 'over the turn, to the next row');
+  await page.keyboard.type('ok ');
+  assert.match((await block<TableBlock>('g1')).rows[from][1], /ok /u);
+  await page.keyboard.press('Control+z');
+  // The turn comes to the row being written in, and goes: the keyboard stays there.
+  await select(inside(from - 1));
+  for (let line = 0; line < 12; line++) await page.keyboard.press('Enter');
+  await page.keyboard.type('fin');
+  await settled();
+  assert.notEqual((await layoutOf()).pages[2].find((slice) => slice.blockId === 'g1')!.from, from);
+  assert.match((await block<TableBlock>('g1')).rows[from - 1][1], /^\n{12}fin/u);
+  while ((await stateOf()).canUndo) await page.keyboard.press('Control+z');
+  assert.deepEqual(await valueOf(), value);
+  // Cells over the turn made one: a cell the page cuts, its words once.
+  await select({ blockId: 'g1', cells: { row: from - 1, column: 1, rows: 2, columns: 1 } });
+  await button('Merge cells').click();
+  await settled();
+  assert.deepEqual((await block<TableBlock>('g1')).merges?.at(-1), { row: from - 1, column: 1, rows: 2, columns: 1 });
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await valueOf(), value);
+  await select({ blockId: 'g1', cells: { row: from - 2, column: 1, rows: 4, columns: 1 } });
+  assert.equal(await page.locator('#a .ne-sheet [data-cell][data-selected]').count(), 4);
+
+  // Joined rows taller than a page are cut, and the preview cuts them at the same place.
+  const tall: TableBlock = { id: 'g', kind: 'table', header: true, align: ['left', 'left'], rows: [['A', 'B'], ...Array.from({ length: 50 }, (_, index) => [index ? '' : 'Une seule cellule', `l ${index}`])], merges: [{ row: 1, column: 0, rows: 50, columns: 1 }] };
+  await show({ a: { value: doc([tall, text('z', ['Fin'])]) } });
+  await paged(2);
+  assert.equal(await page.locator('#a .ne-cover').count(), 1);
+  const written = await placesIn('.ne-sheet');
+  await showPages(doc([tall, text('z', ['Fin'])]));
+  await previewed(2);
+  samePlaces(written, await placesIn('.ne-pages'));
+});
+
+await check('the pages follow the sheet, the fonts, the pictures and the words, and leave no step', async () => {
+  const value = report();
+  await show({ a: { value } });
+  await paged(6);
+  await button('Page setup').click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Orientation').selectOption('landscape');
+  await dialog.getByLabel('Left', { exact: true }).fill('150');
+  await dialog.getByLabel('Right', { exact: true }).fill('150');
+  assert.equal(await dialog.getByRole('alert').innerText(), 'These margins leave no room to write.');
+  assert.equal(await dialog.getByRole('button', { name: 'Apply' }).isDisabled(), true);
+  await dialog.getByLabel('Left', { exact: true }).fill('12.5');
+  await dialog.getByLabel('Right', { exact: true }).fill('15');
+  await dialog.getByLabel('Line at the foot').fill('صفحة');
+  await dialog.getByLabel('Page numbers').selectOption('number');
+  await page.keyboard.press('Enter');
+  await settled();
+  const { page: setup, blocks } = await valueOf();
+  assert.deepEqual([setup, blocks], [{ ...value.page, orientation: 'landscape', margins: { top: 25, right: 15, bottom: 25, left: 12.5 }, footer: 'صفحة', numbers: 'number' }, value.blocks]);
+  const wide = (await stateOf()).pages!;
+  assert.deepEqual([(await placeOf()).operations, await page.locator('#a .ne-bands .ne-number').last().innerText(), Math.round((await page.locator('#a .ne-sheet').boundingBox())!.width)], [['page'], String(wide), 1123]);
+  await page.keyboard.press('Control+z');
+  await paged(6);
+  assert.deepEqual(await valueOf(), value);
+
+  // A font that arrives late, the size of the type, one paragraph less.
+  const turns = async () => (await layoutOf()).pages.map((slices) => slices[0].from);
+  const before = await turns();
+  await page.addStyleTag({ content: '.najm-editor{--ne-size:15pt}' });
+  await page.setViewportSize({ width: 1390, height: 1000 });
+  await page.waitForFunction(() => window.page.places.a.editor.getState().pages! > 6);
+  await page.evaluate(() => document.querySelector('style:last-of-type')!.remove());
+  await page.waitForFunction(() => window.page.places.a.editor.getState().pages === 6);
+  assert.deepEqual(await turns(), before);
+  assert.deepEqual([(await stateOf()).canUndo, (await placeOf()).operations.length], [false, 2]);
+  await set({ ...value, blocks: value.blocks.filter((item) => item.id !== 't3') });
+  await paged(4);
+});
+
+await check('a page break, a heading of the host and a picture stand where the paper has them', async () => {
+  const image = (id: string, more: Partial<ImageBlock> = {}): ImageBlock => ({ id, kind: 'image', src: SQUARE, width: 60, ratio: 1.5, align: 'center', ...more });
+  const value = doc([text('a', Array.from({ length: 22 }, (_, index) => `Ligne ${index + 1}`)), image('one'), image('side', { width: 30, wrap: true, align: 'right' }), text('b', [`Beside ${FRENCH.repeat(6)}`, 'x']), text('c', ['Page', 'neuve'], { layout: [{ index: 0, pageBreak: true }] }), image('two')]);
+  await show({ a: { value }, b: { value, view: 'flow' } });
+  await paged();
+  const written = await placesIn('.ne-sheet');
+  const scale = (await page.locator('#a .ne-sheet').boundingBox())!.width / 793.6875;
+  assert.ok(scale < 1);
+  const tops = await page.locator('#a .ne-sheet .ne-frame').evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top - item.closest('.ne-sheet')!.getBoundingClientRect().top));
+  assert.deepEqual([(await stateOf('b')).pages, await page.locator('#b .ne-bands').count(), await field('c', 'b').locator('[data-page-break]').count()], [null, 0, 1]);
+  await showPages(value);
+  await previewed(3);
+  samePlaces(written.map((item) => ({ ...item, top: item.top / scale, left: item.left / scale })), await placesIn('.ne-pages'), 1);
+  const there = await page.locator('.ne-pages .ne-frame').evaluateAll((items) => items.map((item) => item.getBoundingClientRect().top - item.closest('.ne-pages')!.getBoundingClientRect().top));
+  tops.forEach((top, index) => assert.ok(Math.abs(top / scale - there[index]) < 1, `${top / scale} ${there[index]}`));
+});
+
+await check('what does not fit a page is said, not cut, and asked about before printing', async () => {
+  const rows = [['Court', 'a'], [Array.from({ length: 60 }, (_, index) => `ligne ${index}`).join('\n'), 'b']];
+  const value = doc([text('p', ['Avant']), { id: 'big', kind: 'table', header: false, align: ['left', 'left'], rows }, { id: 'lost', kind: 'image', src: 'data:image/png;base64,AAAA', width: 20, ratio: 1, align: 'left' }]);
+  await show({ a: { value } });
+  await paged();
+  assert.match(await page.locator('#a .ne-notice').innerText(), /Something on page 2 is taller than a page/u);
+  await page.locator('#a .ne-notice button').click();
+  assert.deepEqual(await at(), ['big', '1:0', 0, 0]);
+  await page.keyboard.press('Control+p');
+  const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
+  await dialog.waitFor();
+  assert.deepEqual(await dialog.getByRole('listitem').allInnerTexts(), ['Taller than its page (page 2).', 'A picture cannot be shown (page 3).']);
+  assert.equal(await page.evaluate(() => (window as unknown as { sent?: string }).sent), undefined);
+  await dialog.getByRole('button', { name: 'Print anyway' }).click();
+  const sent = await printed();
+  assert.ok(sent.includes('ligne 59') && !/contenteditable|ne-toolbar|ne-gap/u.test(sent.slice(sent.indexOf('<body'))));
+  assert.equal(await dialog.count(), 0);
+  assert.equal(await page.locator('#a .ne-away').count(), 0);
+  // The answer to a host that asks: nothing was printed.
+  await page.evaluate(() => { (window as unknown as { answer?: boolean }).answer = undefined; void window.page.places.a.editor.print().then((value) => { (window as unknown as { answer?: boolean }).answer = value; }); });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await page.waitForFunction(() => (window as unknown as { answer?: boolean }).answer === false);
+});
+
+await check('what is printed has the host’s name and marks, and nothing of the editor', async () => {
+  const value = report();
+  await show({ a: { value, title: 'Compte rendu 12', mark: true, plainFirst: true, zoom: 0.7 } });
+  await paged(6);
+  assert.equal(await page.locator('#a .ne-bands .ne-head').count(), 5, 'the first page has none');
+  assert.equal(Math.round((await page.locator('#a .ne-sheet').boundingBox())!.width), 556);
+  await focus('t1', 4, 20);
+  await button('Print').click();
+  const sent = await printed();
+  assert.match(sent, /<title>Compte rendu 12<\/title>/u);
+  assert.equal(sent.match(/COPIE \d of 6/gu)?.length, 6);
+  assert.ok(!sent.includes('scale(') && !sent.includes('New page'), 'at its own size');
+  assert.deepEqual([await selected(), await focused()], ['te rendu\nP1 Le c'.slice(0, (await selected()).length), 'a']);
+  // Where printing is not allowed, the key is the browser's and the button is gone.
+  await show({ a: { value: sample(), permissions: { print: false } }, b: { value: sample(), readOnly: true } });
+  assert.equal(await button('Print').count(), 0);
+  await page.locator('#b .ne-sheet').click();
+  await page.keyboard.press('Control+p');
+  assert.match(await printed(), /Objet de la réunion/u);
+});
+
+await check('zoom and narrow screens change what is seen, not the pages', async () => {
+  const value = report();
+  await show({ a: { value } });
+  await paged(6);
+  const wide = (await layoutOf()).pages;
+  await page.setViewportSize({ width: 620, height: 800 });
+  await page.waitForFunction(() => document.querySelector('.ne-sheet')!.getBoundingClientRect().width < 700);
+  await settled();
+  assert.deepEqual([(await layoutOf()).pages, await page.evaluate(() => document.documentElement.scrollWidth)], [wide, 620]);
+  // A press and the grips find their place on a sheet made smaller.
+  const word = (await field('t1').getByText(/^P2/u).boundingBox())!;
+  await page.mouse.click(word.x + 1, word.y + 4);
+  assert.equal((await at())![1], textOfBlock(value.blocks[0] as TextBlock).indexOf('P2'));
+  await select({ anchor: { blockId: 'g2', whole: true }, focus: { blockId: 'g2', whole: true } });
+  const [grip, grid] = [(await centre('.ne-handle-move')).box, (await page.locator('#a .ne-sheet [data-block=g2] table').boundingBox())!];
+  assert.ok(Math.abs(grip.x + grip.width / 2 - grid.x) < 24 && Math.abs(grip.y + grip.height / 2 - grid.y) < 24, JSON.stringify([grip, grid]));
+  await page.setViewportSize({ width: 375, height: 700 });
+  await page.locator('#a .ne-sheet[data-view=flow]').waitFor();
+  assert.deepEqual([(await stateOf()).pages, await page.evaluate(() => document.documentElement.scrollWidth)], [null, 375]);
+  // Asked for, the pages are there on a phone too, taken sideways.
+  await show({ a: { value, view: 'pages', zoom: 1 } });
+  await paged(6);
+  assert.deepEqual([(await layoutOf()).pages, await page.evaluate(() => document.documentElement.scrollWidth)], [wide, 375]);
 });
 
 const react = await page.evaluate(() => window.page.react);

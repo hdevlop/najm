@@ -1,7 +1,7 @@
 import { applyCommand, countSelection, selectionState, type CommandResult, type DocumentOperation, type EditorCommand, type Refusal } from '../commands/commands';
 import { pictureState, tableState, type PictureState, type TableState } from '../commands/objects';
 import { checkChange } from '../document/check';
-import { lockedBlocks, randomId, sameJson, type EditorHost } from '../document/host';
+import { randomId, sameJson, type EditorHost } from '../document/host';
 import type { Block, EditorDocument, TableBlock, TextStyle } from '../document/model';
 import {
   caretAt, flowOf, isCellSelection, isGapSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, settleSelection, stepSelection, textAt, valueOf,
@@ -11,6 +11,7 @@ import { paragraphStart } from '../document/text';
 import { EMPTY_HISTORY, recordStep, redoStep, sameSelection, undoStep, type DocumentHistory, type HistoryStep } from '../history/history';
 import { wholeCells, type CellPlace } from '../text/cells';
 import { changeStyle, isCharacterCommand, type TextCommand, type TextRange, type TextState } from '../text/edit';
+import { blocksOn } from './measure';
 import { placeRange } from './selection';
 
 export type DocumentChange = {
@@ -48,6 +49,8 @@ export interface EditorState {
   table: TableState | null;
   /** The picture selected, on the page or in a cell. */
   picture: PictureState | null;
+  /** How many pages the document has; null where it is shown as one sheet. */
+  pages: number | null;
 }
 
 /** A place on the sheet: a block, or where a text can begin beside what is none. */
@@ -102,6 +105,8 @@ export class EditorSession {
   readonly places = new Map<string, HTMLElement>();
   /** Where the keyboard is while more than words of one text are selected. */
   holder: HTMLElement | null = null;
+  /** How many pages it is shown on. */
+  pages: number | null = null;
   /** The browser is writing in a field by itself (an accent, Arabic suggestions, a phone's keyboard). */
   composing = false;
   /** The selection is being taken further by touch: a tap on the sheet brings its end there. */
@@ -179,10 +184,8 @@ export class EditorSession {
   /** The blocks in order, with a place to write wherever no text is beside what is none, and in an empty document. */
   items({ blocks }: EditorDocument): SheetItem[] {
     const { host, readOnly } = this.options;
-    const locked = new Set(lockedBlocks({ blocks }, host).map((block) => block.blockId));
     const ids = new Set(blocks.map((block) => block.id));
     const items: SheetItem[] = [];
-    let counted = 0;
     let written = false;
     const gap = (before: Block | undefined) => {
       if (written || readOnly) return;
@@ -193,14 +196,11 @@ export class EditorSession {
       if (!id || ids.has(id)) this.gapIds.set(place, id = (host.newId ?? randomId)());
       items.push({ kind: 'gap', id, before: before?.id ?? null });
     };
-    for (const block of blocks) {
-      const text = block.kind === 'text' && !locked.has(block.id);
-      if (!text) gap(block);
-      items.push({ kind: 'block', block, locked: locked.has(block.id), listFrom: counted });
+    for (const item of blocksOn({ blocks }, host)) {
+      const text = item.block.kind === 'text' && !item.locked;
+      if (!text) gap(item.block);
+      items.push({ kind: 'block', ...item });
       written = text;
-      if (block.kind !== 'text') continue;
-      const numbered = new Set(block.layout?.flatMap((item) => (item.list === 'number' ? [item.index] : [])));
-      block.paragraphs.forEach((_, index) => { counted = numbered.has(index) ? counted + 1 : 0; });
     }
     gap(undefined);
     return items;
@@ -340,7 +340,7 @@ export class EditorSession {
       readOnly, selection, canUndo: !readOnly && (steps ? steps.canUndo : history.past.length > 0), canRedo: !readOnly && (steps ? steps.canRedo : history.future.length > 0),
       text: text && (pending ? { ...text, style: pending } : text),
       selected: isRangeSelection(selection) || isCellSelection(selection) ? countSelection(document, selection, host) : null,
-      table: tableState(document, selection, host), picture: pictureState(document, selection, host),
+      table: tableState(document, selection, host), picture: pictureState(document, selection, host), pages: this.pages,
     };
   }
 

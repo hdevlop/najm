@@ -6,8 +6,8 @@ step from the exam editor of School, where it is in use.
 **Not published yet.** The package is private until its first release is
 decided. Today its React editor writes and formats texts, makes and changes
 tables and pictures, moves what is on the page, selects, copies, pastes and
-replaces across blocks, and looks for words. Pages, printing and Word files are
-still to come.
+replaces across blocks, looks for words, and shows and prints its pages. Word
+files are still to come.
 
 ## The editor
 
@@ -43,7 +43,7 @@ receives the next one with what was done (`operation`, `base`, `selection`).
 | --- | --- |
 | `host` | What the application brings (`EditorHost`, below). Keep the same object between renders. |
 | `readOnly` | The same drawing, to read, select and copy. Nothing writes, commands included. |
-| `permissions` | `{ copy: false }` refuses copying, cutting and dragging out. |
+| `permissions` | `{ copy: false }` refuses copying, cutting and dragging out. `{ print: false }` takes the print button away and leaves Ctrl+P to the browser. |
 | `locale`, `messages` | The editor's own words: `en`, `fr`, `ar` or `es`, and your own for any of them. Apart from the document's `language` and each paragraph's direction. |
 | `toolbar` | `false` for none, or a function of `(state, commands)` drawing yours. |
 | `fonts` | The CSS of each font name your documents use. |
@@ -52,14 +52,19 @@ receives the next one with what was done (`operation`, `base`, `selection`).
 | `storePicture` | Puts a pasted or chosen picture in your own store and gives its `src`. Without it, the picture is in the document. |
 | `releasePicture` | Told of a `src` from `storePicture` that nothing holds any more: not the document, a step to undo or redo, nor the last copy. |
 | `confirmPaste` | Answers for a paste that loses something. Without it, the editor asks. |
+| `view` | `pages` shows the sheets as they print, `flow` one sheet as wide as there is room. `auto`, the default, shows pages unless they would be too small to read, as on a phone. |
+| `zoom` | The size the pages are seen at, 1 being paper's. Without it, as wide as there is room. Never changes what is printed. |
+| `title` | The name a PDF is saved under. |
+| `decoratePage` | Draws something on each page beside the document, such as a watermark. |
+| `onPages` | Told what each page holds, and what does not fit one. |
 
 A `ref` gives `focus`, `undo`, `redo`, `format`, `insertText`, `run` (any
-command), `selectMore`, `find`, `getState` and `getHistory`: the same commands
+command), `selectMore`, `find`, `print`, `getState` and `getHistory`: the same commands
 as the bar and the keys.
 
 **Keys** are Word's: Ctrl+B, I and U, Ctrl+Z and Y, Ctrl+[ and ] for the size,
 Ctrl+M for the indent, Ctrl+Space for plain words, Ctrl+Enter for a new page,
-Shift+Enter for a soft break, Ctrl+F and Ctrl+H to find and replace, Ctrl+Shift+V
+Shift+Enter for a soft break, Ctrl+P to print, Ctrl+F and Ctrl+H to find and replace, Ctrl+Shift+V
 for words alone. Ctrl+A takes a text, and again the whole document. They work
 with the Arabic layout on.
 
@@ -105,10 +110,38 @@ mouse takes a line between two columns or under a row, and a finger the grips
 of the cell the caret is in. Each drag is one step, and Escape gives it up.
 Everything dragged has a button and keys too. With a `toolbar` of your own,
 `state.table` and `state.picture` say what is selected, and `commands` has
-`resize`, `insertPicture` and `open('table' | 'picture' | 'crop')`.
+`resize`, `insertPicture` and `open('table' | 'picture' | 'crop' | 'page')`.
 
 A crop keeps the whole picture: only what is shown changes. One that cannot be
 shown says so in its place, and is kept as it is.
+
+### Pages and printing
+
+`NDocumentPages` shows a document on its pages with nothing of an editor, for a
+preview or to print without one. Its ref has `print`.
+
+```tsx
+<NDocumentPages ref={pages} value={letter} host={host} zoom={0.7} title="Letter 12" />;
+
+const problems = await pages.current.print(); // [] once it has gone to the printer
+if (problems.length && agreed) await pages.current.print({ anyway: true });
+```
+
+- The editor, the preview and the paper share one layout. A text is cut between
+  two lines, a table between two rows with its header repeated, and rows joined
+  by a cell stay together while a page can hold them.
+- Pages are never part of the document, and laying them out again is no step to
+  undo. They follow the words, the sheet, the fonts and the pictures.
+- What is taller than a page is never cut off in silence: the editor says so,
+  and printing first asks. So does a picture that cannot be shown.
+- The sheet, its margins, its running lines and its page numbers are the
+  document's `page`, changed by the `page` command or the bar's « Page setup ».
+- `EditorHost.firstPageHeader: false` leaves the running header off the first
+  page. An extension's `layout` says it begins a page or stays with the next
+  block. Until a host can draw its own blocks, they print as the placeholder.
+- Printing opens the browser's own window, where « Save as PDF » is. Choose no
+  margins and a scale of 100 % there if the browser was set otherwise.
+- `dealPages`, `pageRoom` and `pageNumber` are the same rules without a browser.
 
 ### Saving
 
@@ -150,7 +183,7 @@ if (result.status === 'done') save(result.document);
   text would begin (`{ before }`).
 - The commands are `insertText`, `insertContent`, `delete`, `format`,
   `breakParagraph`, `breakPage`, `replace`, `insertTable`, `insertImage`,
-  `table`, `picture` and `move`.
+  `table`, `picture`, `move` and `page`.
 - `tableState` and `pictureState` say what a table's tools or a picture's show.
 - `findInDocument`, `copySelection`, `clipboardText`, `selectAll`,
   `stepSelection` and `recordStep`, `undoStep`, `redoStep` are what the editor
@@ -287,7 +320,7 @@ mathTokens('3/4 + x^2');
 | Import | Runs in | Holds |
 | --- | --- | --- |
 | `najm-editor` | anywhere | The portable core, document and mathematics: no DOM, no React, no dependency |
-| `najm-editor/react` | a client component, drawn on the server too | `NDocumentEditor`. React and React DOM are optional peers |
+| `najm-editor/react` | a client component, drawn on the server too | `NDocumentEditor` and `NDocumentPages`. React and React DOM are optional peers |
 | `najm-editor/styles.css` | the browser | Its styles, needed once |
 
 Importing the core never loads the others. The Word conversion will be an entry

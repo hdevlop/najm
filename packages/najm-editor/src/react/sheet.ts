@@ -101,6 +101,8 @@ function mark(name: 'data-selected' | 'data-found', elements: readonly Element[]
 
 export const cellOn = (sheet: HTMLElement, blockId: string, { row, column }: CellPlace) => blockOf(sheet, blockId)?.querySelector<HTMLTableCellElement>(`[data-cell="${row}:${column}"]`) ?? null;
 export const pictureOn = (sheet: HTMLElement, { blockId, cell, picture }: PictureSelection) => cellOn(sheet, blockId, cell)?.querySelector<HTMLElement>(`[data-picture="${picture}"]`) ?? null;
+/** How many rows of the table a cell covers: a page that turns in it adds none. */
+export const rowsOf = (cell: HTMLElement) => Number(cell.dataset.rows ?? 1);
 const cellsOf = (element: HTMLElement) => Array.from(element.querySelectorAll<HTMLElement>('[data-cell]'));
 
 /** Shows a range or cells on the sheet; what a field shows itself is left to it. Gives how to take it away. */
@@ -110,8 +112,8 @@ export function paintSelection(sheet: HTMLElement, document: EditorDocument, hos
     const table = blockOf(sheet, selection.blockId);
     return mark('data-selected', table ? cellsOf(table).filter((cell) => {
       const [top, left] = cell.dataset.cell!.split(':').map(Number);
-      const { rowSpan, colSpan } = cell as HTMLTableCellElement;
-      return top < row + rows && top + rowSpan > row && left < column + columns && left + colSpan > column;
+      const { colSpan } = cell as HTMLTableCellElement;
+      return top < row + rows && top + rowsOf(cell) > row && left < column + columns && left + colSpan > column;
     }) : []);
   }
   if (isPictureSelection(selection)) {

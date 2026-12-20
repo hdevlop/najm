@@ -2,6 +2,16 @@
 
 ## 0.1.0 - unreleased
 
+- The editor shows its pages as they print, or one sheet on a narrow screen
+  (`view`, `zoom`). `NDocumentPages` shows them without an editor, and both
+  print them. The three share one layout, which is never in the document.
+- Page setup: size, orientation, margins, running lines and page numbers, by a
+  dialog or the command `page`.
+- What is taller than a page, or a picture that cannot be shown, is said and
+  asked about before printing. Nothing is cut off in silence.
+- `dealPages`, `pageRoom` and `pageNumber` in the portable core;
+  `firstPageHeader`, an extension's `layout`, `decoratePage`, `onPages` and
+  `permissions.print` for the host.
 - Tables made and changed: rows, columns, merged cells, a header row, sizes,
   shading and borders. Each cell is written in as a text is, with pictures over
   and under its words.

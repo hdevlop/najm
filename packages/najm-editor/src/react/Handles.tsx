@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { isPictureSelection, isRangeSelection } from '../document/selection';
 import { dragLine, dragSize, dragThing, freeSide, handledAt, lineAt, type Line } from './drag';
+import { scaleOf } from './measure';
 import { CONTROLS } from './range';
 import { whole, type EditorSession } from './session';
-import { blockOf, pictureOn } from './sheet';
+import { blockOf, pictureOn, rowsOf } from './sheet';
 
 /**
  * What is taken hold of on the sheet: a grip that carries the thing selected,
@@ -26,15 +27,15 @@ export function Handles({ session, sheet, active }: { session: EditorSession; sh
   };
   const place = () => {
     const on = sheet.current;
-    const desk = on?.parentElement;
+    const desk = on?.closest<HTMLElement>('.ne-desk');
     if (!on || !desk || !active) return;
     const { selection } = session;
     const base = desk.getBoundingClientRect();
-    const scale = base.width / desk.offsetWidth || 1;
+    const scale = scaleOf(desk);
     const put = (handle: HTMLElement | null, x: number | null, y = 0) => {
       if (!handle) return;
       handle.hidden = x === null;
-      if (x !== null) Object.assign(handle.style, { left: `${(x - base.left) / scale}px`, top: `${(y - base.top) / scale}px` });
+      if (x !== null) Object.assign(handle.style, { left: `${(x - base.left) / scale + desk.scrollLeft}px`, top: `${(y - base.top) / scale}px` });
     };
     const { picture, table, cell } = handledAt(session, on, selection);
     const only = isRangeSelection(selection) && selection.anchor.blockId === selection.focus.blockId && (selection.anchor.whole || selection.focus.whole) ? selection.anchor.blockId : null;
@@ -56,7 +57,7 @@ export function Handles({ session, sheet, active }: { session: EditorSession; sh
       const last = first + cell.colSpan - 1;
       // The outer side of the last column does not move: the line before it does.
       const at = last < table.columns - 1 ? last : first - 1;
-      lines = { column: at >= 0 ? { blockId: table.blockId, axis: 'column', at } : null, row: { blockId: table.blockId, axis: 'row', at: top + cell.rowSpan - 1 } };
+      lines = { column: at >= 0 ? { blockId: table.blockId, axis: 'column', at } : null, row: { blockId: table.blockId, axis: 'row', at: top + rowsOf(cell) - 1 } };
       put(column.current, at >= 0 ? ((at === last) === rightToLeft ? inner.left : inner.right) : null, (inner.top + inner.bottom) / 2);
       put(row.current, (inner.left + inner.right) / 2, inner.bottom);
     } else {

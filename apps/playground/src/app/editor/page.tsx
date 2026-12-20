@@ -1,7 +1,7 @@
 'use client';
 
 import { DocumentError, keepHistory, openDocument, openHistory, serializeDocument, type EditorDocument, type HistoryKey } from 'najm-editor';
-import { NDocumentEditor, useAutosave, type NDocumentEditorHandle } from 'najm-editor/react';
+import { NDocumentEditor, NDocumentPages, useAutosave, type NDocumentEditorHandle } from 'najm-editor/react';
 import 'najm-editor/styles.css';
 import { useRef, useState } from 'react';
 import letter from './letter.json';
@@ -21,6 +21,8 @@ import letter from './letter.json';
  * 6. **Undo after opening again.** It goes on from the document as it was saved.
  * 7. **Tables and pictures.** Insert both, write in the cells, drag the thing by its
  *    grip or with Alt and the arrows, take a column by its line, crop a picture.
+ * 8. **Pages.** Write past the foot of a page, turn the sheet on its side, open
+ *    the preview beside the editor: the same pages, and the same in the PDF.
  */
 const first = () => {
   const opened = openDocument(letter);
@@ -59,6 +61,7 @@ function LetterEditor({ name, locale, reopen }: { name: string; locale: string; 
     kept.set(name, { text: serializeDocument(document), revision, steps: keepHistory(steps, keyOf(name, revision)) });
   });
   const [readOnly, setReadOnly] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
   const [note, setNote] = useState('');
 
   function download(document: EditorDocument) {
@@ -82,6 +85,7 @@ function LetterEditor({ name, locale, reopen }: { name: string; locale: string; 
           <input type="file" accept="application/json,.json" className="sr-only" onChange={({ target }) => { if (target.files?.[0]) void open(target.files[0]); target.value = ''; }} />
         </label>
         <label className="flex items-center gap-1.5"><input type="checkbox" checked={readOnly} onChange={({ target }) => setReadOnly(target.checked)} />Read only</label>
+        <label className="flex items-center gap-1.5"><input type="checkbox" checked={previewing} onChange={({ target }) => setPreviewing(target.checked)} />Preview</label>
         <label className="flex items-center gap-1.5"><input type="checkbox" checked={refusing} onChange={({ target }) => setRefusing(target.checked)} />Refuse edits</label>
         <label className="flex items-center gap-1.5">
           Saving
@@ -95,9 +99,10 @@ function LetterEditor({ name, locale, reopen }: { name: string; locale: string; 
         <button type="button" className="underline disabled:opacity-50" disabled={dirty} onClick={reopen}>Open again as saved</button>
       </div>
       {note && <p role="alert" className="mb-2 text-sm text-destructive">{note}</p>}
-      <NDocumentEditor ref={editor} value={value} readOnly={readOnly} locale={locale} history={start.steps ? { start: start.steps } : undefined}
+      <NDocumentEditor ref={editor} value={value} readOnly={readOnly} locale={locale} title={name} history={start.steps ? { start: start.steps } : undefined}
         onChange={(next) => { if (refusing) { setNote('This edit was refused.'); return false; } setNote(''); setValue(next); }}
         onRefused={({ reason, problems }) => setNote(`Not done: ${reason}. ${problems.map((problem) => problem.message).join(' ')}`)} />
+      {previewing && <NDocumentPages value={value} locale={locale} zoom={0.7} className="mt-6" />}
     </section>
   );
 }

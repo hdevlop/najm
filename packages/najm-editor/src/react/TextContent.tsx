@@ -8,7 +8,7 @@ import { textPieces } from '../text/edit';
 /** The CSS of each font name a host offers. */
 export type FontStacks = { readonly [name: string]: string };
 /** A font's CSS: the host's own, else the computer's font of that name, else the document's. A name holds nothing CSS reads (`checkDocument`). */
-export const fontFamily = (name: string, fonts: FontStacks = {}) => (Object.hasOwn(fonts, name) ? fonts[name] : `"${name}", var(--ne-font)`);
+export const fontFamily = (name: string, fonts: FontStacks = {}) => (Object.hasOwn(fonts, name) ? fonts[name] : `"${name}", var(--ne-words)`);
 
 type Content = Pick<TextBlock, 'paragraphs' | 'runs' | 'layout'>;
 /** How an editor draws all its words. Keep the same object from one draw to the next. */
@@ -21,12 +21,25 @@ export interface ContentOptions {
 }
 
 /**
+ * Where a page turns on an editor's sheet: the words from `at` on, or the rows
+ * from there, stand `push` CSS pixels further down, on the next page. `line`:
+ * at a line inside a paragraph, not at a paragraph's start.
+ */
+export type Turn = { at: number; push: number; line?: boolean };
+/** What a page shows of a text: from an offset up to another, or to its end. */
+export type TextPart = { from: number; to: number | null };
+
+/**
  * A text's paragraphs, drawn the same where it is typed, read and printed, in
  * a table's cell as on the page. Each span names the offset it starts at, one
  * unit counted between paragraphs.
  */
-export function TextContent({ content, listFrom = 0, pageBreak, fonts, math }: {
+export function TextContent({ content, part, turns, listFrom = 0, pageBreak, fonts, math }: {
   content: Content;
+  /** A page's share of it. A paragraph it cuts has its number and its room before where it begins, its room after where it ends. */
+  part?: TextPart;
+  /** The pages that turn in it. */
+  turns?: readonly Turn[];
   /** The number of the list item before this text, when its list goes on from one a table or a picture cut. */
   listFrom?: number;
 } & ContentOptions) {
@@ -39,20 +52,39 @@ export function TextContent({ content, listFrom = 0, pageBreak, fonts, math }: {
     const end = start + paragraph.length;
     next = end + 1;
     number = layout.list === 'number' ? number + 1 : 0;
+    const [from, to] = [Math.max(start, part?.from ?? 0), Math.min(end, part?.to ?? end)];
+    if (from > end || (part && part.to !== null && start >= part.to)) return null;
+    const begins = from === start;
+    const ends = to === end;
+    const turn = turns?.find((item) => item.at === start && !item.line);
     return (
-      <div key={index} data-paragraph={start} data-marker={number ? `${number}.` : layout.list ? '•' : undefined} data-list={layout.list} data-align={layout.align}
+      <div key={index} data-paragraph={from} data-marker={!begins ? undefined : number ? `${number}.` : layout.list ? '•' : undefined} data-list={layout.list} data-align={layout.align}
         // An empty paragraph goes the document's way: its words are not there yet to say theirs.
-        dir={layout.direction ?? (paragraph ? 'auto' : undefined)} data-page-break={layout.pageBreak ? pageBreak ?? '' : undefined}
+        dir={layout.direction ?? (!paragraph ? undefined : begins ? 'auto' : wayOf(paragraph, math))} data-page-break={layout.pageBreak && begins ? pageBreak ?? '' : undefined}
         style={{
-          textAlign: layout.align, lineHeight: layout.spacing && LINE_HEIGHT[layout.spacing], fontWeight: layout.title ? 700 : undefined, fontSize: layout.title ? '1.35em' : undefined,
+          textAlign: layout.align, textAlignLast: layout.align === 'justify' && !ends ? 'justify' : undefined, lineHeight: layout.spacing && LINE_HEIGHT[layout.spacing], fontWeight: layout.title ? 700 : undefined, fontSize: layout.title ? '1.35em' : undefined,
           marginInlineStart: layout.indent ? `${layout.indent * INDENT_MM}mm` : undefined,
-          marginBlockStart: layout.before ? `${layout.before}pt` : undefined, marginBlockEnd: layout.after ? `${layout.after}pt` : undefined,
+          marginBlockStart: turn ? `${turn.push}px` : layout.before && begins ? `${layout.before}pt` : undefined, marginBlockEnd: layout.after && ends ? `${layout.after}pt` : undefined,
         }}>
-        <Line text={paragraph} from={start} runs={textPieces(content, { start, end })} fonts={fonts} math={math} />
-        {(!paragraph || paragraph.endsWith('\n')) && <br data-offset={end} />}
+        <Line text={paragraph} from={start} part={begins && ends ? undefined : { from: from - start, to: to - start }} turns={turns?.filter((item) => item.line && item.at > start && item.at <= end)}
+          runs={textPieces(content, { start, end })} fonts={fonts} math={math} />
+        {ends && (!paragraph || paragraph.endsWith('\n')) && <br data-offset={end} />}
       </div>
     );
   });
+}
+
+/**
+ * The way a paragraph reads, for the share of it on a later page: the browser
+ * would go by the words it has there, and turn the rest of the paragraph round.
+ * As it does for the whole, by the first letter that has a way, a fraction's
+ * apart: it has its own.
+ */
+function wayOf(text: string, math = true) {
+  let words = text;
+  if (math) for (const { kind, start, end } of mathTokens(text)) if (kind === 'fraction') words = words.slice(0, start) + ' '.repeat(end - start) + words.slice(end);
+  const first = /\p{L}/u.exec(words)?.[0];
+  return first && /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(first) ? 'rtl' : 'ltr';
 }
 
 const runStyle = (run: TextRun, fonts?: FontStacks) => ({
@@ -70,14 +102,27 @@ const hasFraction = (tokens: readonly MathToken[]): boolean => tokens.some((toke
  * exponent. In an Arabic line an expression reads from left to right, its
  * operands in the order written. Every character stays, in order: what only
  * marks the notation (« / », « ^ », grouping brackets) is there, and takes no
- * room.
+ * room. A `part` of it is drawn as it is in the whole; where a page turns, a
+ * band as wide as the line holds what follows down, and breaks no line itself.
  */
-function Line({ text, from, runs, fonts, math = true }: { text: string; from: number; runs: readonly TextRun[]; fonts?: FontStacks; math?: boolean }) {
-  const styled = (start: number, end: number, className?: string) => runs.flatMap((run) => {
-    const a = Math.max(start, run.start - from);
-    const b = Math.min(end, run.end - from);
-    // A mark that takes no room has no size of its own, over the class that hides it.
-    return a < b ? [<span key={`${className ?? 't'}${a}`} className={className} data-offset={from + a} style={className === 'ne-hide' ? undefined : runStyle(run, fonts)}>{text.slice(a, b)}</span>] : [];
+function Line({ text, from, part = { from: 0, to: text.length }, turns = [], runs, fonts, math = true }: {
+  text: string; from: number; part?: { from: number; to: number }; turns?: readonly Turn[]; runs: readonly TextRun[]; fonts?: FontStacks; math?: boolean;
+}) {
+  const left = turns.map(({ at, push }) => ({ at: at - from, push }));
+  /** The pages that turn before that place and are not drawn yet. */
+  const turnsTo = (place: number) => left.splice(0, left.filter(({ at }) => at <= place).length)
+    .map(({ at, push }) => <span key={`p${at}`} className="ne-turn" data-turn={from + at} contentEditable={false} aria-hidden="true" style={{ height: push }} />);
+  const styled = (start: number, end: number, className?: string): ReactNode[] => runs.flatMap((run) => {
+    const last = Math.min(end, run.end - from, part.to);
+    const pieces: ReactNode[] = [];
+    for (let a = Math.max(start, run.start - from, part.from); a < last;) {
+      pieces.push(turnsTo(a));
+      const b = left.length && left[0].at < last ? left[0].at : last;
+      // A mark that takes no room has no size of its own, over the class that hides it.
+      pieces.push(<span key={`${className ?? 't'}${a}`} className={className} data-offset={from + a} style={className === 'ne-hide' ? undefined : runStyle(run, fonts)}>{text.slice(a, b)}</span>);
+      a = b;
+    }
+    return pieces;
   });
   const hidden = (at: number) => styled(at, at + 1, 'ne-hide');
   const operand = ({ start, end, grouped, inner }: MathPart) => (grouped ? [hidden(start), drawn(start + 1, end - 1, inner), hidden(end - 1)] : [styled(start, end)]);
@@ -100,7 +145,9 @@ function Line({ text, from, runs, fonts, math = true }: { text: string; from: nu
     let last = start;
     for (const item of tokens) {
       if (item.start < start || item.end > end) continue;
-      nodes.push(styled(last, item.start), token(item));
+      nodes.push(styled(last, item.start));
+      // Nothing of it on this page; and a page never turns inside it.
+      if (item.start >= part.from && item.end <= part.to) nodes.push(turnsTo(item.start), token(item));
       last = item.end;
     }
     nodes.push(styled(last, end));
@@ -111,7 +158,8 @@ function Line({ text, from, runs, fonts, math = true }: { text: string; from: nu
   const nodes: ReactNode[] = [];
   let last = 0;
   for (const line of leftToRight(text)) {
-    nodes.push(drawn(last, line.start, tokens), <span key={`l${line.start}`} className="ne-ltr">{drawn(line.start, line.end, tokens)}</span>);
+    nodes.push(drawn(last, line.start, tokens));
+    if (line.end > part.from && line.start < part.to) nodes.push(<span key={`l${line.start}`} className="ne-ltr">{drawn(line.start, line.end, tokens)}</span>);
     last = line.end;
   }
   nodes.push(drawn(last, text.length, tokens));

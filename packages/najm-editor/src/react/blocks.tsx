@@ -4,7 +4,8 @@ import type { CellFormat, CellMerge, CellPicture, ImageBlock, TableBlock, TextBl
 import type { Paster } from './clipboard/paste';
 import type { EditorMessages } from './messages';
 import { fieldId, fieldPlace, type EditorSession } from './session';
-import { TextContent, type ContentOptions } from './TextContent';
+import type { Shift } from './measure';
+import { TextContent, type ContentOptions, type Turn } from './TextContent';
 import { TextField } from './TextField';
 
 /** How a picture is named, and what is said in place of one that cannot be shown. Keep the same object from one draw to the next. */
@@ -18,13 +19,14 @@ function Picture({ src, host, words, style, index }: { src: string; host: Editor
   return <img src={shown} alt={words.picture} draggable={false} data-picture={index} style={style} onError={() => setFailed(shown)} />;
 }
 
-/** A picture where it stands: at its share of the writing width, its cut sides outside its frame. */
-export const ImageView = memo(function ImageView({ block: { id, src, width, ratio, align, wrap, crop }, host, words }: { block: ImageBlock; host: EditorHost; words: PictureWords }) {
+/** A picture where it stands: at its share of the writing width, never taller than a page, its cut sides outside its frame. */
+export const ImageView = memo(function ImageView({ block: { id, src, width, ratio, align, wrap, crop }, host, words, shift }: { block: ImageBlock; host: EditorHost; words: PictureWords; shift?: Shift }) {
   const { left, top, right, bottom } = crop ?? { left: 0, top: 0, right: 0, bottom: 0 };
   const [across, down] = [100 - left - right, 100 - top - bottom];
+  const wide = `min(${width}%, var(--ne-picture-height, 9999in) * ${ratio})`;
   return (
-    <div className="ne-image" data-block={id} data-wrap={wrap && align} style={wrap ? { width: `${width}%` } : { textAlign: align }}>
-      <span className="ne-frame" style={{ width: wrap ? '100%' : `${width}%`, aspectRatio: ratio }}>
+    <div className="ne-image" data-block={id} data-wrap={wrap && align} style={{ ...(wrap ? { width: wide } : { textAlign: align }), marginTop: shift?.push }}>
+      <span className="ne-frame" style={{ width: wrap ? '100%' : wide, aspectRatio: ratio }}>
         <Picture src={src} host={host} words={words} style={{ width: `${10_000 / across}%`, height: `${10_000 / down}%`, left: `${(-100 * left) / across}%`, top: `${(-100 * top) / down}%` }} />
       </span>
     </div>
@@ -45,12 +47,12 @@ function CellPictures({ pictures, align, host, words }: { pictures: readonly Own
 export interface TableEditing { session: EditorSession; paster: Paster; ready: boolean; cell: string }
 
 /** A cell's words as a place to write: the same text as long as they are the same. */
-const CellField = memo(function CellField({ id, row, column, words, format, editing: { session, paster, ready, cell }, options, placed }: {
-  id: string; row: number; column: number; words: string; format?: CellFormat; editing: TableEditing; options: ContentOptions; placed: number;
+const CellField = memo(function CellField({ id, row, column, words, bare, format, editing: { session, paster, ready, cell }, options, placed }: {
+  id: string; row: number; column: number; words: string; bare: boolean; format?: CellFormat; editing: TableEditing; options: ContentOptions; placed: number;
 }) {
   const at = useMemo(() => ({ row, column }), [row, column]);
   const block = useMemo<TextBlock>(() => ({ id, kind: 'text', paragraphs: words.split('\n'), ...(format?.runs ? { runs: format.runs } : {}), ...(format?.layout ? { layout: format.layout } : {}) }), [id, words, format]);
-  return <TextField session={session} paster={paster} id={fieldId(id, at)} cell={at} block={block} label={cell.replace('{row}', String(row + 1)).replace('{column}', String(column + 1))} options={options} ready={ready} placed={placed} />;
+  return <TextField session={session} paster={paster} id={fieldId(id, at)} cell={at} bare={bare} block={block} label={cell.replace('{row}', String(row + 1)).replace('{column}', String(column + 1))} options={options} ready={ready} placed={placed} />;
 });
 
 type RowProps = {
@@ -59,12 +61,14 @@ type RowProps = {
   covered: string;
   merges: readonly CellMerge[]; shading: NonNullable<TableBlock['shading']>; formats: readonly CellFormat[]; pictures: readonly CellPicture[];
   host: EditorHost; words: PictureWords; options: ContentOptions; editing?: TableEditing;
+  /** For each column, the pages that turn under the joined cell that begins there: a row more each, on the sheet alone. */
+  stretched?: readonly number[];
   /** The cell the selection was just put in, and when. */
   placedIn: number; placed: number;
 };
 const sameItems = (a: unknown, b: unknown) => Object.is(a, b) || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, index) => item === b[index]));
 /** A row is drawn again when something of its own changed, not for every letter typed in the table. */
-const Row = memo(function Row({ id, row, cells, align, header, height, covered, merges, shading, formats, pictures, host, words, options, editing, placedIn, placed }: RowProps) {
+const Row = memo(function Row({ id, row, cells, align, header, height, covered, merges, shading, formats, pictures, host, words, options, editing, placedIn, placed, stretched }: RowProps) {
   const hidden = new Set(covered ? covered.split(' ').map(Number) : []);
   return (
     <tr style={height ? { height: `${height}mm` } : undefined}>
@@ -77,9 +81,9 @@ const Row = memo(function Row({ id, row, cells, align, header, height, covered, 
         const own = pictures.filter(here).map((picture, index) => ({ picture, index }));
         const Cell = header ? 'th' : 'td';
         return (
-          <Cell key={column} data-cell={`${row}:${column}`} rowSpan={merge?.rows} colSpan={merge?.columns} scope={header ? 'col' : undefined} style={{ textAlign: align[column], backgroundColor: color && `#${color}` }}>
+          <Cell key={column} data-cell={`${row}:${column}`} rowSpan={merge && merge.rows + (stretched?.[column] ?? 0)} data-rows={merge?.rows} colSpan={merge?.columns} scope={header ? 'col' : undefined} style={{ textAlign: align[column], backgroundColor: color && `#${color}` }}>
             <CellPictures pictures={own.filter(({ picture }) => !picture.below)} align={align[column]} host={host} words={words} />
-            {editing ? <CellField id={id} row={row} column={column} words={text} format={format} editing={editing} options={options} placed={placedIn === column ? placed : 0} />
+            {editing ? <CellField id={id} row={row} column={column} words={text} bare={!text && own.length > 0} format={format} editing={editing} options={options} placed={placedIn === column ? placed : 0} />
               : (text || !own.length) && <TextContent content={{ paragraphs: text.split('\n'), runs: format?.runs, layout: format?.layout }} fonts={options.fonts} math={options.math} />}
             <CellPictures pictures={own.filter(({ picture }) => picture.below)} align={align[column]} host={host} words={words} />
           </Cell>
@@ -96,8 +100,9 @@ function byRow<T extends { row: number }>(items: readonly T[] | undefined, rows:
 }
 
 /** A table as it reads and prints, its cells' words drawn as the page's are; with `editing`, each a place to write. */
-export const TableView = memo(function TableView({ block, host, words, options, editing, placedIn, placed = 0 }: {
+export const TableView = memo(function TableView({ block, host, words, options, editing, shift, placedIn, placed = 0 }: {
   block: TableBlock; host: EditorHost; words: PictureWords; options: ContentOptions; editing?: TableEditing;
+  shift?: Shift;
   /** The field the selection was just put in (`EditorSession.placedIn`), when it is one of these. */
   placedIn?: string; placed?: number;
 }) {
@@ -108,22 +113,34 @@ export const TableView = memo(function TableView({ block, host, words, options, 
     for (let down = 0; down < tall; down++) for (let across = 0; across < wide; across++) if (down || across) covered[row + down].push(column + across);
   }
   const at = placedIn === undefined ? undefined : fieldPlace(placedIn).cell;
+  const turns: readonly Turn[] = shift?.turns ?? [];
+  const crossed = (row: number) => {
+    if (!turns.length || !merges[row].length) return undefined;
+    const counts = align.map(() => 0);
+    for (const merge of merges[row]) counts[merge.column] = turns.filter(({ at: turn }) => turn > row && turn < row + merge.rows).length;
+    return counts.some(Boolean) ? counts : undefined;
+  };
   const line = (cells: readonly string[], row: number) => (
     <Row key={row} id={id} row={row} cells={cells} align={align} header={header && row === 0} height={heights?.[row] ?? null} covered={covered[row].join(' ')} merges={merges[row]} shading={shading[row]}
-      formats={formats[row]} pictures={pictures[row]} host={host} words={words} options={options} editing={editing} placedIn={at?.row === row ? at.column : -1} placed={at?.row === row ? placed : 0} />
+      formats={formats[row]} pictures={pictures[row]} host={host} words={words} options={options} editing={editing} placedIn={at?.row === row ? at.column : -1} placed={at?.row === row ? placed : 0} stretched={crossed(row)} />
   );
   return (
-    <div className="ne-table" data-block={id}>
+    <div className="ne-table" data-block={id} style={shift?.push === undefined ? undefined : { marginTop: shift.push }}>
       <table data-borders={borders}>
         <colgroup>{align.map((_, column) => <col key={column} style={{ width: `${widths?.[column] ?? 100 / align.length}%` }} />)}</colgroup>
         {header && <thead>{line(rows[0], 0)}</thead>}
-        <tbody>{rows.map((cells, row) => (header && row === 0 ? null : line(cells, row)))}</tbody>
+        {/* One flat list: a row stays itself, and the keyboard in it, when a page comes to turn before it. */}
+        <tbody>{rows.flatMap((cells, row) => {
+          if (header && row === 0) return [];
+          const turn = turns.find((item) => item.at === row);
+          return turn ? [<tr key={`t${row}`} className="ne-turn" aria-hidden="true" style={{ height: turn.push }}><td colSpan={align.length} /></tr>, line(cells, row)] : [line(cells, row)];
+        })}</tbody>
       </table>
     </div>
   );
 });
 
 /** In place of what this host cannot show: its type is said, its payload never. */
-export const UnknownView = ({ id, type, messages }: { id: string; type: string; messages: EditorMessages }) => (
-  <div className="ne-unknown" data-block={id} role="note">{messages.unknownBlock} <code dir="ltr">{type}</code></div>
+export const UnknownView = ({ id, type, messages, shift }: { id: string; type: string; messages: Pick<EditorMessages, 'unknownBlock'>; shift?: Shift }) => (
+  <div className="ne-unknown" data-block={id} role="note" style={shift?.push === undefined ? undefined : { marginTop: shift.push }}>{messages.unknownBlock} <code dir="ltr">{type}</code></div>
 );

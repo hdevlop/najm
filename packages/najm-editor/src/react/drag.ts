@@ -4,7 +4,8 @@ import type { ImageBlock } from '../document/model';
 import { flowOf, isCellSelection, isPictureSelection, isTextSelection, type DocumentSelection } from '../document/selection';
 import { mergeAt, widthsOf } from '../text/grid';
 import { whole, type EditorSession } from './session';
-import { blockOf, cellOn, scrollerOf, viewOf } from './sheet';
+import { scaleOf } from './measure';
+import { blockOf, cellOn, rowsOf, scrollerOf, viewOf } from './sheet';
 
 /** How far the pointer goes before a press is a drag, and the edge of the view that scrolls it. */
 const DRAG_PX = 4;
@@ -70,7 +71,6 @@ export function followPointer(event: PointerEvent, sheet: HTMLElement, { begin, 
 }
 
 /** How large the page is drawn: one, unless something around it scales it. */
-const scaleOf = (element: HTMLElement) => element.getBoundingClientRect().width / element.offsetWidth || 1;
 function writingOf(sheet: HTMLElement) {
   const box = sheet.getBoundingClientRect();
   const { paddingLeft, paddingRight } = getComputedStyle(sheet);
@@ -99,12 +99,12 @@ export function lineAt(session: EditorSession, sheet: HTMLElement, event: Pointe
     if (at >= 0 && at < table.align.length - 1) return { blockId: table.id, axis: 'column', at };
   }
   if (event.clientY - box.top <= LINE_PX && row > 0) return { blockId: table.id, axis: 'row', at: row - 1 };
-  return box.bottom - event.clientY <= LINE_PX ? { blockId: table.id, axis: 'row', at: row + cell.rowSpan - 1 } : null;
+  return box.bottom - event.clientY <= LINE_PX ? { blockId: table.id, axis: 'row', at: row + rowsOf(cell) - 1 } : null;
 }
 
 /** How tall a row is drawn, in millimetres. */
 export function rowHeight(sheet: HTMLElement, blockId: string, row: number) {
-  const line = blockOf(sheet, blockId)?.querySelectorAll('tr')[row];
+  const line = blockOf(sheet, blockId)?.querySelectorAll('tr:not(.ne-turn)')[row];
   return line ? line.getBoundingClientRect().height / scaleOf(sheet) / MM_PX : 0;
 }
 
@@ -118,7 +118,7 @@ export function dragLine(session: EditorSession, sheet: HTMLElement, event: Poin
   const rightToLeft = getComputedStyle(table).direction === 'rtl';
   const before = rowHeight(sheet, blockId, at);
   const columns = table.querySelectorAll('col');
-  const line = table.querySelectorAll('tr')[at];
+  const line = table.querySelectorAll<HTMLElement>('tr:not(.ne-turn)')[at];
   const selection = session.selection ?? whole(blockId);
   let change: TableChange | null = null;
   const show = (next: typeof block) => {
@@ -245,9 +245,10 @@ export function dragThing(session: EditorSession, sheet: HTMLElement, event: Poi
       const turned = block.kind === 'image' && side !== undefined && side !== block.align;
       found = spot.stays && !turned ? null : { spot, ...(side ? { side } : {}) };
       line.hidden = !found;
-      const desk = line.parentElement!.getBoundingClientRect();
-      const scale = scaleOf(sheet);
-      Object.assign(line.style, { top: `${(box.top + spot.y - desk.top) / scale}px`, left: `${(writing.left - desk.left) / scale}px`, width: `${writing.width / scale}px` });
+      const around = line.parentElement!;
+      const desk = around.getBoundingClientRect();
+      const scale = scaleOf(around);
+      Object.assign(line.style, { top: `${(box.top + spot.y - desk.top) / scale}px`, left: `${(writing.left - desk.left) / scale + around.scrollLeft}px`, width: `${writing.width / scale}px` });
       if (block.kind === 'image') line.dataset.side = side ?? block.align; else delete line.dataset.side;
     },
     end: (kept) => {
