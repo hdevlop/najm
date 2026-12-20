@@ -389,6 +389,12 @@ async function main(): Promise<void> {
     const target = targets[index];
     const version = versionMap.get(target.name) ?? '?';
 
+    const manifest: PackageJson = await Bun.file(join(target.workspace, 'package.json')).json();
+    if (manifest.private) {
+      console.log(`\n[${index + 1}/${targets.length}] Skipping ${target.name} (private, not released yet)`);
+      continue;
+    }
+
     if (!options.dryRun && await isAlreadyPublished(target.name, version)) {
       console.log(`\n[${index + 1}/${targets.length}] Skipping ${target.name}@${version} (already published)`);
       continue;
