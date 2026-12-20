@@ -1,18 +1,9 @@
 import type { ReactNode } from 'react';
-import type { Highlight, TextBlock, TextRun, TextSize } from '../document/model';
+import { HIGHLIGHT_CSS, INDENT_MM, LINE_HEIGHT, SIZE_SCALE } from '../clipboard/look';
+import type { TextBlock, TextRun } from '../document/model';
 import { leftToRight } from '../math/expressions';
 import { mathTokens, type MathPart, type MathToken } from '../math/tokens';
 import { textPieces } from '../text/edit';
-
-const SCALE: Readonly<Record<TextSize, number>> = { small: 0.9, normal: 1, large: 1.12, xlarge: 1.28, xxlarge: 1.44 };
-const LINE = { compact: 1.2, normal: 1.5, airy: 2 } as const;
-/** One indent step, Word's: 1.27 cm. */
-const INDENT_MM = 12.7;
-const HIGHLIGHT: Readonly<Record<Highlight, string>> = {
-  yellow: '#ffff00', green: '#00ff00', cyan: '#00ffff', magenta: '#ff00ff', lightGray: '#c0c0c0',
-  red: '#ff0000', blue: '#0000ff', darkYellow: '#808000', darkGreen: '#008000', darkCyan: '#008080',
-  darkMagenta: '#800080', darkRed: '#800000', darkBlue: '#000080', darkGray: '#808080', black: '#000000',
-};
 
 /** The CSS of each font name a host offers. */
 export type FontStacks = { readonly [name: string]: string };
@@ -20,20 +11,25 @@ export type FontStacks = { readonly [name: string]: string };
 export const fontFamily = (name: string, fonts: FontStacks = {}) => (Object.hasOwn(fonts, name) ? fonts[name] : `"${name}", var(--ne-font)`);
 
 type Content = Pick<TextBlock, 'paragraphs' | 'runs' | 'layout'>;
+/** How an editor draws all its words. Keep the same object from one draw to the next. */
+export interface ContentOptions {
+  /** Said over a paragraph that begins a new page. */
+  pageBreak?: string;
+  fonts?: FontStacks;
+  /** False: « 3/4 » stays as it is typed (`EditorHost.math`). */
+  math?: boolean;
+}
 
 /**
  * A text's paragraphs, drawn the same where it is typed, read and printed, in
  * a table's cell as on the page. Each span names the offset it starts at, one
  * unit counted between paragraphs.
  */
-export function TextContent({ content, listFrom = 0, pageBreak, fonts }: {
+export function TextContent({ content, listFrom = 0, pageBreak, fonts, math }: {
   content: Content;
   /** The number of the list item before this text, when its list goes on from one a table or a picture cut. */
   listFrom?: number;
-  /** Said over a paragraph that begins a new page. */
-  pageBreak?: string;
-  fonts?: FontStacks;
-}) {
+} & ContentOptions) {
   const layouts = new Map(content.layout?.map((item) => [item.index, item]));
   let next = 0;
   let number = listFrom;
@@ -48,11 +44,11 @@ export function TextContent({ content, listFrom = 0, pageBreak, fonts }: {
         // An empty paragraph goes the document's way: its words are not there yet to say theirs.
         dir={layout.direction ?? (paragraph ? 'auto' : undefined)} data-page-break={layout.pageBreak ? pageBreak ?? '' : undefined}
         style={{
-          textAlign: layout.align, lineHeight: layout.spacing && LINE[layout.spacing], fontWeight: layout.title ? 700 : undefined, fontSize: layout.title ? '1.35em' : undefined,
+          textAlign: layout.align, lineHeight: layout.spacing && LINE_HEIGHT[layout.spacing], fontWeight: layout.title ? 700 : undefined, fontSize: layout.title ? '1.35em' : undefined,
           marginInlineStart: layout.indent ? `${layout.indent * INDENT_MM}mm` : undefined,
           marginBlockStart: layout.before ? `${layout.before}pt` : undefined, marginBlockEnd: layout.after ? `${layout.after}pt` : undefined,
         }}>
-        <Line text={paragraph} from={start} runs={textPieces(content, { start, end })} fonts={fonts} />
+        <Line text={paragraph} from={start} runs={textPieces(content, { start, end })} fonts={fonts} math={math} />
         {(!paragraph || paragraph.endsWith('\n')) && <br data-offset={end} />}
       </div>
     );
@@ -61,8 +57,8 @@ export function TextContent({ content, listFrom = 0, pageBreak, fonts }: {
 
 const runStyle = (run: TextRun, fonts?: FontStacks) => ({
   fontWeight: run.bold ? 700 : undefined, fontStyle: run.italic ? 'italic' : undefined, textDecoration: run.underline ? 'underline' : undefined,
-  fontSize: run.pt ? `${run.pt}pt` : run.size ? `${SCALE[run.size]}em` : undefined, fontFamily: run.font && fontFamily(run.font, fonts),
-  color: run.color && `#${run.color}`, backgroundColor: run.highlight && HIGHLIGHT[run.highlight],
+  fontSize: run.pt ? `${run.pt}pt` : run.size ? `${SIZE_SCALE[run.size]}em` : undefined, fontFamily: run.font && fontFamily(run.font, fonts),
+  color: run.color && `#${run.color}`, backgroundColor: run.highlight && HIGHLIGHT_CSS[run.highlight],
 } as const);
 
 const hasFraction = (tokens: readonly MathToken[]): boolean => tokens.some((token) => token.kind === 'fraction' || (token.kind === 'root' && hasFraction(token.radicand.inner)));
@@ -76,7 +72,7 @@ const hasFraction = (tokens: readonly MathToken[]): boolean => tokens.some((toke
  * marks the notation (« / », « ^ », grouping brackets) is there, and takes no
  * room.
  */
-function Line({ text, from, runs, fonts }: { text: string; from: number; runs: readonly TextRun[]; fonts?: FontStacks }) {
+function Line({ text, from, runs, fonts, math = true }: { text: string; from: number; runs: readonly TextRun[]; fonts?: FontStacks; math?: boolean }) {
   const styled = (start: number, end: number, className?: string) => runs.flatMap((run) => {
     const a = Math.max(start, run.start - from);
     const b = Math.min(end, run.end - from);
@@ -110,6 +106,7 @@ function Line({ text, from, runs, fonts }: { text: string; from: number; runs: r
     nodes.push(styled(last, end));
     return nodes;
   };
+  if (!math) return styled(0, text.length);
   const tokens = mathTokens(text);
   const nodes: ReactNode[] = [];
   let last = 0;

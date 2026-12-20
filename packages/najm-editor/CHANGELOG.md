@@ -2,6 +2,20 @@
 
 ## 0.1.0 - unreleased
 
+- Selections over several blocks, of a whole block and of a table's cells, by
+  mouse, keys and touch. Typing, formatting, cutting and pasting act on all of
+  it as one step.
+- Rich copy and paste, from Word, Google Docs and web pages, with tables and
+  pictures. What would be lost is said first; a paste cancelled, failed or too
+  late changes nothing. `storePicture` and `confirmPaste` are the host's.
+- Find and replace, indentation and line spacing.
+- `applyCommand` and its commands in the portable core, with `DocumentSelection`,
+  refusals with a reason, `findInDocument`, `copySelection` and `clipboardText`.
+- `useAutosave`, `keepHistory` and `openHistory`: edits kept after a failed
+  save, late answers that claim nothing newer, and undo after opening again.
+- A host can keep the undo steps itself, and turn mathematics off
+  (`EditorHost.math`). `onRefused` receives a `reason` with its problems.
+- A page drawn on a server takes no typing until its scripts run.
 - `najm-editor/react`: `NDocumentEditor` writes and formats a document's texts,
   with undo, redo, input methods and a read-only view. It draws tables and
   pictures without editing them yet. Its document is the host's, which can

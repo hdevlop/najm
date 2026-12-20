@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type CDPSession } from 'playwright-core';
-import type { Block, EditorDocument, TextBlock } from '../../src';
+import type { Block, DocumentSelection, EditorDocument, ImageBlock, TableBlock, TextBlock } from '../../src';
 import type { Page as Fixture, Shown } from './fixture';
 
 const root = resolve(import.meta.dir, '../..');
@@ -72,12 +72,21 @@ const block = async <T extends Block = TextBlock>(id: string, name = 'a') => (aw
 const set = (next: EditorDocument) => page.evaluate((document) => window.page.places.a.set(JSON.parse(document)), JSON.stringify(next));
 const stateOf = (name = 'a') => page.evaluate((key) => window.page.places[key].editor.getState(), name);
 const placeOf = (name = 'a') => page.evaluate((key) => { const { changes, refused, based } = window.page.places[key]; return { operations: changes.map((change) => change.operation), refused, based }; }, name);
-const focus = (blockId: string, start: number, end = start, name = 'a') => page.evaluate(([key, at]) => window.page.places[key].editor.focus(at), [name, { blockId, start, end }] as const);
+const select = (selection: DocumentSelection, name = 'a') => page.evaluate(([key, where]) => window.page.places[key].editor.focus(JSON.parse(where)), [name, JSON.stringify(selection)] as const);
+const focus = (blockId: string, start: number, end = start, name = 'a') => select({ blockId, start, end }, name);
+const range = (a: [string, number], b: [string, number]): DocumentSelection => ({ anchor: { blockId: a[0], offset: a[1] }, focus: { blockId: b[0], offset: b[1] } });
 const field = (id: string, name = 'a') => page.locator(`#${name} [data-block="${id}"]`);
 const button = (label: string, name = 'a') => page.locator(`#${name} .ne-toolbar`).getByRole('button', { name: label, exact: true });
 /** What the browser has selected, as the field's own words. */
 const selected = () => page.evaluate(() => getSelection()!.toString());
-const at = async (name = 'a') => { const { selection } = await stateOf(name); return selection && [selection.blockId, selection.start, selection.end]; };
+/** Where the selection is: words of a text, a range as its two ends, cells, or a place beside a block. */
+const at = async (name = 'a') => {
+  const { selection } = await stateOf(name);
+  if (!selection) return null;
+  if ('start' in selection) return [selection.blockId, selection.start, selection.end];
+  if ('anchor' in selection) return [selection.anchor, selection.focus].flatMap((point) => [point.blockId, point.whole ? 'whole' : point.offset]);
+  return 'cells' in selection ? [selection.blockId, selection.cells.row, selection.cells.column, selection.cells.rows, selection.cells.columns] : ['before', selection.before];
+};
 const focused = () => page.evaluate(() => document.activeElement?.closest('section')?.id);
 /** An input method writing step by step, then keeping its last words. */
 async function compose(...steps: string[]) {
@@ -344,12 +353,16 @@ await check('plain copy, cut and paste', async () => {
   assert.equal((await page.evaluate(() => navigator.clipboard.readText())).replaceAll('\r\n', '\n'), 'Objet de la réunion\nUne moitié, 1/2 + x^2, reste.');
   await focus('p2', 12);
   await page.keyboard.press('Control+v');
-  assert.deepEqual((await block('p2')).paragraphs, ['CordialementObjet de la réunion', 'Une moitié, 1/2 + x^2, reste.']);
+  // A title keeps its own paragraph.
+  assert.deepEqual((await block('p2')).paragraphs, ['Cordialement', 'Objet de la réunion', 'Une moitié, 1/2 + x^2, reste.']);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+Shift+v');
+  assert.deepEqual(await block('p2'), text('p2', ['CordialementObjet de la réunion', 'Une moitié, 1/2 + x^2, reste.']));
   await focus('p2', 0, 12);
   await page.keyboard.press('Control+x');
   assert.equal(await page.evaluate(() => navigator.clipboard.readText()), 'Cordialement');
   assert.equal((await block('p2')).paragraphs[0], 'Objet de la réunion');
-  assert.deepEqual((await placeOf()).operations, ['paste', 'delete']);
+  assert.deepEqual((await placeOf()).operations, ['paste', 'undo', 'paste', 'delete']);
 });
 
 await check('a reader reads: no key, paste, drop or command writes', async () => {
@@ -372,7 +385,7 @@ await check('a reader reads: no key, paste, drop or command writes', async () =>
     sheet.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
     return [editor.format({ toggle: 'bold' }), editor.insertText('x'), editor.undo(), editor.redo(), editor.getState()];
   });
-  assert.deepEqual(answers, [false, false, false, false, { readOnly: true, canUndo: false, canRedo: false, selection: null, text: null }]);
+  assert.deepEqual(answers, [false, false, false, false, { readOnly: true, canUndo: false, canRedo: false, selection: null, text: null, selected: null }]);
   assert.deepEqual([await valueOf('b'), (await placeOf('b')).operations], [sample(), []]);
 });
 
@@ -502,6 +515,423 @@ await check('it looks as the document says, on a phone too', async () => {
   await focus('p2', 12);
   await page.keyboard.type('.');
   assert.equal(await field('p2').evaluate((item) => { const box = item.getBoundingClientRect(); return box.top >= 0 && box.bottom <= innerHeight; }), true, 'what is written is in sight');
+});
+
+// ---- Over several blocks --------------------------------------------------------
+
+const ARABIC = 'مرحبا بكم في الاجتماع';
+const two = () => doc([text('fr', ['Bonjour à tous, merci.'], { runs: [{ start: 0, end: 7, bold: true }] }), table, image, text('ar', [ARABIC, 'شكرا'], { layout: [{ index: 0, direction: 'rtl' }, { index: 1, direction: 'rtl' }] })], { language: 'fr' });
+/** A clipboard as another program leaves it, pasted where the keyboard is. */
+const paste = (data: Record<string, string>, files: { type: string; base64: string }[] = []) => page.evaluate(([items, own]) => {
+  const transfer = new DataTransfer();
+  for (const [type, value] of Object.entries(items)) transfer.setData(type, value);
+  for (const { type, base64 } of own) transfer.items.add(new File([Uint8Array.from(atob(base64), (letter) => letter.charCodeAt(0))], 'picture', { type }));
+  document.activeElement!.dispatchEvent(new ClipboardEvent('paste', { clipboardData: transfer, bubbles: true, cancelable: true }));
+}, [data, files] as const);
+/** What a place has asked or been given. */
+const asked = () => page.evaluate(() => { const { asked, stored, saves } = window.page.places.a; return { asked: [...asked], stored: stored.length, saves: saves.length }; });
+const boxOf = async (id: string, words?: string) => (words ? field(id).getByText(words) : field(id)).first().boundingBox().then((box) => box!);
+async function drag(from: { x: number; y: number }, to: { x: number; y: number }) {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 4 });
+  await page.mouse.move(to.x, to.y, { steps: 4 });
+  await settled();
+  await page.mouse.up();
+}
+
+await check('from a French paragraph to an Arabic one: replaced, undone and redone once each', async () => {
+  for (const back of [false, true]) {
+    await show({ a: { value: two() } });
+    const [french, arabic] = [await boxOf('fr', ' à tous, merci.'), await boxOf('ar', ARABIC)];
+    const ends = [{ x: french.x + 1, y: french.y + 8 }, { x: arabic.x + 1, y: arabic.y + 8 }];
+    if (back) ends.reverse();
+    await drag(ends[0], ends[1]);
+    const taken = back ? ['ar', ARABIC.length, 'fr', 7] : ['fr', 7, 'ar', ARABIC.length];
+    assert.deepEqual(await at(), taken);
+    assert.deepEqual((await stateOf()).selected, { paragraphs: 2, tables: 1, pictures: 1, others: 0 });
+    assert.equal(await page.locator('#a .ne-said').innerText(), 'Selected: Paragraphs 2, Tables 1, Pictures 1');
+    assert.deepEqual(await page.evaluate(() => [CSS.highlights.get('ne-range')!.size, document.querySelectorAll('#a [data-selected]').length]), [2, 2]);
+    await page.keyboard.type('؛');
+    const written = await valueOf();
+    assert.deepEqual(written.blocks.map((item) => item.id), ['fr']);
+    assert.deepEqual((written.blocks[0] as TextBlock).paragraphs, ['Bonjour؛', 'شكرا']);
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await valueOf(), two());
+    assert.deepEqual(await at(), taken);
+    assert.equal((await stateOf()).canUndo, false);
+    await page.keyboard.press('Control+y');
+    assert.deepEqual(await valueOf(), written);
+    await page.keyboard.type('!');
+    assert.equal((await block('fr')).paragraphs[0], 'Bonjour؛!');
+  }
+});
+
+await check('an input method writes over what several blocks hold', async () => {
+  await show({ a: { value: two() } });
+  await select(range(['fr', 7], ['ar', 5]));
+  assert.equal(await page.evaluate(() => document.activeElement!.className), 'ne-holder');
+  await compose('ن', 'نع', 'نعم');
+  assert.deepEqual((await valueOf()).blocks.map((item) => (item as TextBlock).paragraphs), [['Bonjourنعم بكم في الاجتماع', 'شكرا']]);
+  await compose('ل', 'لا');
+  assert.equal((await block('fr')).paragraphs[0], 'Bonjourنعملا بكم في الاجتماع');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await valueOf(), two());
+  // Given up: nothing is written, and the selection is there.
+  await ime.send('Input.imeSetComposition', { text: 'x', selectionStart: 1, selectionEnd: 1 });
+  await ime.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 });
+  assert.deepEqual(await valueOf(), two());
+  assert.deepEqual(await at(), ['fr', 7, 'ar', 5]);
+  await page.keyboard.press('Delete');
+  assert.equal((await block('fr')).paragraphs[0], 'Bonjour بكم في الاجتماع');
+});
+
+await check('a style for what is selected, from the bar or the keys, and for the first key', async () => {
+  await show({ a: { value: two() } });
+  await select(range(['fr', 8], ['ar', 5]));
+  await button('Italic').click();
+  assert.deepEqual([(await block('fr')).runs, (await block('ar')).runs], [[{ start: 0, end: 7, bold: true }, { start: 8, end: 22, italic: true }], [{ start: 0, end: 5, italic: true }]]);
+  assert.deepEqual(await at(), ['fr', 8, 'ar', 5]);
+  await page.keyboard.press('Control+i');
+  assert.deepEqual(await valueOf(), two());
+  // A list opened from the bar, which has the keyboard meanwhile.
+  await page.locator('#a .ne-toolbar select').selectOption('airy');
+  assert.deepEqual([(await block('fr')).layout, (await block('ar')).layout?.[0]], [[{ index: 0, spacing: 'airy' }], { index: 0, direction: 'rtl', spacing: 'airy' }]);
+  assert.deepEqual(await at(), ['fr', 8, 'ar', 5]);
+  await page.keyboard.press('Control+m');
+  assert.equal((await block('fr')).layout![0].indent, 1);
+  await button('Decrease indent').click();
+  assert.equal((await block('fr')).layout![0].indent, undefined);
+
+  for (const [press, style] of [['Control+b', { bold: true }], ['Control+u', { underline: true }]] as const) {
+    await show({ a: { value: doc([text('p', ['مرحبا'])]) } });
+    await focus('p', 5);
+    await page.keyboard.press(press);
+    await compose('ا', 'اه');
+    await page.keyboard.type('!');
+    assert.deepEqual(await block('p'), text('p', ['مرحبااه!'], { runs: [{ start: 5, end: 8, ...style }] }));
+  }
+});
+
+await check('a thing is taken whole, and cells by the rectangle', async () => {
+  await show({ a: { value: two() } });
+  await field('logo').locator('img').click();
+  assert.deepEqual(await at(), ['logo', 'whole', 'logo', 'whole']);
+  assert.equal(await page.locator('#a [data-block=logo][data-selected]').count(), 1);
+  await page.keyboard.press('Control+x');
+  assert.equal((await valueOf()).blocks.length, 3);
+  await select({ blockId: 'fr', start: 7, end: 7 });
+  await page.keyboard.press('Control+v');
+  const { blocks } = await valueOf();
+  assert.deepEqual(blocks.map((item) => item.kind), ['text', 'image', 'text', 'table', 'text']);
+  assert.equal((blocks[1] as ImageBlock).src, PICTURE);
+  for (let step = 0; step < 2; step++) await page.keyboard.press('Control+z');
+  assert.deepEqual(await valueOf(), two());
+
+  const cell = (place: string) => page.locator(`#a [data-block=grid] [data-cell="${place}"]`).boundingBox().then((box) => ({ x: box!.x + 5, y: box!.y + 5 }));
+  await drag(await cell('0:1'), await cell('1:1'));
+  assert.deepEqual(await at(), ['grid', 0, 1, 2, 1]);
+  assert.equal(await page.locator('#a [data-cell][data-selected]').count(), 2);
+  await button('Bold').click();
+  assert.deepEqual((await block<TableBlock>('grid')).formats, [{ row: 0, column: 1, runs: [{ start: 0, end: 6, bold: true }] }, { row: 1, column: 1, runs: [{ start: 0, end: 1, bold: true }] }]);
+  await page.keyboard.press('Delete');
+  assert.deepEqual((await block<TableBlock>('grid')).rows, [['Article', ''], ['Papier 3/4', '']]);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await valueOf(), two());
+});
+
+await check('the keys take a selection over the blocks and back', async () => {
+  await show({ a: { value: two() } });
+  await focus('fr', 20);
+  for (let step = 0; step < 2; step++) await page.keyboard.press('Shift+ArrowRight');
+  assert.deepEqual(await at(), ['fr', 20, 22]);
+  await page.keyboard.press('Shift+ArrowRight');
+  assert.deepEqual((await at())!.slice(0, 3), ['fr', 20, 'grid']);
+  await page.keyboard.press('Shift+ArrowRight');
+  await page.keyboard.press('Shift+ArrowRight');
+  assert.equal((await at())![2], 'ar');
+  // In Arabic the line goes on to the left.
+  const before = (await at())![3] as number;
+  await page.keyboard.press('Shift+ArrowLeft');
+  assert.equal((await at())![3], before + 1);
+  await page.keyboard.press('Shift+ArrowRight');
+  assert.equal((await at())![3], before);
+  for (let step = 0; step < 4 && (await at())!.length > 3; step++) await page.keyboard.press('Shift+ArrowUp');
+  assert.equal((await at())!.length, 3, 'back in its text, the selection is its own');
+
+  await focus('fr', 3);
+  await page.keyboard.press('Control+a');
+  assert.deepEqual(await at(), ['fr', 0, 22]);
+  await page.keyboard.press('Control+a');
+  assert.deepEqual(await at(), ['fr', 0, 'ar', 26]);
+  await page.keyboard.press('ArrowDown');
+  assert.deepEqual(await at(), ['ar', 26, 26]);
+  await select(range(['fr', 7], ['ar', 5]));
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await at(), ['ar', 5, 5]);
+  // A click with Shift, and one without.
+  await focus('fr', 2);
+  const arabic = await boxOf('ar', 'شكرا');
+  await page.keyboard.down('Shift');
+  await page.mouse.click(arabic.x + 1, arabic.y + 8);
+  await page.keyboard.up('Shift');
+  assert.deepEqual(await at(), ['fr', 2, 'ar', 26]);
+  await page.mouse.click(arabic.x + 1, arabic.y + 8);
+  assert.deepEqual(await at(), ['ar', 26, 26]);
+  // The keys of a page reading to its edge delete past it.
+  await focus('ar', 0);
+  await page.keyboard.press('Backspace');
+  assert.deepEqual([(await valueOf()).blocks.length, (await at())![0]], [4, 'logo'], 'a thing is selected before it is deleted');
+  await page.keyboard.press('Backspace');
+  assert.deepEqual((await valueOf()).blocks.map((item) => item.id), ['fr', 'grid', 'ar']);
+});
+
+await check('by touch, a selection is taken further from the bar, and to a tap', async () => {
+  await show({ a: { value: two() } });
+  await focus('fr', 3);
+  await button('Select more').click();
+  assert.deepEqual(await at(), ['fr', 0, 'fr', 22]);
+  await button('Select more').click();
+  assert.deepEqual((await at())!.slice(2), ['grid', 'whole']);
+  await field('ar').getByText('شكرا').dispatchEvent('click', { button: 0, ...(await boxOf('ar', 'شكرا').then(({ x, y }) => ({ clientX: x + 2, clientY: y + 8 }))) });
+  assert.deepEqual(await at(), ['fr', 0, 'ar', 26]);
+  await button('Bold').click();
+  assert.equal((await block('ar')).runs?.[0].bold, true);
+});
+
+// ---- The clipboard ----------------------------------------------------------------
+
+const CENTRE = '<p style="text-align:center"><b>Gras</b> et <span style="color:#c00000">rouge</span></p><p dir="rtl">مرحبا</p>';
+const LOSES = `${CENTRE}<p>Un objet <object data="x"></object></p>`;
+
+await check('what is copied here comes back whole, and reads elsewhere', async () => {
+  const box: Block = { id: 'own', kind: 'extension', type: 'sample.box', version: 1, data: { label: 'total' } };
+  const value = { ...two(), blocks: [...two().blocks.slice(0, 2), box, ...two().blocks.slice(2)] };
+  await show({ a: { value }, b: { value: doc([text('q', ['Fin'])]) } });
+  await select(range(['fr', 0], ['ar', ARABIC.length]));
+  await page.keyboard.press('Control+c');
+  const copied = await page.evaluate(async () => { const [item] = await navigator.clipboard.read(); return [await (await item.getType('text/plain')).text(), await (await item.getType('text/html')).text()]; });
+  assert.match(copied[0].replaceAll('\r\n', '\n'), /^Bonjour à tous, merci\.\nArticle\tالكمية\nPapier 3\/4\t2\n\[total\]\n/u);
+  assert.match(copied[1], /<table/u);
+  assert.match(copied[1], /<img/u);
+  await focus('q', 3, 3, 'b');
+  await page.keyboard.press('Control+v');
+  const pasted = (await valueOf('b')).blocks;
+  assert.deepEqual(pasted.map((item) => item.kind), ['text', 'table', 'extension', 'image', 'text']);
+  assert.deepEqual((pasted[0] as TextBlock), text('q', ['Fin', 'Bonjour à tous, merci.'], { runs: [{ start: 4, end: 11, bold: true }] }));
+  assert.deepEqual((pasted[2] as typeof box).data, box.data);
+  assert.deepEqual((pasted.at(-1) as TextBlock).paragraphs, [ARABIC]);
+  assert.equal(new Set(pasted.map((item) => item.id)).size, 5);
+  assert.ok(pasted.slice(1).every((item) => !value.blocks.some((own) => own.id === item.id)), 'copies have ids of their own');
+  // The same words from another program are only words; a name that is not this copy's says nothing.
+  await focus('q', 0, 26, 'b');
+  await paste({ 'text/plain': 'Bonjour', 'text/html': '<div data-najm-editor="forged">Bonjour</div>' });
+  assert.equal((await block('q', 'b')).paragraphs[0], 'Bonjour');
+});
+
+await check('a rich paste given up changes nothing, and one agreed to is one step', async () => {
+  await show({ a: { value: two() } });
+  await select(range(['fr', 7], ['ar', ARABIC.length]));
+  await paste({ 'text/html': LOSES, 'text/plain': 'Gras et rouge' });
+  const dialog = page.getByRole('alertdialog');
+  await dialog.waitFor();
+  assert.match(await dialog.innerText(), /cannot be read are left out/u);
+  await page.keyboard.press('Escape');
+  await dialog.waitFor({ state: 'detached' });
+  assert.deepEqual([await valueOf(), await at(), (await stateOf()).canUndo], [two(), ['fr', 7, 'ar', ARABIC.length], false]);
+
+  await paste({ 'text/html': LOSES, 'text/plain': 'Gras et rouge' });
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  // Again, with what nothing is lost of.
+  await settled();
+  await paste({ 'text/html': CENTRE, 'text/plain': 'Gras et rouge' });
+  assert.equal(await dialog.count(), 0);
+  const { blocks } = await valueOf();
+  assert.deepEqual(blocks.map((item) => (item as TextBlock).paragraphs), [['BonjourGras et rouge', 'مرحبا', 'شكرا']]);
+  const written = blocks[0] as TextBlock;
+  assert.deepEqual(written.runs, [{ start: 0, end: 11, bold: true }, { start: 15, end: 20, color: 'c00000' }]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await valueOf(), two());
+
+  await paste({ 'text/html': LOSES, 'text/plain': 'Gras et rouge' });
+  await dialog.getByRole('button', { name: 'Paste anyway' }).click();
+  assert.equal((await valueOf()).blocks.length, 1);
+  await page.keyboard.type('!');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await valueOf(), two());
+  assert.deepEqual((await placeOf()).refused, []);
+});
+
+await check('a paste whose place changed meanwhile, or that cannot be read, is refused', async () => {
+  await show({ a: { value: two() } });
+  await focus('fr', 7);
+  await paste({ 'text/html': LOSES, 'text/plain': 'x' });
+  await page.getByRole('alertdialog').waitFor();
+  const other = { ...two(), blocks: [text('fr', ['Autre'])] };
+  await set(other);
+  await page.getByRole('alertdialog').waitFor({ state: 'detached' });
+  assert.deepEqual(await valueOf(), other);
+  await focus('fr', 5);
+  await paste({ 'text/html': '<p><img src="https://example.com/secret.png"></p>' });
+  await paste({});
+  assert.deepEqual([await valueOf(), (await placeOf()).refused], [other, ['stale', 'unreadable', 'empty']]);
+  // The host answers itself.
+  await show({ a: { value: two(), confirm: false }, b: { value: two(), confirm: true } });
+  for (const name of ['a', 'b']) {
+    await focus('fr', 7, 7, name);
+    await paste({ 'text/html': LOSES, 'text/plain': 'x' });
+    await settled();
+  }
+  assert.deepEqual([await valueOf('a'), (await asked()).asked, (await placeOf('b')).operations], [two(), ['objects'], ['paste']]);
+  assert.equal(await page.getByRole('alertdialog').count(), 0);
+});
+
+await check('pictures are read, kept by the host, and waited for', async () => {
+  const base64 = PICTURE.split(',')[1];
+  await show({ a: { value: doc([text('p', ['Avant après'])]) } });
+  await focus('p', 5);
+  await paste({}, [{ type: 'image/png', base64 }]);
+  await page.locator('#a img').waitFor();
+  let { blocks } = await valueOf();
+  assert.deepEqual(blocks.map((item) => item.kind), ['text', 'image', 'text']);
+  assert.match((blocks[1] as ImageBlock).src, /^data:image\//u);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await valueOf()).blocks, [text('p', ['Avant après'])]);
+
+  await show({ a: { value: doc([text('p', ['Avant après'])]), store: true } });
+  await focus('p', 5);
+  await paste({ 'text/html': `<p>Voici <img src="${PICTURE}" width="200" height="100"></p>`, 'text/plain': 'Voici' });
+  await page.waitForFunction(() => window.page.places.a.stored.length === 1);
+  assert.equal((await valueOf()).blocks.length, 1, 'nothing before the picture is kept');
+  // Written meanwhile: what was chosen is no more, and the answer comes too late.
+  await page.keyboard.type('!');
+  await page.evaluate(() => window.page.places.a.stored[0]());
+  await settled();
+  assert.deepEqual([(await valueOf()).blocks, (await placeOf()).refused], [[text('p', ['Avant! après'])], ['stale']]);
+});
+
+await check('a page of Word comes with its lists, its table and its pictures', async () => {
+  const html = `<html xmlns:o="urn:schemas-microsoft-com:office:office"><body><!--StartFragment-->
+    <p class=MsoNormal style='text-indent:0'><b><u>Titre</u></b></p>
+    <p class=MsoListParagraph style='mso-list:l0 level1 lfo1'><![if !supportLists]><span style='mso-list:Ignore'>1.<span>&nbsp; </span></span><![endif]>Premier</p>
+    <table border=1><tr><td colspan=2><p>Haut</p></td></tr><tr><td><p>A</p></td><td><p>B</p></td></tr></table>
+    <p class=MsoNormal dir=RTL>السؤال<o:p></o:p></p><!--EndFragment--></body></html>`;
+  await show({ a: { value: doc([text('p', ['Fin'])]) } });
+  await focus('p', 3);
+  await paste({ 'text/html': html, 'text/plain': 'Titre' });
+  const { blocks } = await valueOf();
+  assert.deepEqual(blocks.map((item) => item.kind), ['text', 'table', 'text']);
+  const [first, grid, last] = blocks as [TextBlock, TableBlock, TextBlock];
+  assert.match(first.paragraphs.join('|'), /Titre\|Premier$/u);
+  assert.equal(first.layout?.find((item) => item.index === first.paragraphs.length - 1)?.list, 'number');
+  assert.deepEqual([grid.rows, grid.merges], [[['Haut', ''], ['A', 'B']], [{ row: 0, column: 0, rows: 1, columns: 2 }]]);
+  assert.deepEqual(last.paragraphs, ['السؤال']);
+});
+
+// ---- Looking for words, steps and saving --------------------------------------------
+
+await check('words are found everywhere, and others put in their place', async () => {
+  const value = doc([text('p', ['Été, été et ete.']), { ...(table as TableBlock), rows: [['été', 'x'], ['y', 'z']], align: ['left', 'center'] }, text('q', ['Un été'])]);
+  await show({ a: { value }, b: { value, readOnly: true } });
+  await focus('p', 9);
+  await page.keyboard.press('Control+f');
+  const find = page.locator('#a .ne-find');
+  await page.keyboard.type('été');
+  const count = () => find.locator('output').innerText();
+  const all = Number((await count()).split('/')[1]);
+  assert.ok(all >= 4, await count());
+  assert.deepEqual(await valueOf(), value, 'the words looked for are not written in the document');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Shift+Enter');
+  await find.getByLabel('Match case').check();
+  assert.ok(Number((await count()).split('/')[1]) < all);
+  await find.getByLabel('Match case').uncheck();
+  await page.keyboard.press('Control+h');
+  await find.getByLabel('Replace with').fill('hiver');
+  await find.getByRole('button', { name: 'Replace', exact: true }).click();
+  assert.equal(Number((await count()).split('/')[1]), all - 1);
+  await find.getByRole('button', { name: 'Replace all' }).click();
+  assert.equal(await count(), `Replaced: ${all - 1}`);
+  const { blocks } = await valueOf();
+  assert.deepEqual([(blocks[1] as TableBlock).rows[0][0], (blocks[2] as TextBlock).paragraphs], ['hiver', ['Un hiver']]);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await valueOf(), value, 'all replaced is one step');
+  await find.getByRole('textbox', { name: 'Find' }).focus();
+  await page.keyboard.press('Escape');
+  assert.equal(await find.count(), 0);
+  assert.equal(await focused(), 'a');
+
+  await page.locator('#b .ne-sheet').click();
+  await page.keyboard.press('Control+f');
+  await page.keyboard.type('un été');
+  assert.equal(await page.locator('#b .ne-find output').innerText(), '1 / 1');
+  assert.deepEqual(await valueOf('b'), value);
+});
+
+await check('a host keeps the steps itself, and steps kept from before go on', async () => {
+  await show({ a: { value: doc([text('p', ['Un'])]), ownSteps: true } });
+  await focus('p', 2);
+  await page.keyboard.type('!');
+  await page.keyboard.press('Control+b');
+  await page.keyboard.type('?');
+  assert.deepEqual([(await stateOf()).canUndo, await page.evaluate(() => window.page.places.a.editor.getHistory().past.length)], [true, 0]);
+  await button('Undo').click();
+  assert.equal((await block('p')).paragraphs[0], 'Un!');
+  await button('Redo').click();
+  assert.deepEqual(await block('p'), text('p', ['Un!?'], { runs: [{ start: 3, end: 4, bold: true }] }));
+
+  const key = (revision: string) => ({ scope: { app: 'test', account: '1', owner: 'x', document: 'd' }, revision });
+  await show({ a: { value: two() } });
+  await field('logo').locator('img').click();
+  await page.keyboard.press('Delete');
+  const after = await valueOf();
+  const kept = await page.evaluate((own) => window.page.places.a.keep(own), key('7'));
+  await show({ a: { value: after, kept: { text: kept, key: key('7') } }, b: { value: after, kept: { text: kept, key: key('8') } } });
+  assert.deepEqual([(await stateOf('a')).canUndo, (await stateOf('b')).canUndo], [true, false]);
+  await button('Undo').click();
+  assert.deepEqual(await valueOf(), two());
+});
+
+await check('what could not be saved stays, and a late answer says nothing of what came after', async () => {
+  await show({ a: { value: doc([text('p', [''])]), saving: { delay: 60, maxWait: 5000 } } });
+  const status = () => page.evaluate(() => window.page.places.a.autosave!.status);
+  const answer = async (index: number, right: boolean) => { await page.evaluate(([which, how]) => window.page.places.a.saves[which].answer(how), [index, right] as const); await settled(); };
+  const saves = (count: number) => page.waitForFunction((wanted) => window.page.places.a.saves.length === wanted, count);
+  const sent = (index: number) => page.evaluate((which) => JSON.stringify(window.page.places.a.saves[which].value.blocks[0]), index).then((value) => (JSON.parse(value) as TextBlock).paragraphs[0]);
+  await focus('p', 0);
+  assert.equal(await status(), 'saved');
+  await page.keyboard.type('Un');
+  assert.equal(await status(), 'dirty');
+  await saves(1);
+  assert.deepEqual([await status(), await sent(0)], ['saving', 'Un']);
+  // Written while it is being saved, and refused.
+  await page.keyboard.type(' deux');
+  await answer(0, false);
+  assert.deepEqual([await status(), (await block('p')).paragraphs[0], (await asked()).saves], ['failed', 'Un deux', 1]);
+  await page.evaluate(() => void window.page.places.a.autosave!.flush());
+  await saves(2);
+  assert.equal(await sent(1), 'Un deux');
+  await page.keyboard.type(' trois');
+  await answer(1, true);
+  assert.notEqual(await status(), 'saved', 'the answer is for what was sent');
+  await saves(3);
+  assert.equal(await sent(2), 'Un deux trois');
+  await answer(2, true);
+  assert.equal(await status(), 'saved');
+});
+
+await check('mathematics can be turned off', async () => {
+  const value = doc([text('p', ['Le 3/4 et x^2']), table]);
+  await show({ a: { value, math: false }, b: { value } });
+  assert.deepEqual([await page.locator('#a .ne-frac').count(), await page.locator('#b .ne-frac').count()], [0, 2]);
+  await focus('p', 6);
+  await page.keyboard.press('Backspace');
+  assert.equal((await block('p')).paragraphs[0], 'Le 3/ et x^2');
 });
 
 const react = await page.evaluate(() => window.page.react);

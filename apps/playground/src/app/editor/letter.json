@@ -10,6 +10,6 @@
       "layout": [{ "index": 0, "title": true, "align": "center", "after": 12 }, { "index": 3, "list": "number" }, { "index": 4, "list": "number" }, { "index": 5, "before": 12, "direction": "rtl" }, { "index": 6, "direction": "rtl" }]
     },
     { "id": "agenda", "kind": "table", "rows": [["Heure", "Sujet", "الموضوع"], ["9 h", "Budget", "الميزانية"], ["10 h", "Local", "المقر"]], "align": ["left", "left", "right"], "header": true, "widths": [20, 40, 40] },
-    { "id": "closing", "kind": "text", "paragraphs": ["Cordialement,", "Le secrétariat"], "layout": [{ "index": 1, "align": "right" }] }
+    { "id": "closing", "kind": "text", "paragraphs": ["Cordialement,", "Le secrétariat", "مع خالص التحية"], "layout": [{ "index": 1, "align": "right" }] }
   ]
 }

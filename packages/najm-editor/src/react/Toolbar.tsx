@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
+import type { EditorCommand } from '../commands/commands';
 import type { TextCommand } from '../text/edit';
+import { ICONS } from './icons';
 import type { EditorMessages } from './messages';
 import type { EditorState } from './session';
 
@@ -10,20 +12,16 @@ export interface EditorCommands {
   format: (command: TextCommand) => boolean;
   /** Writes over the selection, a line feed as a new paragraph. */
   insertText: (text: string) => boolean;
+  /** Any command of the document, on the selection. */
+  run: (command: EditorCommand) => boolean;
+  /** Takes the selection a paragraph or a thing further; a tap on the sheet then brings its end there. */
+  selectMore: () => boolean;
+  /** Opens the search, or shows what it finds next; with `replace`, the words to put in too. */
+  find: (options?: { replace?: boolean }) => void;
 }
 
-const icon = (path: string) => (
-  <svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={path} /></svg>
-);
-const ICONS = {
-  undo: icon('M6 3 2.5 6.5 6 10M3 6.5h6a4 4 0 0 1 0 8H7'), redo: icon('m10 3 3.5 3.5L10 10M13 6.5H7a4 4 0 0 0 0 8h2'),
-  left: icon('M2 3h12M2 6.5h7M2 10h12M2 13.5h7'), center: icon('M2 3h12M4.5 6.5h7M2 10h12M4.5 13.5h7'), right: icon('M2 3h12M7 6.5h7M2 10h12M7 13.5h7'), justify: icon('M2 3h12M2 6.5h12M2 10h12M2 13.5h12'),
-  bullets: icon('M6 4h8M6 8h8M6 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01'), numbers: icon('M7 4h7M7 8h7M7 12h7M2 3l1-.5V6M2 10.5c0-1 2-1 2 .2 0 .8-2 1.2-2 2.3h2'),
-  ltr: icon('M11 2H7a2.5 2.5 0 0 0 0 5h1M8 2v7M11 2v7M3 12.5h10m-2.5-2 2.5 2-2.5 2'), rtl: icon('M11 2H7a2.5 2.5 0 0 0 0 5h1M8 2v7M11 2v7M13 12.5H3m2.5-2-2.5 2 2.5 2'),
-};
-
 /** The editor's small bar. A host may draw its own from the same state and commands. */
-export function Toolbar({ state, commands, messages: m }: { state: EditorState; commands: EditorCommands; messages: EditorMessages }) {
+export function Toolbar({ state, commands, messages: m, find }: { state: EditorState; commands: EditorCommands; messages: EditorMessages; find: boolean }) {
   const { text } = state;
   const { style = {}, paragraph = {} } = text ?? {};
   const button = (label: string, content: ReactNode, run: () => void, { pressed, enabled = Boolean(text) }: { pressed?: boolean; enabled?: boolean } = {}) => (
@@ -49,9 +47,23 @@ export function Toolbar({ state, commands, messages: m }: { state: EditorState; 
         {button(m.larger, 'A+', () => commands.format({ size: 1 }))}
       </span>
       <span>{toggle('bold', <b>B</b>)}{toggle('italic', <i>I</i>)}{toggle('underline', <u>U</u>)}</span>
-      <span>{list('bullet', m.bullets, ICONS.bullets)}{list('number', m.numbers, ICONS.numbers)}</span>
+      <span>
+        {list('bullet', m.bullets, ICONS.bullets)}{list('number', m.numbers, ICONS.numbers)}
+        {button(m.outdent, ICONS.outdent, () => commands.format({ indent: -1 }), { enabled: Boolean(paragraph.indent) })}{button(m.indent, ICONS.indent, () => commands.format({ indent: 1 }))}
+      </span>
       <span>{align('left', m.alignLeft)}{align('center', m.alignCenter)}{align('right', m.alignRight)}{align('justify', m.justify)}</span>
       <span>{direction('ltr', m.leftToRight)}{direction('rtl', m.rightToLeft)}</span>
+      <span>
+        {/* Open, it has the keyboard: what it was opened for stays selected, and has it again after. */}
+        <select title={m.spacing} aria-label={m.spacing} disabled={!text} value={paragraph.spacing ?? ''}
+          onChange={({ target }) => commands.format({ paragraph: { spacing: (target.value || undefined) as typeof paragraph.spacing } })}>
+          <option value="">{m.spacingAuto}</option><option value="compact">{m.compact}</option><option value="normal">{m.normal}</option><option value="airy">{m.airy}</option>
+        </select>
+      </span>
+      <span>
+        {button(m.selectMore, ICONS.more, commands.selectMore, { enabled: Boolean(state.selection) })}
+        {find && button(m.find, ICONS.find, () => commands.find(), { enabled: true })}
+      </span>
     </div>
   );
 }

@@ -86,8 +86,12 @@ describe('the built package', () => {
     const { exitCode, output } = run('headless.mjs');
     expect(output).toBe(JSON.stringify({
       names: [
-        'DEFAULT_LIMITS', 'DEFAULT_MARGINS', 'DocumentError', 'HIGHLIGHTS', 'SCHEMA_VERSION', 'TEXT_SIZES', 'caretStop', 'checkBlocks', 'checkChange', 'checkDocument',
-        'copyBlocks', 'createDocument', 'leftToRight', 'lockedBlocks', 'mathExpressions', 'mathTokens', 'openDocument', 'pageGeometry', 'paragraphsOf', 'resolveAsset', 'serializeDocument', 'textOf',
+        'DEFAULT_LIMITS', 'DEFAULT_MARGINS', 'DocumentError', 'EMPTY_HISTORY', 'HIGHLIGHTS', 'SCHEMA_VERSION', 'TEXT_SIZES', 'addBrackets', 'addStructure',
+        'addWords', 'applyCommand', 'caretStop', 'checkBlocks', 'checkChange', 'checkDocument', 'clipboardText', 'copyBlocks', 'copySelection',
+        'countSelection', 'createDocument', 'equationAt', 'equationProblem', 'eraseBefore', 'findInDocument', 'keepHistory', 'leftToRight', 'lockedBlocks',
+        'matchFrom', 'mathExpressions', 'mathTokens', 'openDocument', 'openHistory', 'pageGeometry', 'paragraphsOf', 'placeEquation', 'readEquation',
+        'recordStep', 'redoStep', 'resolveAsset', 'selectAll', 'selectionState', 'serializeDocument', 'settleSelection', 'stepSelection', 'textOf',
+        'typeWords', 'undoStep', 'writeEquation',
       ],
       browser: 'undefined undefined', tokens: [['power', 1, 3], ['fraction', 6, 9]],
       same: true, locked: [{ blockId: 'sum', type: 'invoice.total', reason: 'unknown' }],
@@ -153,7 +157,8 @@ describe('the built package', () => {
       import { NDocumentEditor } from 'najm-editor/react';
       const value = createDocument({ language: 'ar', blocks: [{ id: 'p1', kind: 'text', paragraphs: ['مرحبا 3/4'] }] });
       const html = [false, true].map((readOnly) => renderToString(createElement(NDocumentEditor, { value, readOnly, locale: 'fr' })));
-      console.log(JSON.stringify([typeof window, ...html.map((text) => [text.includes('مرحبا'), text.includes('contentEditable') || text.includes('contenteditable'), text.includes('Gras'), text.includes('ne-frac')])]));`);
+      console.log(JSON.stringify([typeof window, ...html.map((text) => [text.includes('مرحبا'), /contenteditable="false"[^>]*data-ne-field/iu.test(text), text.includes('Gras'), text.includes('ne-frac')])]));`);
+    // Its texts are closed until its scripts run: what was written before would be lost.
     expect(run('server.mjs')).toEqual({ exitCode: 0, output: JSON.stringify(['undefined', [true, true, true, true], [true, false, false, true]]) });
   }, 60_000);
 });

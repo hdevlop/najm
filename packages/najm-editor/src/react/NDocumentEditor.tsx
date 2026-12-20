@@ -1,14 +1,26 @@
-import { forwardRef, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
-import { checkDocument, type Problem } from '../document/check';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import type { Refusal } from '../commands/commands';
+import { checkDocument } from '../document/check';
 import type { EditorHost } from '../document/host';
 import { pageGeometry, type EditorDocument } from '../document/model';
+import {
+  caretAt, flowOf, isCellSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, selectAll, stepSelection, type DocumentSelection, type RangeSelection,
+} from '../document/selection';
 import { textOf } from '../document/text';
-import type { TextSelection } from '../history/history';
+import type { DocumentHistory } from '../history/history';
+import type { TextRange } from '../text/edit';
 import { ImageView, TableView, UnknownView } from './blocks';
+import type { PasteNotice } from './clipboard/html';
+import { Paster } from './clipboard/paste';
+import { FindBar } from './FindBar';
 import { directionOf, messagesFor, type EditorMessages } from './messages';
-import { fieldParagraphs, placeRange, readRange } from './selection';
-import { EditorSession, type DocumentChange, type EditorState } from './session';
-import { TextContent, fontFamily, type FontStacks } from './TextContent';
+import { PasteDialog } from './PasteDialog';
+import { usePointerSelection } from './range';
+import { RangeField } from './RangeField';
+import { fieldParagraphs, placeRange, readDirected, readRange } from './selection';
+import { EditorSession, type DocumentChange, type EditorState, type HistoryOptions, type HostHistory } from './session';
+import { paintSelection, readsFromRight, scrollerOf, showPoint } from './sheet';
+import { TextContent, fontFamily, type ContentOptions, type FontStacks } from './TextContent';
 import { TextField } from './TextField';
 import { Toolbar, type EditorCommands } from './Toolbar';
 
@@ -17,16 +29,16 @@ export interface NDocumentEditorProps {
   value: EditorDocument;
   /**
    * The next document, before it takes the place of `value`. Give it back as
-   * `value` at once, as for a controlled field, and save it in your own time.
-   * Return false to refuse it: nothing changes, the history and selection
-   * included.
+   * `value` at once, as for a controlled field, and save it in your own time
+   * (`useAutosave`). Return false to refuse it: nothing changes, the history
+   * and selection included.
    */
   onChange?: (document: EditorDocument, change: DocumentChange) => void | boolean;
-  /** A change the document's own rules refuse: a limit reached, a block this host does not know. */
-  onRefused?: (problems: readonly Problem[]) => void;
+  /** Something asked that the document, or the host's own rules, do not take: nothing changed, and why. */
+  onRefused?: (refusal: Refusal) => void;
   /** What the application brings and allows. Keep the same object from one render to the next. */
   host?: EditorHost;
-  /** To read, select and copy only. */
+  /** To read, select, copy and look for words only. */
   readOnly?: boolean;
   /** What a reader may do. Copying is allowed unless it says otherwise. */
   permissions?: { copy?: boolean };
@@ -35,21 +47,31 @@ export interface NDocumentEditorProps {
   messages?: Partial<EditorMessages>;
   /** The small bar (by default, unless read-only), none, or one of the host's. */
   toolbar?: boolean | ((state: EditorState, commands: EditorCommands) => ReactNode);
+  /** Ctrl+F and Ctrl+H look in the document. False leaves them to the browser. */
+  find?: boolean;
   /** The CSS of the font names the document uses. */
   fonts?: FontStacks;
-  /** How many steps can be undone, and how long a pause, in milliseconds, ends the writing undone at once. */
-  history?: { steps?: number; pause?: number };
+  /** How its own steps are kept, or the steps of a host that keeps them itself. */
+  history?: HistoryOptions | HostHistory;
+  /** Keeps a pasted picture in the host's own store, and gives the `src` the document refers to it by. None: in the document itself. */
+  storePicture?: (picture: Blob) => Promise<string>;
+  /** Asked before a paste that loses something. None: the editor asks. */
+  confirmPaste?: (notices: readonly PasteNotice[]) => boolean | Promise<boolean>;
   className?: string;
   style?: CSSProperties;
 }
 
 export interface NDocumentEditorHandle extends EditorCommands {
-  /** The caret there, or where it was last; else at the first text. */
-  focus: (at?: TextSelection) => void;
+  /** The selection there, or where it was last; else the caret at the first text. */
+  focus: (at?: DocumentSelection) => void;
   getState: () => EditorState;
+  /** Its steps, to keep them with `keepHistory`. */
+  getHistory: () => DocumentHistory;
 }
 
 const NO_HOST: EditorHost = {};
+const NO_HISTORY: HistoryOptions = {};
+const never = () => () => {};
 
 /** The key, whatever the keyboard writes: with the Arabic layout on, Ctrl and the B key say « لا ». */
 function shortcutKey({ key, keyCode }: KeyboardEvent) {
@@ -57,34 +79,43 @@ function shortcutKey({ key, keyCode }: KeyboardEvent) {
 }
 
 export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditorProps>(function NDocumentEditor({
-  value, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, fonts, history, className, style,
+  value, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, find = true, fonts, history = NO_HISTORY,
+  storePicture, confirmPaste, className, style,
 }, ref) {
   const root = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const [, setTurn] = useState(0);
+  // Drawn on a server, and its scripts not there yet: what would be written then would be lost.
+  const ready = useSyncExternalStore(never, () => true, () => false);
+  const [finding, setFinding] = useState<{ replace: boolean; asked: number } | null>(null);
   // With the host's own update, in the same turn: the value it gives back is there when this is drawn.
   const render = useCallback(() => setTurn((turn) => turn + 1), []);
-  const options = { onChange, onRefused, host, readOnly, historySteps: history?.steps ?? 100, typingPause: history?.pause ?? 1000 };
+  const options = { onChange, onRefused, host, readOnly, history };
   const [session] = useState(() => new EditorSession(value, options, render));
-  useLayoutEffect(() => { session.options = options; });
+  const [paster] = useState(() => new Paster(session, {}, render));
+  useLayoutEffect(() => { session.options = options; paster.options = { storePicture, confirmPaste }; });
   // Only what came from outside is read whole: a change made here was checked as it was made.
   const problems = useMemo(() => (session.right && value === session.document ? [] : checkDocument(value, host)), [value, host]);
-  useLayoutEffect(() => { session.sync(value, !problems.length); });
+  useLayoutEffect(() => { session.sync(value, !problems.length); paster.changed(); });
+  useEffect(() => () => paster.cancel(), [paster]);
 
   const messages = useMemo(() => messagesFor(locale, own), [locale, own]);
+  const drawing = useMemo<ContentOptions>(() => ({ pageBreak: messages.pageBreak, fonts, math: host.math }), [messages, fonts, host]);
   /** The browser says a selection changed a little after it did: a command looks for itself. */
   const look = useCallback(() => {
     const field = root.current?.ownerDocument.activeElement;
-    const blockId = field && session.fields.get(field);
-    const at = blockId && !session.composing && readRange(field as HTMLElement);
-    if (at) session.select({ blockId, ...at });
+    const id = field && session.fields.get(field);
+    const at = id && !session.composing && readRange(field as HTMLElement);
+    if (at) session.select(session.inField(id, at));
   }, [session]);
   const commands = useMemo<NDocumentEditorHandle>(() => {
     const now = <T,>(run: () => T) => { look(); return run(); };
     return {
       undo: () => now(() => session.travel('undo')), redo: () => now(() => session.travel('redo')),
       format: (command) => now(() => session.format(command)), insertText: (text) => now(() => session.insert(text)),
-      focus: (at) => session.focus(at), getState: () => now(() => session.state()),
+      run: (command) => now(() => !session.composing && session.run(command)), selectMore: () => now(() => session.selectMore()),
+      find: ({ replace = false } = {}) => { look(); setFinding((was) => ({ replace: replace || Boolean(was?.replace), asked: (was?.asked ?? 0) + 1 })); },
+      focus: (at) => session.focus(at), getState: () => now(() => session.state()), getHistory: () => session.getHistory(),
     };
   }, [session, look]);
   useImperativeHandle(ref, () => commands, [commands]);
@@ -100,9 +131,9 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     const focused = (event: FocusEvent) => {
       const field = fieldOf(event.target);
       if (!field || pressed || session.composing) return;
-      const { selection } = session;
+      const caret = session.caretIn(session.fields.get(field)!);
       // The focus back with no click is at the field's start: the caret returns to where the words were being typed.
-      if (selection && selection.blockId === session.fields.get(field)) placeRange(field, selection);
+      if (caret) placeRange(field, caret);
       else look();
     };
     doc.addEventListener('selectionchange', look);
@@ -116,39 +147,113 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       for (const name of ['pointerup', 'pointercancel', 'mouseup'] as const) doc.removeEventListener(name, up, true);
     };
   }, [session, look]);
+  usePointerSelection(session, sheet, !readOnly && !problems.length);
+
+  const { selection } = session;
+  // After each draw: what it was painted on may have been drawn anew.
+  useLayoutEffect(() => (sheet.current && !readOnly ? paintSelection(sheet.current, session.document, host, selection) : undefined));
+  const moving = isRangeSelection(selection) ? selection.focus : null;
+  useLayoutEffect(() => { if (moving && sheet.current) showPoint(sheet.current, moving); }, [moving]);
+
+  /** From a text, where the browser's own selection stops: Shift with an arrow at its edge, or everything once all its words are. */
+  function beyond(field: HTMLElement, id: string, key: string, shift: boolean): RangeSelection | null {
+    const { document } = session;
+    const length = lengthOf(field);
+    if (key === 'a' && !shift) {
+      const at = readRange(field);
+      return at && at.start === 0 && at.end >= length ? selectAll(document, host) : null;
+    }
+    const native = shift && key.startsWith('arrow') ? readDirected(field) : null;
+    if (!native) return null;
+    const inText = isTextSelection(session.inField(id, native.range));
+    const rightward = native.rightToLeft ? 'arrowleft' : 'arrowright';
+    const direction = key === 'arrowdown' || key === rightward ? 1 : -1;
+    if (direction > 0 ? native.focus < length : native.focus > 0) return null;
+    if (inText) {
+      const from: RangeSelection = { anchor: { blockId: id, offset: native.anchor }, focus: { blockId: id, offset: native.focus } };
+      const next = stepSelection(document, from, key === 'arrowdown' || key === 'arrowup' ? 'block' : 'character', direction, host);
+      return next.focus.blockId === id ? null : next;
+    }
+    const at = session.inField(id, native.range);
+    const index = !('before' in at) ? -1 : at.before === null ? document.blocks.length : document.blocks.findIndex((block) => block.id === at.before);
+    const beside = document.blocks[direction > 0 ? index : index - 1];
+    return beside ? { anchor: { blockId: beside.id, whole: true }, focus: { blockId: beside.id, whole: true } } : null;
+  }
+
+  /** The keys of a selection that is in no single text. */
+  function onHeldKey(event: KeyboardEvent, key: string, held: DocumentSelection, take: (run: () => void) => void) {
+    const { document } = session;
+    const flow = flowOf(document, host);
+    const range: RangeSelection | null = isRangeSelection(held) ? held : isCellSelection(held) ? { anchor: { blockId: held.blockId, whole: true }, focus: { blockId: held.blockId, whole: true } } : null;
+    const place = range && rangeIn(flow, range);
+    const on = sheet.current;
+    if (!range || !place || !on) return;
+    const leave = (end: 'from' | 'to') => session.focus(caretAt(flow, place[end]));
+    const mod = event.ctrlKey || event.metaKey;
+    if (key === 'escape') take(() => leave('to'));
+    else if (key === 'home' || key === 'end') {
+      const all = selectAll(document, host);
+      take(() => (event.shiftKey && all ? session.focus({ anchor: range.anchor, focus: key === 'home' ? all.anchor : all.focus }) : leave(key === 'home' ? 'from' : 'to')));
+    } else if (key === 'pageup' || key === 'pagedown') {
+      take(() => { const scroller = scrollerOf(on); scroller.scrollBy({ top: (key === 'pageup' ? -0.9 : 0.9) * scroller.clientHeight }); });
+    } else if (key.startsWith('arrow') && !event.altKey) {
+      const across = key === 'arrowleft' || key === 'arrowright';
+      const forward = across ? (key === 'arrowleft') === readsFromRight(on, range.focus) : key === 'arrowdown';
+      if (!event.shiftKey) { take(() => leave(forward ? 'to' : 'from')); return; }
+      const next = stepSelection(document, range, across && !mod ? 'character' : 'block', forward ? 1 : -1, host);
+      const taken = rangeIn(flow, next);
+      // Brought back to where it began: the caret again.
+      take(() => (taken && !piecesOf(flow, taken).length ? leave('from') : session.focus(next)));
+    }
+  }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     const { target } = event;
-    if (readOnly || event.defaultPrevented || session.composing || event.nativeEvent.isComposing || !(target instanceof HTMLElement)) return;
-    const field = sheet.current?.contains(target) && session.fields.has(target) ? target : null;
-    // A field of the host's own bar keeps its keys.
-    if (!field && target.closest('input, textarea, select, [contenteditable]')) return;
-    const at = field && readRange(field);
-    const blockId = field && session.fields.get(field);
+    if (event.defaultPrevented || session.composing || event.nativeEvent.isComposing || !(target instanceof HTMLElement)) return;
     const key = shortcutKey(event);
+    const mod = (event.ctrlKey || event.metaKey) && !event.altKey;
     const take = (run: () => void) => { event.preventDefault(); event.stopPropagation(); run(); };
-    if (event.ctrlKey || event.metaKey) {
-      if (event.altKey) return;
+    if (mod && find && (key === 'f' || (key === 'h' && !readOnly)) && !event.shiftKey) { take(() => commands.find({ replace: key === 'h' })); return; }
+    if (readOnly) return;
+    const field = sheet.current?.contains(target) && session.fields.has(target) ? target : null;
+    const holding = target === session.holder;
+    // A field of the host's own bar keeps its keys.
+    if (!field && !holding && target.closest('input, textarea, select, [contenteditable]')) return;
+    const at = field && readRange(field);
+    const id = field && session.fields.get(field);
+    paster.plain = mod && event.shiftKey && key === 'v';
+    if (mod) {
       if (key === 'z') take(event.shiftKey ? commands.redo : commands.undo);
       else if (key === 'y') take(commands.redo);
-      else if (!field || !at || !blockId) return;
+      else if (!holding && (!field || !at || !id)) return;
       else if (key === 'b' || key === 'i' || key === 'u') take(() => commands.format({ toggle: key === 'b' ? 'bold' : key === 'i' ? 'italic' : 'underline' }));
       // Word's: the size with its brackets (and < >, for a French keyboard), the indent, plain words, a new page.
       else if ([']', '>', '[', '<'].includes(event.key)) take(() => commands.format({ size: event.key === ']' || event.key === '>' ? 1 : -1 }));
       else if (key === 'm') take(() => commands.format({ indent: event.shiftKey ? -1 : 1 }));
       else if (key === ' ') take(() => commands.format({ clear: true }));
-      else if (key === 'enter') take(() => session.newPage({ blockId, ...at }));
-      else if (key === 'a') take(() => placeRange(field, { start: 0, end: Number.MAX_SAFE_INTEGER }));
+      else if (key === 'enter') take(() => { if (!holding) commands.run({ type: 'breakPage' }); });
+      else if (key === 'a' && !event.shiftKey) {
+        const all = holding ? selectAll(session.document, host) : beyond(field!, id!, key, false);
+        take(() => (all ? session.focus(all) : placeRange(field!, { start: 0, end: Number.MAX_SAFE_INTEGER })));
+      } else if (holding && session.selection) onHeldKey(event, key, session.selection, take);
+      return;
+    }
+    if (holding) { if (session.selection) onHeldKey(event, key, session.selection, take); return; }
+    if (!field || !at || !id || event.altKey) return;
+    if (event.shiftKey) {
+      const next = beyond(field, id, key, true);
+      if (next) take(() => session.focus(next));
       return;
     }
     // Out of a text by its first or last line's edge, into the next.
-    if (!field || !at || event.altKey || event.shiftKey || at.start !== at.end || (key !== 'arrowup' && key !== 'arrowdown')) return;
+    if (at.start !== at.end || (key !== 'arrowup' && key !== 'arrowdown')) return;
     const up = key === 'arrowup';
     if (at.start !== (up ? 0 : lengthOf(field))) return;
     const fields = Array.from(sheet.current!.querySelectorAll<HTMLElement>('[data-ne-field]'));
     const next = fields[fields.indexOf(field) + (up ? -1 : 1)];
     const there = next && up ? lengthOf(next) : 0;
-    if (next) take(() => session.focus({ blockId: session.fields.get(next)!, start: there, end: there }));
+    const range: TextRange = { start: there, end: there };
+    if (next) take(() => session.focus(session.inField(session.fields.get(next)!, range)));
   }
 
   if (problems.length) {
@@ -167,30 +272,37 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     ...(font ? { fontFamily: fontFamily(font, fonts) } : {}), ...(pt ? { fontSize: `${pt}pt` } : {}),
   } as CSSProperties;
   const copying = permissions?.copy === false ? { onCopyCapture: refuse, onCutCapture: refuse, onDragStartCapture: refuse } : {};
-  const bar = typeof toolbar === 'function' ? toolbar(state, commands) : toolbar && !readOnly && <Toolbar state={state} commands={commands} messages={messages} />;
+  const bar = typeof toolbar === 'function' ? toolbar(state, commands) : toolbar && !readOnly && <Toolbar state={state} commands={commands} messages={messages} find={find} />;
+  const { selected } = state;
+  const taken = selected && (['paragraphs', 'tables', 'pictures', 'others'] as const).flatMap((kind) => (selected[kind] ? [`${messages[kind]} ${selected[kind]}`] : [])).join(', ');
+  const said = taken ? `${messages.selected} ${taken}` : '';
 
   return (
     <div ref={root} className={className ? `najm-editor ${className}` : 'najm-editor'} style={style} lang={locale} dir={directionOf(locale)} data-read-only={readOnly ? '' : undefined} onKeyDown={onKeyDown}>
       {bar}
-      <div className="ne-desk">
-        <div ref={sheet} className="ne-sheet" lang={value.language} dir={directionOf(value.language)} style={size} {...copying}>
+      {finding && <FindBar session={session} document={value} sheet={sheet} replacing={finding.replace} asked={finding.asked} readOnly={readOnly} messages={messages} onClose={() => setFinding(null)} />}
+      <div className="ne-desk" {...copying}>
+        {!readOnly && <RangeField session={session} paster={paster} label={said || messages.text} placed={session.placed} />}
+        <div ref={sheet} className="ne-sheet" lang={value.language} dir={directionOf(value.language)} style={size} tabIndex={readOnly ? -1 : undefined}>
           {session.items(value).map((item) => {
             const id = item.kind === 'gap' ? item.id : item.block.id;
             const block = item.kind === 'gap' ? undefined : item.block;
             if (item.kind === 'block' && item.locked) {
               // A text another app said something of is read here, not written in.
-              if (item.block.kind === 'text') return <div key={id} className="ne-text" data-block={id} data-locked=""><TextContent content={item.block} listFrom={item.listFrom} pageBreak={messages.pageBreak} fonts={fonts} /></div>;
+              if (item.block.kind === 'text') return <div key={id} className="ne-text" data-block={id} data-locked=""><TextContent content={item.block} listFrom={item.listFrom} {...drawing} /></div>;
               return <UnknownView key={id} id={id} type={item.block.kind === 'extension' ? item.block.type : ''} messages={messages} />;
             }
             if (block?.kind === 'image') return <ImageView key={id} block={block} host={host} label={messages.picture} />;
-            if (block?.kind === 'table') return <TableView key={id} block={block} host={host} label={messages.picture} fonts={fonts} />;
+            if (block?.kind === 'table') return <TableView key={id} block={block} host={host} label={messages.picture} options={drawing} />;
             if (block?.kind === 'extension') return <UnknownView key={id} id={id} type={block.type} messages={messages} />;
             const listFrom = item.kind === 'block' ? item.listFrom : 0;
-            if (readOnly) return <div key={id} className="ne-text" data-block={id}><TextContent content={block!} listFrom={listFrom} pageBreak={messages.pageBreak} fonts={fonts} /></div>;
-            return <TextField key={id} session={session} id={id} block={block} listFrom={listFrom} label={messages.text} pageBreak={messages.pageBreak} fonts={fonts} placed={session.placedIn === id ? session.placed : 0} />;
+            if (readOnly) return <div key={id} className="ne-text" data-block={id}><TextContent content={block!} listFrom={listFrom} {...drawing} /></div>;
+            return <TextField key={id} session={session} paster={paster} id={id} block={block} listFrom={listFrom} label={messages.text} options={drawing} ready={ready} placed={session.placedIn === id ? session.placed : 0} />;
           })}
         </div>
       </div>
+      {!readOnly && <div className="ne-said" role="status">{said}</div>}
+      {paster.asking && <PasteDialog notices={paster.asking.notices} answer={paster.asking.answer} messages={messages} />}
     </div>
   );
 });

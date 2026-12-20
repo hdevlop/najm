@@ -1,9 +1,9 @@
 'use client';
 
-import { DocumentError, openDocument, serializeDocument, type EditorDocument } from 'najm-editor';
-import { NDocumentEditor } from 'najm-editor/react';
+import { DocumentError, keepHistory, openDocument, openHistory, serializeDocument, type EditorDocument, type HistoryKey } from 'najm-editor';
+import { NDocumentEditor, useAutosave, type NDocumentEditorHandle } from 'najm-editor/react';
 import 'najm-editor/styles.css';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import letter from './letter.json';
 
 /**
@@ -16,6 +16,9 @@ import letter from './letter.json';
  * 3. **Read only.** The same drawing, where nothing writes.
  * 4. **Three languages apart.** The right editor's own words are in Arabic,
  *    its document stays French, and each paragraph goes its own way.
+ * 5. **What goes wrong.** Refuse the edits, make the saves fail or answer late:
+ *    nothing written is lost, and the status says only what is true.
+ * 6. **Undo after opening again.** It goes on from the document as it was saved.
  */
 const first = () => {
   const opened = openDocument(letter);
@@ -23,8 +26,36 @@ const first = () => {
   return opened.document;
 };
 
-function LetterEditor({ name, locale }: { name: string; locale: string }) {
-  const [value, setValue] = useState(first);
+/** A server for the page alone: what it kept of each letter, and its steps beside it, as a browser's own storage would. */
+const kept = new Map<string, { text: string; revision: number; steps: string }>();
+const keyOf = (name: string, revision: number): HistoryKey => ({ scope: { app: 'playground', account: 'nobody', owner: 'editor', document: name }, revision: String(revision) });
+type Server = 'answers' | 'waits' | 'fails';
+
+function Letter(props: { name: string; locale: string }) {
+  const [opened, setOpened] = useState(0);
+  return <LetterEditor key={opened} {...props} reopen={() => setOpened(opened + 1)} />;
+}
+
+function LetterEditor({ name, locale, reopen }: { name: string; locale: string; reopen: () => void }) {
+  const [start] = useState(() => {
+    const saved = kept.get(name);
+    const opened = saved && openDocument(saved.text);
+    if (!saved || opened?.status !== 'ready') return { document: first(), steps: null };
+    return { document: opened.document, steps: openHistory(saved.steps, keyOf(name, saved.revision)) };
+  });
+  const [value, setValue] = useState(start.document);
+  const editor = useRef<NDocumentEditorHandle>(null);
+  const [server, setServer] = useState<Server>('answers');
+  const [refusing, setRefusing] = useState(false);
+  const [waiting, setWaiting] = useState<(() => void)[]>([]);
+  const { status, dirty, flush } = useAutosave(value, async (document) => {
+    // The steps of the document that is sent, not of what is written before the answer.
+    const steps = editor.current!.getHistory();
+    if (server === 'fails') throw new Error('The server did not answer');
+    if (server === 'waits') await new Promise<void>((answer) => setWaiting((all) => [...all, answer]));
+    const revision = (kept.get(name)?.revision ?? 0) + 1;
+    kept.set(name, { text: serializeDocument(document), revision, steps: keepHistory(steps, keyOf(name, revision)) });
+  });
   const [readOnly, setReadOnly] = useState(false);
   const [note, setNote] = useState('');
 
@@ -49,9 +80,22 @@ function LetterEditor({ name, locale }: { name: string; locale: string }) {
           <input type="file" accept="application/json,.json" className="sr-only" onChange={({ target }) => { if (target.files?.[0]) void open(target.files[0]); target.value = ''; }} />
         </label>
         <label className="flex items-center gap-1.5"><input type="checkbox" checked={readOnly} onChange={({ target }) => setReadOnly(target.checked)} />Read only</label>
+        <label className="flex items-center gap-1.5"><input type="checkbox" checked={refusing} onChange={({ target }) => setRefusing(target.checked)} />Refuse edits</label>
+        <label className="flex items-center gap-1.5">
+          Saving
+          <select className="rounded border bg-background px-1 py-0.5" value={server} onChange={({ target }) => setServer(target.value as Server)}>
+            <option value="answers">answers</option><option value="waits">answers late</option><option value="fails">fails</option>
+          </select>
+        </label>
+        <output className="font-medium">{status}</output>
+        {status === 'failed' && <button type="button" className="underline" onClick={() => void flush()}>Try again</button>}
+        {waiting.length > 0 && <button type="button" className="underline" onClick={() => { waiting.forEach((answer) => answer()); setWaiting([]); }}>Answer now</button>}
+        <button type="button" className="underline disabled:opacity-50" disabled={dirty} onClick={reopen}>Open again as saved</button>
       </div>
       {note && <p role="alert" className="mb-2 text-sm text-destructive">{note}</p>}
-      <NDocumentEditor value={value} onChange={setValue} readOnly={readOnly} locale={locale} />
+      <NDocumentEditor ref={editor} value={value} readOnly={readOnly} locale={locale} history={start.steps ? { start: start.steps } : undefined}
+        onChange={(next) => { if (refusing) { setNote('This edit was refused.'); return false; } setNote(''); setValue(next); }}
+        onRefused={({ reason, problems }) => setNote(`Not done: ${reason}. ${problems.map((problem) => problem.message).join(' ')}`)} />
     </section>
   );
 }
@@ -59,8 +103,8 @@ function LetterEditor({ name, locale }: { name: string; locale: string }) {
 export default function EditorPage() {
   return (
     <main className="flex flex-wrap gap-6 p-6">
-      <LetterEditor name="letter-1" locale="en" />
-      <LetterEditor name="letter-2" locale="ar" />
+      <Letter name="letter-1" locale="en" />
+      <Letter name="letter-2" locale="ar" />
     </main>
   );
 }

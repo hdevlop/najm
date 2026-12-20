@@ -4,9 +4,10 @@ A Word-style document editor for any application. It is being extracted step by
 step from the exam editor of School, where it is in use.
 
 **Not published yet.** The package is private until its first release is
-decided. Today its React editor writes and formats texts. Tables and pictures
-are drawn and kept, not edited yet. Rich copy and paste, selections across
-blocks, pages, printing and Word files are still to come.
+decided. Today its React editor writes and formats texts, selects, copies,
+pastes and replaces across blocks, and looks for words. Tables and pictures are
+pasted, formatted and deleted, but have no tools of their own yet. Pages,
+printing and Word files are still to come.
 
 ## The editor
 
@@ -28,13 +29,13 @@ It needs React 18.2 or 19, and no provider. `apps/playground` shows it at
 `/editor`.
 
 **The document is the host's**, as a controlled field's value is. `onChange`
-receives the next one with what was done (`operation`, `base`, `blockId`,
-`selection`).
+receives the next one with what was done (`operation`, `base`, `selection`).
 
 - Give it back as `value` in the same turn, and save it in your own time. One
   that does not come back is undone on the page too.
 - Return `false` to refuse it: the text, the caret and the history stay as they
-  were. A change the document's own rules refuse goes to `onRefused` instead.
+  were. What the document's own rules refuse goes to `onRefused` with its
+  `reason`, and changes nothing either.
 - Another document given from outside starts a new history. The same content in
   new objects does not.
 
@@ -46,20 +47,84 @@ receives the next one with what was done (`operation`, `base`, `blockId`,
 | `locale`, `messages` | The editor's own words: `en`, `fr`, `ar` or `es`, and your own for any of them. Apart from the document's `language` and each paragraph's direction. |
 | `toolbar` | `false` for none, or a function of `(state, commands)` drawing yours. |
 | `fonts` | The CSS of each font name your documents use. |
-| `history` | `steps` kept (100), and the `pause` that parts two stretches of typing (1000 ms). |
+| `find` | `false` leaves Ctrl+F and Ctrl+H to the browser. |
+| `history` | `steps` kept (100), the `pause` that parts two stretches of typing (1000 ms) and the steps to `start` from. Or `{ undo, redo, canUndo, canRedo }` of a host that keeps the steps itself. |
+| `storePicture` | Puts a pasted picture in your own store and gives its `src`. Without it, the picture is in the document. |
+| `confirmPaste` | Answers for a paste that loses something. Without it, the editor asks. |
 
-A `ref` gives `focus`, `undo`, `redo`, `format`, `insertText` and `getState`,
-the same commands as the bar and the keys.
+A `ref` gives `focus`, `undo`, `redo`, `format`, `insertText`, `run` (any
+command), `selectMore`, `find`, `getState` and `getHistory`: the same commands
+as the bar and the keys.
 
 **Keys** are Word's: Ctrl+B, I and U, Ctrl+Z and Y, Ctrl+[ and ] for the size,
 Ctrl+M for the indent, Ctrl+Space for plain words, Ctrl+Enter for a new page,
-Shift+Enter for a soft break. They work with the Arabic layout on.
+Shift+Enter for a soft break, Ctrl+F and Ctrl+H to find and replace, Ctrl+Shift+V
+for words alone. Ctrl+A takes a text, and again the whole document. They work
+with the Arabic layout on.
 
 **Looks** are CSS variables on the editor or above it: `--ne-font`, `--ne-size`,
 `--ne-line-height` and `--ne-gap` for the words, `--ne-ink` and `--ne-paper`
 for the sheet, `--ne-surface`, `--ne-text`, `--ne-border`, `--ne-accent` and
 `--ne-desk` around it. Every rule is under `.najm-editor`. A document with
 `defaults: { font, pt }` sets its own font and size over them.
+
+### Selecting and pasting
+
+Drag, Shift+click or Shift+arrows select over texts, tables, pictures and a
+host's blocks. A click takes a picture or a block whole, and a drag inside a
+table takes a rectangle of cells. By touch, « Select more » goes a paragraph
+further at a time, then a tap brings the end there. Typing, an input method, a
+paste or Delete then replaces all of it as one step.
+
+A paste reads Word, Google Docs and web pages: styles, lists, tables with merged
+cells, and pictures. The selection is written over only once everything is read,
+checked and, when something would be lost, agreed to. Cancelled, failed or too
+late, it leaves the document and its steps alone. Nothing a clipboard says is
+taken for a document. A copy keeps a host's own blocks within one page for half
+an hour; in another tab or program it is words, tables and pictures.
+
+### Saving
+
+```tsx
+const { status, dirty, flush } = useAutosave(value, (document) => save(document), { delay: 500, maxWait: 3000 });
+```
+
+One save at a time. `status` is `saved`, `dirty`, `saving` or `failed`. An
+answer speaks only of the document it was sent: what was written since is still
+to save. After a failure the edits stay, and go with the next one or `flush`.
+
+To undo after the document is opened again, keep the steps beside it. Take them
+when the save begins:
+
+```ts
+const key = { scope: { app: 'invoices', account, owner, document: id }, revision };
+storage.setItem(id, keepHistory(editor.current.getHistory(), key));
+// Later, with the revision the server gives:
+const start = openHistory(storage.getItem(id), key, host); // null for any other
+```
+
+## Commands
+
+The same edits without React or a browser. A command takes a document, a
+selection and what to do. It gives a new document with its selection, `unchanged`,
+or `refused` with a `reason`. The document given is never changed.
+
+```ts
+import { applyCommand } from 'najm-editor';
+
+const selection = { anchor: { blockId: 'p1', offset: 6 }, focus: { blockId: 'p2', offset: 5 } };
+const result = applyCommand(letter, selection, { type: 'insertText', text: 'Bonjour' }, host);
+if (result.status === 'done') save(result.document);
+```
+
+- A selection is words of one text (`{ blockId, start, end }`), a range over
+  blocks, cells (`{ blockId, cells }`) or a place where a text would begin
+  (`{ before }`).
+- The commands are `insertText`, `insertContent`, `delete`, `format`,
+  `breakParagraph`, `breakPage` and `replace`.
+- `findInDocument`, `copySelection`, `clipboardText`, `selectAll`,
+  `stepSelection` and `recordStep`, `undoStep`, `redoStep` are what the editor
+  itself uses.
 
 ## The document
 
@@ -137,6 +202,9 @@ const host: EditorHost = {
   refuses an edit that drops or alters one; moving it is allowed.
 - **Blocks from outside**, as a clipboard's, go through `checkBlocks`, which
   refuses unknown ones. `copyBlocks` gives copies ids of their own.
+- **An extension** may say whether it can be deleted (`removable`), what a style
+  does to it (`format`) and its words in a copy (`text`).
+- **`math: false`** leaves « 3/4 » and « x^2 » as typed, for ordinary prose.
 - **Pictures** are `data:` URLs of PNG, JPEG or WebP unless `resolveAsset` says
   otherwise.
 

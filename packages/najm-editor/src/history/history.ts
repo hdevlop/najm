@@ -1,26 +1,26 @@
+import { sameJson } from '../document/host';
 import type { EditorDocument } from '../document/model';
+import type { DocumentSelection } from '../document/selection';
 
-/** Where a document is being written: offsets in the text of a block (`textOf`). */
-export type TextSelection = { blockId: string; start: number; end: number };
 /** A document and the selection that goes with it. What did not change is shared between steps, pictures included. */
-export type HistoryStep = { document: EditorDocument; selection: TextSelection | null };
+export type HistoryStep = { document: EditorDocument; selection: DocumentSelection | null };
 
 export interface DocumentHistory {
   past: readonly HistoryStep[];
   future: readonly HistoryStep[];
   /** The writing still going on: what is typed next, soon and at the same place, is undone with it. */
-  open?: { name: string; at: number; selection: TextSelection | null };
+  open?: { name: string; at: number; selection: DocumentSelection | null };
 }
 export const EMPTY_HISTORY: DocumentHistory = { past: [], future: [] };
 
-export const sameSelection = (a: TextSelection | null, b: TextSelection | null) => a === b || Boolean(a && b && a.blockId === b.blockId && a.start === b.start && a.end === b.end);
+export const sameSelection = (a: DocumentSelection | null, b: DocumentSelection | null) => sameJson(a, b);
 
 /**
  * A change made from `before`. `typing` names writing that may go on; `at`, in
  * milliseconds, is when. `after`: the selection it leaves.
  */
 export function recordStep(history: DocumentHistory, before: HistoryStep, { typing, at, after, most, within }: {
-  typing?: string; at: number; after: TextSelection | null; most: number; within: number;
+  typing?: string; at: number; after: DocumentSelection | null; most: number; within: number;
 }): DocumentHistory {
   const { open } = history;
   const goesOn = typing !== undefined && open?.name === typing && at - open.at <= within && sameSelection(open.selection, before.selection);

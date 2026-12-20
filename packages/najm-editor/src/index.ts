@@ -2,8 +2,26 @@ export { mathTokens } from './math/tokens';
 export type { MathPart, MathToken } from './math/tokens';
 export { leftToRight, mathExpressions } from './math/expressions';
 export type { MathExpression } from './math/expressions';
-export type { TextCommand, TextRange, TextState } from './text/edit';
-export type { TextSelection } from './history/history';
+export { addBrackets, addStructure, addWords, equationAt, equationProblem, eraseBefore, placeEquation, readEquation, typeWords, writeEquation } from './math/equation';
+export type { EquationKind, EquationPath, EquationPlace, EquationRow, EquationState, EquationStructure, TextEquation } from './math/equation';
+
+export type { TextCommand, TextFragment, TextRange, TextState } from './text/edit';
+export type { CellArea, CellPlace } from './text/cells';
+export type { FindOptions } from './text/find';
+
+export { applyCommand, copySelection, countSelection, selectionState } from './commands/commands';
+export type { CommandResult, DocumentOperation, EditorCommand, Refusal, RefusalReason } from './commands/commands';
+export type { DocumentContent } from './commands/content';
+export { findInDocument, matchFrom } from './commands/find';
+export type { FindMatch } from './commands/find';
+export { clipboardText } from './clipboard/write';
+export type { ClipboardText, CopyMeasures } from './clipboard/write';
+export { selectAll, settleSelection, stepSelection } from './document/selection';
+export type { CellSelection, DocumentPoint, DocumentSelection, GapSelection, RangeSelection, TextSelection } from './document/selection';
+export { EMPTY_HISTORY, recordStep, redoStep, undoStep } from './history/history';
+export type { DocumentHistory, HistoryStep } from './history/history';
+export { keepHistory, openHistory } from './history/store';
+export type { HistoryKey, HistoryScope } from './history/store';
 
 export { DEFAULT_MARGINS, HIGHLIGHTS, SCHEMA_VERSION, TEXT_SIZES, pageGeometry } from './document/model';
 export type {

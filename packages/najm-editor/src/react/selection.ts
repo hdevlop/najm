@@ -56,3 +56,14 @@ export function placeRange(field: HTMLElement, { start, end }: TextRange) {
 
 /** A field's paragraphs as they are in the page, after the browser itself wrote in them. */
 export const fieldParagraphs = (field: HTMLElement) => Array.from(field.querySelectorAll('[data-paragraph]'), (paragraph) => paragraph.textContent ?? '');
+
+/** A field's selection with the end it was begun at and the one being moved, and how the line of that one reads. */
+export function readDirected(field: HTMLElement): { range: TextRange; anchor: number; focus: number; rightToLeft: boolean } | null {
+  const range = readRange(field);
+  const selection = field.ownerDocument.getSelection();
+  if (!range || !selection?.anchorNode || !selection.focusNode) return null;
+  const { focusNode } = selection;
+  const focus = offsetOf(field, focusNode, selection.focusOffset);
+  const line = (focusNode instanceof Element ? focusNode : focusNode.parentElement)?.closest('[data-paragraph]') ?? field;
+  return { range, anchor: offsetOf(field, selection.anchorNode, selection.anchorOffset), focus, rightToLeft: getComputedStyle(line).direction === 'rtl' };
+}

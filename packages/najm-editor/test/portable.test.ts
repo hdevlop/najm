@@ -18,7 +18,7 @@ const transpilers = { ts: new Bun.Transpiler({ loader: 'ts' }), tsx: new Bun.Tra
 function asked(file: string) {
   const text = readFileSync(file, 'utf8');
   return [...transpilers[file.endsWith('.tsx') ? 'tsx' : 'ts'].scanImports(text).map((item) => item.path).filter((path) => !path.startsWith('react/jsx')),
-    ...[...text.matchAll(/\bfrom\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]/gu)].map((match) => match[1] ?? match[2])];
+    ...[...text.matchAll(/^(?:import|export)\b[^;'"]*\bfrom\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]/gmu)].map((match) => match[1] ?? match[2])];
 }
 
 describe('the portable core', () => {

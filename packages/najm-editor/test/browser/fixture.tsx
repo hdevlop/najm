@@ -6,43 +6,69 @@ import { StrictMode, useRef, useState, version } from 'react';
 import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import type { EditorDocument, EditorHost } from '../../src';
-import { NDocumentEditor, type DocumentChange, type NDocumentEditorHandle, type NDocumentEditorProps } from '../../src/react';
+import { keepHistory, openHistory, type HistoryKey } from '../../src';
+import { NDocumentEditor, useAutosave, type Autosave, type DocumentChange, type NDocumentEditorHandle, type NDocumentEditorProps } from '../../src/react';
 
-export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissions' | 'locale' | 'messages' | 'toolbar' | 'history' | 'fonts'> {
+export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissions' | 'locale' | 'messages' | 'toolbar' | 'fonts' | 'find'> {
   value: EditorDocument;
   /** What the host does with a change: keeps it, refuses it, or says nothing and gives the old value back. */
   answer?: 'keep' | 'refuse' | 'ignore';
   limits?: EditorHost['limits'];
+  history?: { steps?: number; pause?: number };
+  /** The host keeps the steps itself. */
+  ownSteps?: boolean;
+  /** Steps kept from before, and what they are of. */
+  kept?: { text: string; key: HistoryKey };
+  /** What the host answers when a paste loses something; with none, the editor asks. */
+  confirm?: boolean;
+  /** Pictures go to a store of the host's, which waits for `stored` to be called. */
+  store?: boolean;
+  /** Saved as it is written: each save waits for its answer, in `saves`. */
+  saving?: { delay?: number; maxWait?: number };
+  math?: boolean;
   /** The bar is the host's own: one button, and a field of its own. */
   ownBar?: boolean;
 }
 
-interface Place { value: EditorDocument; editor: NDocumentEditorHandle; changes: Omit<DocumentChange, 'base'>[]; based: boolean; refused: string[]; set: (value: EditorDocument) => void }
+interface Place { value: EditorDocument; editor: NDocumentEditorHandle; changes: Omit<DocumentChange, 'base'>[]; based: boolean; refused: string[]; set: (value: EditorDocument) => void; asked: string[]; stored: (() => void)[]; saves: { value: EditorDocument; answer: (kept: boolean) => void }[]; autosave?: Autosave; keep: (key: HistoryKey) => string }
 const places: Record<string, Place> = {};
 let root: Root | undefined;
 
-const known: EditorHost = { annotations: { 'sample.mark': () => [] } };
+const known: EditorHost = {
+  annotations: { 'sample.mark': () => [] },
+  extensions: { 'sample.box': { version: 1, check: () => [], text: (data) => `[${(data as { label: string }).label}]`, removable: (data) => (data as { label: string }).label !== 'fixed' } },
+};
 
-function Editor({ name, shown: { value: first, answer = 'keep', limits, ownBar, ...props } }: { name: string; shown: Shown }) {
+function Editor({ name, shown: { value: first, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, ...props } }: { name: string; shown: Shown }) {
   const [value, setValue] = useState(first);
   const editor = useRef<NDocumentEditorHandle>(null);
-  const [host] = useState<EditorHost>(() => ({ ...known, limits }));
-  const place = places[name] ??= { value, editor: null!, changes: [], based: true, refused: [], set: () => {} };
+  const [host] = useState<EditorHost>(() => ({ ...known, limits, math, ...(store ? { resolveAsset: (src: string) => (src.startsWith('stored:') || src.startsWith('data:') ? src : null) } : {}) }));
+  const [steps, setSteps] = useState({ past: [] as EditorDocument[], future: [] as EditorDocument[] });
+  const [start] = useState(() => kept && openHistory(kept.text, kept.key, host));
+  const place: Place = places[name] ??= { value, editor: null!, changes: [], based: true, refused: [], set: () => {}, asked: [], stored: [], saves: [], keep: (key: HistoryKey): string => keepHistory(places[name].editor.getHistory(), key) };
+  place.autosave = useAutosave(value, (next) => new Promise<void>((done, failed) => { place.saves.push({ value: next, answer: (right) => (right ? done() : failed(new Error('refused'))) }); }), { ...saving, enabled: Boolean(saving) });
   place.value = value;
   place.set = (next) => flushSync(() => setValue(next));
   return (
     <section id={name}>
       <NDocumentEditor {...props} host={host} value={value}
+        history={ownSteps ? {
+          canUndo: steps.past.length > 0, canRedo: steps.future.length > 0,
+          undo: () => { setSteps({ past: steps.past.slice(0, -1), future: [value, ...steps.future] }); setValue(steps.past.at(-1)!); },
+          redo: () => { setSteps({ past: [...steps.past, value], future: steps.future.slice(1) }); setValue(steps.future[0]); },
+        } : { ...props.history, start }}
+        confirmPaste={confirm === undefined ? undefined : (notices) => { place.asked.push(...notices); return confirm; }}
+        storePicture={store ? (picture) => new Promise((done) => { place.stored.push(() => done(`stored:${picture.type}`)); }) : undefined}
         ref={(handle) => { editor.current = handle; if (handle) place.editor = handle; }}
         toolbar={ownBar ? (state, commands) => (
           <p className="own"><input aria-label="own" /><button type="button" disabled={!state.text} onClick={() => commands.format({ color: 'c00000' })}>red {String(state.canUndo)}</button></p>
         ) : props.toolbar}
-        onRefused={(problems) => place.refused.push(...problems.map((problem) => problem.code))}
+        onRefused={({ reason }) => place.refused.push(reason)}
         onChange={(next, { base, ...change }) => {
           place.changes.push(change);
           place.based &&= base === value;
           if (answer === 'refuse') return false;
-          if (answer === 'keep') setValue(next);
+          if (answer === 'keep') { setValue(next); if (ownSteps) setSteps({ past: [...steps.past, value], future: [] }); }
         }} />
     </section>
   );

@@ -2,7 +2,7 @@ import { memo } from 'react';
 import { resolveAsset, type EditorHost } from '../document/host';
 import type { CellPicture, ImageBlock, TableBlock } from '../document/model';
 import type { EditorMessages } from './messages';
-import { TextContent, type FontStacks } from './TextContent';
+import { TextContent, type ContentOptions } from './TextContent';
 
 /** A picture where it stands: at its share of the writing width, its cut sides outside its frame. */
 export const ImageView = memo(function ImageView({ block: { id, src, width, ratio, align, wrap, crop }, host, label }: { block: ImageBlock; host: EditorHost; label: string }) {
@@ -28,7 +28,7 @@ function CellPictures({ pictures, align, host, label }: { pictures: readonly Cel
 }
 
 /** A table as it reads and prints, its cells' words drawn as the page's are. */
-export const TableView = memo(function TableView({ block, host, label, fonts }: { block: TableBlock; host: EditorHost; label: string; fonts?: FontStacks }) {
+export const TableView = memo(function TableView({ block, host, label, options }: { block: TableBlock; host: EditorHost; label: string; options: ContentOptions }) {
   const { id, rows, align, header, widths, heights, borders = 'all', merges = [], shading = [], formats = [], pictures = [] } = block;
   const here = (row: number, column: number) => (item: { row: number; column: number }) => item.row === row && item.column === column;
   const covered = new Set(merges.flatMap((merge) => Array.from({ length: merge.rows * merge.columns - 1 }, (_, index) => {
@@ -46,9 +46,9 @@ export const TableView = memo(function TableView({ block, host, label, fonts }: 
         const own = pictures.filter(at);
         const Cell = header && row === 0 ? 'th' : 'td';
         return (
-          <Cell key={column} rowSpan={merge?.rows} colSpan={merge?.columns} scope={Cell === 'th' ? 'col' : undefined} style={{ textAlign: align[column], backgroundColor: color && `#${color}` }}>
+          <Cell key={column} data-cell={`${row}:${column}`} rowSpan={merge?.rows} colSpan={merge?.columns} scope={Cell === 'th' ? 'col' : undefined} style={{ textAlign: align[column], backgroundColor: color && `#${color}` }}>
             <CellPictures pictures={own.filter((picture) => !picture.below)} align={align[column]} host={host} label={label} />
-            {(words || !own.length) && <TextContent content={{ paragraphs: words.split('\n'), runs: format?.runs, layout: format?.layout }} fonts={fonts} />}
+            {(words || !own.length) && <TextContent content={{ paragraphs: words.split('\n'), runs: format?.runs, layout: format?.layout }} fonts={options.fonts} math={options.math} />}
             <CellPictures pictures={own.filter((picture) => picture.below)} align={align[column]} host={host} label={label} />
           </Cell>
         );

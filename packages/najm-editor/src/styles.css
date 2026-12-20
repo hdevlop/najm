@@ -5,19 +5,30 @@
  * --ne-ink, --ne-paper                               the sheet
  * --ne-surface, --ne-text, --ne-border, --ne-accent, --ne-desk   around it
  */
-.najm-editor{display:flex;flex-direction:column;min-width:0;color:var(--ne-text,#1f2937);font:14px/1.4 system-ui,sans-serif}
+.najm-editor{position:relative;display:flex;flex-direction:column;min-width:0;color:var(--ne-text,#1f2937);font:14px/1.4 system-ui,sans-serif}
 .najm-editor *{box-sizing:border-box}
 
 .najm-editor .ne-toolbar{display:flex;flex-wrap:wrap;gap:4px 10px;padding:6px 8px;background:var(--ne-surface,#f8fafc);border:1px solid var(--ne-border,#d1d5db)}
 .najm-editor .ne-toolbar>span{display:inline-flex;gap:2px}
-.najm-editor .ne-toolbar button{display:inline-grid;place-items:center;min-width:32px;height:32px;margin:0;padding:0 6px;border:1px solid transparent;border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}
-.najm-editor .ne-toolbar button:hover:enabled{border-color:var(--ne-border,#d1d5db)}
-.najm-editor .ne-toolbar button:focus-visible{outline:2px solid var(--ne-accent,#2563eb);outline-offset:1px}
-.najm-editor .ne-toolbar button[aria-pressed=true]{border-color:var(--ne-accent,#2563eb);background:color-mix(in srgb,var(--ne-accent,#2563eb) 16%,transparent)}
-.najm-editor .ne-toolbar button:disabled{opacity:.4;cursor:default}
-@media (pointer:coarse){.najm-editor .ne-toolbar button{min-width:44px;height:44px}}
+.najm-editor :is(.ne-toolbar,.ne-find) button{display:inline-grid;place-items:center;min-width:32px;height:32px;margin:0;padding:0 6px;border:1px solid transparent;border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.najm-editor :is(.ne-toolbar,.ne-find) button:hover:enabled{border-color:var(--ne-border,#d1d5db)}
+.najm-editor :is(.ne-toolbar,.ne-find) button:focus-visible{outline:2px solid var(--ne-accent,#2563eb);outline-offset:1px}
+.najm-editor :is(.ne-toolbar,.ne-find) button[aria-pressed=true]{border-color:var(--ne-accent,#2563eb);background:color-mix(in srgb,var(--ne-accent,#2563eb) 16%,transparent)}
+.najm-editor :is(.ne-toolbar,.ne-find) button:disabled{opacity:.4;cursor:default}
+@media (pointer:coarse){.najm-editor :is(.ne-toolbar,.ne-find) :is(button,select,input[type=text]){min-width:44px;height:44px}}
+.najm-editor :is(.ne-toolbar select,.ne-find input[type=text]){height:32px;padding:0 6px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font:inherit}
+.najm-editor :is(.ne-toolbar select,.ne-find input):focus-visible{outline:2px solid var(--ne-accent,#2563eb);outline-offset:1px}
 
-.najm-editor .ne-desk{min-width:0;padding:16px;background:var(--ne-desk,#e5e7eb)}
+/* Stays in sight while the sheet goes under it to each word found. */
+.najm-editor .ne-find{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:6px 8px;background:var(--ne-surface,#f8fafc);border:1px solid var(--ne-border,#d1d5db);border-top:0}
+.najm-editor .ne-find:focus{outline:none}
+.najm-editor .ne-find>span{display:inline-flex;flex-wrap:wrap;align-items:center;gap:4px 8px}
+.najm-editor .ne-find input[type=text]{width:13em}
+.najm-editor .ne-find label{display:inline-flex;align-items:center;gap:4px;min-height:24px}
+.najm-editor .ne-find output{min-width:4em;font-variant-numeric:tabular-nums}
+.najm-editor .ne-find>button{margin-inline-start:auto}
+
+.najm-editor .ne-desk{position:relative;min-width:0;padding:16px;background:var(--ne-desk,#e5e7eb)}
 /* Narrower than its page, the sheet gives its margins up first. */
 .najm-editor .ne-sheet{--ne-font:"Times New Roman",Tinos,"Liberation Serif","Noto Naskh Arabic",serif;display:flow-root;width:min(100%,var(--ne-page-width));margin:0 auto;padding:var(--ne-page-top) min(var(--ne-page-right),8%) var(--ne-page-bottom) min(var(--ne-page-left),8%);background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font-family:var(--ne-font);font-size:var(--ne-size,12pt);line-height:var(--ne-line-height,1.5);text-align:start}
 @media (max-width:640px){.najm-editor .ne-desk{padding:0}.najm-editor .ne-sheet{padding-block:20px}}
@@ -35,6 +46,29 @@
 .najm-editor :is([data-list][data-align=center],[data-list][data-align=right]:dir(ltr),[data-list][data-align=left]:dir(rtl))::before{position:static;width:auto;margin-inline-end:.5em}
 .najm-editor [data-page-break]{margin-top:1.6em;border-top:1px dashed var(--ne-accent,#2563eb)}
 .najm-editor [data-page-break]::after{content:attr(data-page-break);position:absolute;top:-1.5em;inset-inline-start:0;color:var(--ne-accent,#2563eb);font:11px/1.4 system-ui,sans-serif;user-select:none}
+
+/* What is selected over several blocks, and what is found: coloured by the browser, where it can. */
+.najm-editor ::highlight(ne-range){background-color:#b3d4fc;color:#111}
+.najm-editor ::highlight(ne-found){background-color:#fde68a;color:#111}
+.najm-editor ::highlight(ne-found-now){background-color:#f97316;color:#111}
+.najm-editor :is([data-selected],[data-found]){outline:2px solid var(--ne-accent,#2563eb);outline-offset:1px}
+.najm-editor :is(td,th):is([data-selected],[data-found]){outline-offset:-2px}
+.najm-editor [data-selected]{background-color:color-mix(in srgb,var(--ne-accent,#2563eb) 18%,transparent)}
+.najm-editor [data-selected] img{opacity:.75}
+.najm-editor .ne-sheet[data-selecting] ::selection{background:transparent}
+.najm-editor .ne-sheet:focus{outline:none}
+/* Where the keyboard is then, and what is said of it: not seen. */
+.najm-editor :is(.ne-holder,.ne-said){position:absolute;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none}
+.najm-editor .ne-holder{position:fixed;top:50%;inset-inline-start:50%}
+
+.najm-editor .ne-dialog{max-width:26rem;margin:auto;padding:20px;border:1px solid var(--ne-border,#d1d5db);border-radius:10px;background:var(--ne-surface,#f8fafc);color:var(--ne-text,#1f2937)}
+.najm-editor .ne-dialog::backdrop{background:rgb(0 0 0 / .35)}
+.najm-editor .ne-dialog p{margin:0;font-weight:600}
+.najm-editor .ne-dialog ul{margin:10px 0 16px;padding-inline-start:1.2em}
+.najm-editor .ne-dialog div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.najm-editor .ne-dialog button{min-height:36px;padding:0 14px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.najm-editor .ne-dialog .ne-main{border-color:var(--ne-accent,#2563eb);background:var(--ne-accent,#2563eb);color:#fff}
+.najm-editor .ne-dialog button:focus-visible{outline:2px solid var(--ne-accent,#2563eb);outline-offset:2px}
 
 /* Mathematics, drawn from the text. */
 .najm-editor .ne-frac{display:inline-flex;flex-direction:column;align-items:center;margin:0 .6mm;vertical-align:middle;font-size:.82em;line-height:1.1}
@@ -69,6 +103,6 @@
 .najm-editor .ne-invalid{margin:0;padding:16px;border:1px solid #b91c1c;border-radius:6px;color:#b91c1c}
 
 @media print{
-.najm-editor .ne-toolbar,.najm-editor .ne-gap{display:none}
+.najm-editor :is(.ne-toolbar,.ne-find,.ne-gap,.ne-holder){display:none}
 .najm-editor .ne-desk{padding:0;background:none}
 }

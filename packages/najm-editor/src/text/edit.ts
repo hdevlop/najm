@@ -2,6 +2,8 @@ import { TEXT_SIZES, type Highlight, type ParagraphLayout, type TextBlock, type 
 import { caretStop, paragraphsOf, textOf } from '../document/text';
 
 export type TextRange = { start: number; end: number };
+/** Words with their look, apart from any document. */
+export type TextFragment = Pick<TextBlock, 'paragraphs' | 'runs' | 'layout'>;
 export type TextCommand =
   | { toggle: 'bold' | 'italic' | 'underline' }
   /** One step smaller or larger: of `TEXT_SIZES`, or of Word's sizes where the words have an exact one. */
@@ -151,14 +153,18 @@ export function formatText(block: TextBlock, range: TextRange, command: TextComm
  * The words of a range replaced, every other word keeping its own style.
  * `typing`: the new words' style, else the one the caret goes on with. A new
  * paragraph goes on with the alignment and list of the one it leaves, never
- * its heading, page break or annotations.
+ * its heading, page break or annotations. A fragment brings its own look, and
+ * the paragraphs it is put in keep theirs wherever words of them are left.
  */
-export function replaceText(block: TextBlock, { start, end }: TextRange, inserted: string, typing?: TextStyle): TextBlock {
+export function replaceText(block: TextBlock, { start, end }: TextRange, input: string | TextFragment, typing?: TextStyle): TextBlock {
+  const fragment = typeof input === 'string' ? null : input;
+  const inserted = typeof input === 'string' ? input : textOf(input.paragraphs);
   const old = textOf(block.paragraphs);
   const shift = inserted.length - (end - start);
   const runs: TextRun[] = [];
   for (const run of block.runs ?? []) addRun(runs, run.start, Math.min(start, run.end), run);
-  addRun(runs, start, start + inserted.length, typing ?? textState(block, { start, end }).style);
+  if (fragment) for (const run of fragment.runs ?? []) addRun(runs, start + run.start, start + run.end, run);
+  else addRun(runs, start, start + inserted.length, typing ?? textState(block, { start, end }).style);
   for (const run of block.runs ?? []) addRun(runs, Math.max(end, run.start) + shift, run.end + shift, run);
 
   const first = paragraphAt(old, start);
@@ -166,10 +172,26 @@ export function replaceText(block: TextBlock, { start, end }: TextRange, inserte
   const added = inserted.split('\n').length - 1;
   const layouts = new Map<number, ParagraphLayout>();
   for (const { index, ...item } of block.layout ?? []) {
-    if (index <= first) layouts.set(index, item);
+    if (index < first || (index === first && !fragment)) layouts.set(index, item);
     else if (index > last) layouts.set(index + first + added - last, item);
   }
-  if (added) {
+  if (fragment) {
+    const looks = new Map<number, ParagraphLayout>(fragment.layout?.map(({ index, ...item }) => [index, item]));
+    const host = layoutOf(block, first);
+    const goesOn = Boolean(start && old[start - 1] !== '\n');
+    const leaves = Boolean(old[end] && old[end] !== '\n');
+    if (leaves) {
+      // A paragraph cut in two keeps what is said of it once, on the half before; its page break is before the first.
+      const { annotations, pageBreak: _break, ...shared } = layoutOf(block, last);
+      const kept = goesOn && first === last && added ? shared : said({ ...shared, annotations });
+      looks.set(added, added && looks.get(added)?.pageBreak ? { ...kept, pageBreak: true } : kept);
+    }
+    if (goesOn) looks.set(0, host);
+    else if (host.pageBreak) looks.set(0, { ...looks.get(0), pageBreak: true });
+    // Words put in an empty paragraph are what was said of it.
+    if (host.annotations && !goesOn && start === end && !leaves) looks.set(0, { ...looks.get(0), annotations: { ...host.annotations, ...looks.get(0)?.annotations } });
+    for (const [index, item] of looks) layouts.set(first + index, item);
+  } else if (added) {
     const { title, pageBreak, annotations, ...shared } = layouts.get(first) ?? {};
     for (let index = first + 1; index <= first + added; index++) layouts.set(index, { ...shared });
     // Enter at a paragraph's very start leaves an empty one over it: what was said of its words goes down with them.
@@ -180,6 +202,64 @@ export function replaceText(block: TextBlock, { start, end }: TextRange, inserte
   }
   const layout = [...layouts].filter(([, item]) => Object.keys(item).length).sort(([a], [b]) => a - b).map(([index, item]) => ({ index, ...item }));
   return withLooks({ ...block, paragraphs: paragraphsOf(old.slice(0, start) + inserted + old.slice(end)) }, runs, layout);
+}
+
+/** Two texts as one, the second's paragraphs after the first's. */
+export function joinTexts(first: TextBlock, second: TextBlock): TextBlock {
+  const shift = textOf(first.paragraphs).length + 1;
+  const runs = [...(first.runs ?? [])];
+  for (const run of second.runs ?? []) addRun(runs, run.start + shift, run.end + shift, run);
+  const layout = [...(first.layout ?? []), ...(second.layout ?? []).map((item) => ({ ...item, index: item.index + first.paragraphs.length }))];
+  return withLooks({ ...first, paragraphs: [...first.paragraphs, ...second.paragraphs] }, runs, layout);
+}
+
+/** The words of a range alone, their paragraphs' look with them. */
+export function sliceText(block: TextBlock, { start, end }: TextRange): TextBlock {
+  const text = textOf(block.paragraphs);
+  const first = paragraphAt(text, start);
+  const paragraphs = paragraphsOf(text.slice(start, end));
+  const runs: TextRun[] = [];
+  for (const run of textPieces(block, { start, end })) addRun(runs, run.start - start, run.end - start, run);
+  const layout = (block.layout ?? []).filter((item) => item.index >= first && item.index < first + paragraphs.length).map((item) => ({ ...item, index: item.index - first }));
+  return withLooks({ ...block, paragraphs }, runs, layout);
+}
+
+/** A heading or a list item put among words takes a paragraph of its own: the one it is put in would give it its look. */
+export function fitFragment(text: string, at: TextRange, fragment: TextFragment): TextFragment {
+  const apart = (index: number) => fragment.layout?.some((item) => item.index === index && (item.title || item.list));
+  const before = at.start > 0 && text[at.start - 1] !== '\n' && apart(0) ? 1 : 0;
+  const after = at.end < text.length && text[at.end] !== '\n' && apart(fragment.paragraphs.length - 1);
+  if (!before && !after) return fragment;
+  return {
+    paragraphs: [...(before ? [''] : []), ...fragment.paragraphs, ...(after ? [''] : [])],
+    runs: fragment.runs?.map((run) => ({ ...run, start: run.start + before, end: run.end + before })),
+    layout: fragment.layout?.map((item) => ({ ...item, index: item.index + before })),
+  };
+}
+
+/** A paragraph without these fields. */
+export function withoutLayout(block: TextBlock, index: number, fields: readonly (keyof ParagraphLayout)[]): TextBlock {
+  const layout = (block.layout ?? []).map((item) => (item.index === index ? { ...said(Object.fromEntries(Object.entries(item).filter(([key]) => !(fields as readonly string[]).includes(key)))), index } : item))
+    .filter((item) => Object.keys(item).length > 1);
+  return withLooks(block, block.runs ?? [], layout);
+}
+
+/** The paragraph at `offset` with the look of the one `source` has at `from`, whose words it now is. */
+export function withLookOf(block: TextBlock, offset: number, source: TextBlock, from: number): TextBlock {
+  const index = paragraphAt(textOf(block.paragraphs), offset);
+  const own = layoutOf(source, paragraphAt(textOf(source.paragraphs), from));
+  const layout = [...(block.layout ?? []).filter((item) => item.index !== index), ...(Object.keys(own).length ? [{ ...own, index }] : [])].sort((a, b) => a.index - b.index);
+  return withLooks(block, block.runs ?? [], layout);
+}
+
+/** The style and the size all these share, the paragraph of the first. */
+export function sharedState(states: readonly TextState[]): TextState | null {
+  const [first] = states;
+  if (!first) return null;
+  const style = { ...first.style };
+  for (const state of states) for (const key of STYLE_KEYS) if (state.style[key] !== style[key]) delete style[key];
+  const mixedSize = states.some((state) => state.mixedSize || state.style.size !== first.style.size || state.style.pt !== first.style.pt);
+  return { style, paragraph: first.paragraph, ...(mixedSize ? { mixedSize } : {}) };
 }
 
 /**

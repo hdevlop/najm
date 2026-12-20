@@ -1,3 +1,4 @@
+import type { TextCommand } from '../text/edit';
 import type { Block, EditorDocument, Json } from './model';
 
 /** What is wrong in a payload: where in it (`rows[2].price`), and why. */
@@ -12,6 +13,12 @@ export interface ExtensionDefinition {
   upgrade?: { readonly [from: number]: (data: Json) => Json };
   /** The payload of a copied block, the ids in it renewed. None: the same payload. */
   copy?: (data: Json, newId: () => string) => Json;
+  /** Whether it may be deleted or written over. None: yes. Moving it is always allowed. */
+  removable?: (data: Json) => boolean;
+  /** Its payload once a selection it is in is formatted. None: it keeps its own look. */
+  format?: (data: Json, command: TextCommand) => Json;
+  /** What other programs are given of it in a copy. None: nothing. */
+  text?: (data: Json) => string;
 }
 
 /** What a document may hold, at most. */
@@ -49,6 +56,8 @@ export interface EditorHost {
   resolveAsset?: (src: string) => string | null;
   /** An id no block of the document has. */
   newId?: () => string;
+  /** False: « 3/4 » and « x^2 » stay as they are typed, as in ordinary prose. */
+  math?: boolean;
 }
 
 const PICTURE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/u;
