@@ -87,10 +87,10 @@ describe('the built package', () => {
     expect(output).toBe(JSON.stringify({
       names: [
         'DEFAULT_LIMITS', 'DEFAULT_MARGINS', 'DocumentError', 'EMPTY_HISTORY', 'HIGHLIGHTS', 'SCHEMA_VERSION', 'TEXT_SIZES', 'addBrackets', 'addStructure',
-        'addWords', 'applyCommand', 'caretStop', 'checkBlocks', 'checkChange', 'checkDocument', 'clipboardText', 'copyBlocks', 'copySelection',
-        'countSelection', 'createDocument', 'equationAt', 'equationProblem', 'eraseBefore', 'findInDocument', 'keepHistory', 'leftToRight', 'lockedBlocks',
-        'matchFrom', 'mathExpressions', 'mathTokens', 'openDocument', 'openHistory', 'pageGeometry', 'paragraphsOf', 'placeEquation', 'readEquation',
-        'recordStep', 'redoStep', 'resolveAsset', 'selectAll', 'selectionState', 'serializeDocument', 'settleSelection', 'stepSelection', 'textOf',
+        'addWords', 'applyCommand', 'assetsIn', 'caretStop', 'checkBlocks', 'checkChange', 'checkDocument', 'clipboardText', 'copyBlocks', 'copySelection',
+        'countSelection', 'createDocument', 'decodeAsset', 'encodeAsset', 'equationAt', 'equationProblem', 'eraseBefore', 'findInDocument', 'keepHistory', 'leftToRight', 'loadAsset', 'lockedBlocks',
+        'matchFrom', 'mathExpressions', 'mathTokens', 'openDocument', 'openHistory', 'pageGeometry', 'paragraphsOf', 'pictureSize', 'pictureState', 'placeEquation', 'readEquation',
+        'recordStep', 'redoStep', 'resolveAsset', 'selectAll', 'selectionState', 'serializeDocument', 'settleSelection', 'stepSelection', 'tableState', 'textOf',
         'typeWords', 'undoStep', 'writeEquation',
       ],
       browser: 'undefined undefined', tokens: [['power', 1, 3], ['fraction', 6, 9]],

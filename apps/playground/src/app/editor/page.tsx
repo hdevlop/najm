@@ -19,6 +19,8 @@ import letter from './letter.json';
  * 5. **What goes wrong.** Refuse the edits, make the saves fail or answer late:
  *    nothing written is lost, and the status says only what is true.
  * 6. **Undo after opening again.** It goes on from the document as it was saved.
+ * 7. **Tables and pictures.** Insert both, write in the cells, drag the thing by its
+ *    grip or with Alt and the arrows, take a column by its line, crop a picture.
  */
 const first = () => {
   const opened = openDocument(letter);

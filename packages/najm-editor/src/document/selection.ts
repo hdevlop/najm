@@ -1,9 +1,13 @@
 import { lockedBlocks, type EditorHost } from './host';
 import type { Block, EditorDocument, TextBlock } from './model';
+import { cellText, type CellArea, type CellPlace } from '../text/cells';
+import { cellPictures, ownerCell } from '../text/grid';
 import { caretStop, textOf } from './text';
 
-/** The caret, or words of one text: offsets in it (`textOf`). */
-export type TextSelection = { blockId: string; start: number; end: number };
+/** The caret, or words of one text: offsets in it (`textOf`). `cell`: the text is that cell's, in a table. */
+export type TextSelection = { blockId: string; start: number; end: number; cell?: CellPlace };
+/** A picture in a cell, by its place among the cell's. */
+export type PictureSelection = { blockId: string; cell: CellPlace; picture: number };
 /** The caret where a text would begin: beside no text, before that block or, with null, at the end. */
 export type GapSelection = { before: string | null };
 /** A place among the blocks: a character of a text; before (0) or after (1) any other block; or that block whole. */
@@ -11,14 +15,15 @@ export type DocumentPoint = { blockId: string; offset: number; whole?: undefined
 /** From where it began to where it was brought, in either order: over several blocks, or one taken whole. */
 export type RangeSelection = { anchor: DocumentPoint; focus: DocumentPoint };
 /** Cells of a table, as a rectangle; a merged cell it touches is whole in it. */
-export type CellSelection = { blockId: string; cells: { row: number; column: number; rows: number; columns: number } };
+export type CellSelection = { blockId: string; cells: CellArea };
 /** Never a page or a place on screen: it stays right when the document is laid out anew. */
-export type DocumentSelection = TextSelection | GapSelection | RangeSelection | CellSelection;
+export type DocumentSelection = TextSelection | GapSelection | RangeSelection | CellSelection | PictureSelection;
 
 export const isTextSelection = (selection: DocumentSelection | null | undefined): selection is TextSelection => Boolean(selection && 'start' in selection);
 export const isGapSelection = (selection: DocumentSelection | null | undefined): selection is GapSelection => Boolean(selection && 'before' in selection);
 export const isRangeSelection = (selection: DocumentSelection | null | undefined): selection is RangeSelection => Boolean(selection && 'anchor' in selection);
 export const isCellSelection = (selection: DocumentSelection | null | undefined): selection is CellSelection => Boolean(selection && 'cells' in selection);
+export const isPictureSelection = (selection: DocumentSelection | null | undefined): selection is PictureSelection => Boolean(selection && 'picture' in selection);
 
 /** The blocks as a selection sees them: a text it can enter, or a thing taken whole. A text the host does not know all of is one. */
 export interface Flow {
@@ -35,6 +40,13 @@ export type Place = { index: number; offset: number };
 export type FlowRange = { from: Place; to: Place };
 /** What a range takes of a block; of a text, its characters from `start` to `end`. */
 export type Piece = { block: Block; start: number; end: number };
+
+/** The text a selection is in: a block's, or a cell's. */
+export function textAt(flow: Flow, { blockId, cell }: Pick<TextSelection, 'blockId' | 'cell'>): TextBlock | null {
+  const block = flow.blocks.find((item) => item.id === blockId);
+  if (!cell) return flow.text(block);
+  return block?.kind === 'table' && block.rows[cell.row]?.[cell.column] !== undefined ? cellText(block, cell) : null;
+}
 
 export const valueOf = (text: TextBlock) => textOf(text.paragraphs);
 export const lengthOf = ({ text }: Flow, block: Block) => { const words = text(block); return words ? valueOf(words).length : 1; };
@@ -88,12 +100,25 @@ export function settleSelection(document: EditorDocument, selection: DocumentSel
     const { row, column, rows, columns } = selection.cells;
     return block?.kind === 'table' && row >= 0 && column >= 0 && rows > 0 && columns > 0 && row + rows <= block.rows.length && column + columns <= block.align.length ? selection : null;
   }
-  const text = flow.text(block);
+  let { cell } = selection;
+  if (cell) {
+    if (block?.kind !== 'table' || block.rows[cell.row]?.[cell.column] === undefined) return null;
+    // Joined to others since: the one that has its words.
+    const owner = ownerCell(block, cell);
+    if (owner.row !== cell.row || owner.column !== cell.column) cell = owner;
+    if (isPictureSelection(selection)) {
+      if (cellPictures(block, cell)[selection.picture]) return cell === selection.cell ? selection : { ...selection, cell };
+      const at = block.rows[cell.row][cell.column].length;
+      return { blockId: block.id, cell, start: at, end: at };
+    }
+  }
+  if (isPictureSelection(selection)) return null;
+  const text = textAt(flow, { blockId: selection.blockId, cell });
   if (!text) return null;
   const { length } = valueOf(text);
   const within = (at: number) => Math.max(0, Math.min(at, length));
   const [start, end] = [within(selection.start), within(selection.end)];
-  return start === selection.start && end === selection.end ? selection : { ...selection, start: Math.min(start, end), end };
+  return start === selection.start && end === selection.end && cell === selection.cell ? selection : { ...selection, ...(cell ? { cell } : {}), start: Math.min(start, end), end };
 }
 
 /** Everything the document holds; null when that is nothing. */

@@ -47,7 +47,7 @@ export function withCellText(table: TableBlock, at: CellPlace, text: TextFragmen
 }
 
 export const wholeTable = ({ rows, align }: TableBlock): CellArea => ({ row: 0, column: 0, rows: rows.length, columns: align.length });
-const inside = (area: CellArea, { row, column }: CellPlace) => row >= area.row && row < area.row + area.rows && column >= area.column && column < area.column + area.columns;
+export const inside = (area: CellArea, { row, column }: CellPlace) => row >= area.row && row < area.row + area.rows && column >= area.column && column < area.column + area.columns;
 
 /** The area with every merged cell it touches whole. */
 export function wholeCells(table: TableBlock, area: CellArea): CellArea {

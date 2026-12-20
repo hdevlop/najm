@@ -1,13 +1,15 @@
 import { useLayoutEffect, type RefObject } from 'react';
-import { caretAt, flowOf, isRangeSelection, isTextSelection, piecesOf, rangeIn, valueOf, type DocumentPoint, type DocumentSelection, type Flow, type FlowRange, type Place, type RangeSelection } from '../document/selection';
-import { paintSelection, pointAt, scrollerOf, viewOf } from './sheet';
-import type { EditorSession } from './session';
+import { caretAt, flowOf, isCellSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, valueOf, type DocumentPoint, type DocumentSelection, type Flow, type FlowRange, type Place, type RangeSelection, type TextSelection } from '../document/selection';
+import { paragraphStart } from '../document/text';
+import type { CellPlace } from '../text/cells';
+import { areaOf, fieldId, type EditorSession } from './session';
+import { offsetNear, paintSelection, pointAt, scrollerOf, viewOf } from './sheet';
 
 /** How far the pointer goes before a press is a drag, and the edge of the view that scrolls it. */
 const DRAG_PX = 4;
 const EDGE_PX = 36;
 /** What a press acts on by itself. */
-const CONTROLS = 'button, input, select, textarea, a';
+export const CONTROLS = 'button, input, select, textarea, a';
 
 const swallow = (event: Event) => { event.preventDefault(); event.stopPropagation(); };
 const before = (a: Place, b: Place) => a.index < b.index || (a.index === b.index && a.offset <= b.offset);
@@ -24,7 +26,7 @@ function reached(flow: Flow, range: FlowRange, point: DocumentPoint): RangeSelec
   if (text) {
     const value = valueOf(text);
     const end = value.indexOf('\n', at.from.offset);
-    focus = { blockId: text.id, offset: back ? value.lastIndexOf('\n', at.from.offset - 1) + 1 : end < 0 ? value.length : end };
+    focus = { blockId: text.id, offset: back ? paragraphStart(value, at.from.offset) : end < 0 ? value.length : end };
   }
   return { anchor: pointOf(flow, back ? range.to : range.from), focus };
 }
@@ -32,7 +34,9 @@ function reached(flow: Flow, range: FlowRange, point: DocumentPoint): RangeSelec
 /** Where a Shift+click begins: the end of the selection away from it. */
 function anchorOf(flow: Flow, selection: DocumentSelection | null, to: DocumentPoint): DocumentPoint | null {
   if (isRangeSelection(selection)) return selection.anchor;
-  if (!isTextSelection(selection)) return null;
+  if (!selection || !('blockId' in selection)) return null;
+  // From a cell to what is out of its table: the table with it.
+  if (!isTextSelection(selection) || selection.cell) return { blockId: selection.blockId, whole: true };
   const { blockId, start, end } = selection;
   const order = (id: string) => flow.blocks.findIndex((block) => block.id === id);
   return { blockId, offset: order(to.blockId) > order(blockId) ? start : end };
@@ -49,6 +53,18 @@ export function usePointerSelection(session: EditorSession, sheet: RefObject<HTM
     const view = root?.ownerDocument.defaultView;
     if (!root || !view || !active) return;
     const flow = () => flowOf(session.document, session.options.host);
+    /** The caret among a cell's words, at the ones nearest the pointer. */
+    const inCell = (blockId: string, cell: CellPlace, event: MouseEvent): TextSelection => {
+      const field = session.places.get(fieldId(blockId, cell));
+      const start = (field && offsetNear(field, event.clientX, event.clientY)) ?? 0;
+      return { blockId, cell, start, end: start };
+    };
+    /** The cell a selection of this table began at. */
+    const cellFrom = (blockId: string): CellPlace | null => {
+      const { selection } = session;
+      if (!selection || !('blockId' in selection) || selection.blockId !== blockId) return null;
+      return isCellSelection(selection) ? selection.cells : selection.cell ?? null;
+    };
     const at = (event: MouseEvent) => (event.target instanceof Element && !event.target.closest(CONTROLS) ? pointAt(root, flow(), event.clientX, event.clientY) : null);
     let stopDrag = () => {};
     let endPress = () => {};
@@ -74,6 +90,7 @@ export function usePointerSelection(session: EditorSession, sheet: RefObject<HTM
       const sheetNow = root!;
       let [x, y] = [event.clientX, event.clientY];
       let now: DocumentSelection | null = null;
+      let over: CellPlace | null = null;
       let frame = 0;
       let clear = () => {};
       const step = () => {
@@ -86,8 +103,9 @@ export function usePointerSelection(session: EditorSession, sheet: RefObject<HTM
           const range = rangeIn(blocks, next);
           if (range && piecesOf(blocks, range).length) now = next;
         } else if (to?.cell && anchor.cell && (to.cell.row !== anchor.cell.row || to.cell.column !== anchor.cell.column)) {
-          const [row, column] = [Math.min(to.cell.row, anchor.cell.row), Math.min(to.cell.column, anchor.cell.column)];
-          now = { blockId: anchor.point.blockId, cells: { row, column, rows: Math.abs(to.cell.row - anchor.cell.row) + 1, columns: Math.abs(to.cell.column - anchor.cell.column) + 1 } };
+          const table = session.document.blocks.find((block) => block.id === anchor.point.blockId);
+          over = to.cell;
+          if (table?.kind === 'table') now = { blockId: table.id, cells: areaOf(table, anchor.cell, to.cell) };
         }
         sheetNow.toggleAttribute('data-selecting', now !== null);
         clear();
@@ -124,7 +142,8 @@ export function usePointerSelection(session: EditorSession, sheet: RefObject<HTM
         endPress = () => { view!.removeEventListener('click', swallow, true); endPress = () => {}; };
         view!.addEventListener('click', swallow, true);
         view!.setTimeout(endPress);
-        session.focus(chosen);
+        if (isCellSelection(chosen) && anchor.cell && over) session.selectCells(chosen.blockId, anchor.cell, over);
+        else session.focus(chosen);
       };
       view!.addEventListener('pointermove', move, true);
       view!.addEventListener('pointerup', end, true);
@@ -148,6 +167,14 @@ export function usePointerSelection(session: EditorSession, sheet: RefObject<HTM
       }
       if (event.button !== 0) return;
       if (event.shiftKey) {
+        const { blockId } = pressed.point;
+        const cell = pressed.cell && cellFrom(blockId);
+        if (cell && pressed.cell) {
+          if (isTextSelection(selection) && cell.row === pressed.cell.row && cell.column === pressed.cell.column) return;
+          keepPress();
+          session.selectCells(blockId, cell, pressed.cell);
+          return;
+        }
         const from = anchorOf(blocks, selection, pressed.point);
         if (!from || (isTextSelection(selection) && from.blockId === pressed.point.blockId)) return;
         keepPress();
@@ -173,9 +200,18 @@ export function usePointerSelection(session: EditorSession, sheet: RefObject<HTM
         if (next) session.focus(next);
         return;
       }
+      if (session.touching && isCellSelection(selection)) {
+        swallow(event);
+        const cell = there.cell && cellFrom(there.point.blockId);
+        if (cell && there.cell) { session.selectCells(there.point.blockId, cell, there.cell); session.touching = true; return; }
+        session.touching = false;
+      }
       if (event.target.closest('[data-ne-field]')) return;
       const place = rangeIn(blocks, collapsed(there.point));
-      if (there.point.whole) session.focus(collapsed(there.point));
+      if (there.cell) {
+        const { point: { blockId }, cell, picture } = there;
+        session.focus(picture === undefined ? inCell(blockId, cell, event) : { blockId, cell, picture });
+      } else if (there.point.whole) session.focus(collapsed(there.point));
       // Beside the words, in the margin or under the last of them: the caret goes to the nearest.
       else if (place) session.focus(caretAt(blocks, place.from));
     };

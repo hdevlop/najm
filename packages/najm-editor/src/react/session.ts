@@ -1,12 +1,15 @@
 import { applyCommand, countSelection, selectionState, type CommandResult, type DocumentOperation, type EditorCommand, type Refusal } from '../commands/commands';
+import { pictureState, tableState, type PictureState, type TableState } from '../commands/objects';
 import { checkChange } from '../document/check';
 import { lockedBlocks, randomId, sameJson, type EditorHost } from '../document/host';
-import type { Block, EditorDocument, TextStyle } from '../document/model';
+import type { Block, EditorDocument, TableBlock, TextStyle } from '../document/model';
 import {
-  caretAt, flowOf, isCellSelection, isGapSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, settleSelection, stepSelection, valueOf,
-  type DocumentSelection, type GapSelection, type RangeSelection, type TextSelection,
+  caretAt, flowOf, isCellSelection, isGapSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, settleSelection, stepSelection, textAt, valueOf,
+  type CellSelection, type DocumentSelection, type GapSelection, type RangeSelection, type TextSelection,
 } from '../document/selection';
+import { paragraphStart } from '../document/text';
 import { EMPTY_HISTORY, recordStep, redoStep, sameSelection, undoStep, type DocumentHistory, type HistoryStep } from '../history/history';
+import { wholeCells, type CellPlace } from '../text/cells';
 import { changeStyle, isCharacterCommand, type TextCommand, type TextRange, type TextState } from '../text/edit';
 import { placeRange } from './selection';
 
@@ -41,6 +44,10 @@ export interface EditorState {
   text: TextState | null;
   /** What is taken, when it is more than words of one text. */
   selected: ReturnType<typeof countSelection> | null;
+  /** The table the selection is in, or is; its cells, sizes and look. */
+  table: TableState | null;
+  /** The picture selected, on the page or in a cell. */
+  picture: PictureState | null;
 }
 
 /** A place on the sheet: a block, or where a text can begin beside what is none. */
@@ -54,7 +61,20 @@ export type SessionOptions = {
   history: HistoryOptions | HostHistory;
 };
 const hostHistory = (history: SessionOptions['history']) => ('undo' in history ? history : null);
-const whole = (blockId: string): RangeSelection => ({ anchor: { blockId, whole: true }, focus: { blockId, whole: true } });
+export const whole = (blockId: string): RangeSelection => ({ anchor: { blockId, whole: true }, focus: { blockId, whole: true } });
+
+/** The name of the place a text is written in: its block's, and the cell's in a table. */
+export const fieldId = (blockId: string, cell?: CellPlace) => (cell ? `${blockId}\0${cell.row}:${cell.column}` : blockId);
+export function fieldPlace(id: string): { blockId: string; cell?: CellPlace } {
+  const at = id.lastIndexOf('\0');
+  if (at < 0) return { blockId: id };
+  const [row, column] = id.slice(at + 1).split(':').map(Number);
+  return { blockId: id.slice(0, at), cell: { row, column } };
+}
+
+/** The cells between two, joined ones whole. */
+export const areaOf = (table: TableBlock, a: CellPlace, b: CellPlace) =>
+  wholeCells(table, { row: Math.min(a.row, b.row), column: Math.min(a.column, b.column), rows: Math.abs(a.row - b.row) + 1, columns: Math.abs(a.column - b.column) + 1 });
 
 /**
  * One mounted editor's own state: the document it last agreed on with its
@@ -86,6 +106,8 @@ export class EditorSession {
   composing = false;
   /** The selection is being taken further by touch: a tap on the sheet brings its end there. */
   touching = false;
+  /** The cells selected, from the one it began at to the one it was brought to. */
+  private span: { blockId: string; from: CellPlace; to: CellPlace } | null = null;
   private history: DocumentHistory;
   private pending?: TextStyle;
   /** A change the host took without its value being back yet, and what to go back to if it never comes. */
@@ -133,7 +155,7 @@ export class EditorSession {
   private place() {
     this.placed++;
     this.placedIn = this.fieldOf(this.selection);
-    if (!isRangeSelection(this.selection)) this.touching = false;
+    if (!isRangeSelection(this.selection) && !isCellSelection(this.selection)) this.touching = false;
   }
 
   private apply(document: EditorDocument, change: Omit<DocumentChange, 'base'>, history: (now: HistoryStep) => DocumentHistory) {
@@ -188,20 +210,20 @@ export class EditorSession {
 
   /** The field a selection is in, by its id; none for one that is in no single text. */
   fieldOf(selection: DocumentSelection | null): string | undefined {
-    if (isTextSelection(selection)) return selection.blockId;
+    if (isTextSelection(selection)) return fieldId(selection.blockId, selection.cell);
     return isGapSelection(selection) ? this.gaps().find((gap) => gap.before === selection.before)?.id : undefined;
   }
 
   /** A selection in a field: in its text, or in the place where one would begin. */
   inField(id: string, { start, end }: TextRange): TextSelection | GapSelection {
     const gap = this.document.blocks.some((block) => block.id === id) ? undefined : this.gaps().find((item) => item.id === id);
-    return gap ? { before: gap.before } : { blockId: id, start, end };
+    return gap ? { before: gap.before } : { ...fieldPlace(id), start, end };
   }
 
   /** Where the selection is in this field, when it is in it. */
   caretIn(id: string): TextRange | null {
     const { selection } = this;
-    if (isTextSelection(selection)) return selection.blockId === id ? selection : null;
+    if (isTextSelection(selection)) return fieldId(selection.blockId, selection.cell) === id ? selection : null;
     return isGapSelection(selection) && this.fieldOf(selection) === id ? { start: 0, end: 0 } : null;
   }
 
@@ -212,7 +234,7 @@ export class EditorSession {
     if (sameSelection(selection, this.selection)) return;
     this.selection = selection;
     this.pending = undefined;
-    if (!isRangeSelection(selection)) this.touching = false;
+    if (!isRangeSelection(selection) && !isCellSelection(selection)) this.touching = false;
     this.render();
   }
 
@@ -261,6 +283,29 @@ export class EditorSession {
     return range.from.index === range.to.index && flow.text(block) ? { blockId: block.id, start: range.from.offset, end: range.to.offset } : selection;
   }
 
+  /** Cells of a table, from one to another, in any order. */
+  selectCells(blockId: string, from: CellPlace, to: CellPlace): boolean {
+    const table = this.document.blocks.find((block) => block.id === blockId);
+    if (table?.kind !== 'table') return false;
+    this.focus({ blockId, cells: areaOf(table, from, to) });
+    this.span = { blockId, from, to };
+    return true;
+  }
+
+  /** The cells selected a row or a column further from where they began, or back. False at the table's edge. */
+  stepCells({ blockId, cells }: CellSelection, rows: number, columns: number): boolean {
+    const table = this.document.blocks.find((block) => block.id === blockId);
+    if (table?.kind !== 'table') return false;
+    const { span } = this;
+    const { from, to } = span?.blockId === blockId && sameJson(areaOf(table, span.from, span.to), cells) ? span
+      : { from: { row: cells.row, column: cells.column }, to: { row: cells.row + cells.rows - 1, column: cells.column + cells.columns - 1 } };
+    // Through a joined cell in one step.
+    for (let next = { row: to.row + rows, column: to.column + columns }; table.rows[next.row]?.[next.column] !== undefined; next = { row: next.row + rows, column: next.column + columns }) {
+      if (!sameJson(areaOf(table, from, next), cells)) return this.selectCells(blockId, from, next);
+    }
+    return false;
+  }
+
   /** The selection taken a paragraph or a thing further, from the words or the paragraph the caret is in. */
   selectMore(): boolean {
     const { document, selection, options: { host, readOnly } } = this;
@@ -270,12 +315,13 @@ export class EditorSession {
     if (isRangeSelection(selection)) next = stepSelection(document, selection, 'block', 1, host);
     else if (isCellSelection(selection)) next = whole(selection.blockId);
     else if (isGapSelection(selection)) next = whole(selection.before ?? flow.blocks.at(-1)!.id);
+    else if (isPictureSelection(selection) || selection.cell) { this.touching = true; return this.selectCells(selection.blockId, selection.cell!, selection.cell!); }
     else {
-      const text = flow.text(flow.blocks.find((block) => block.id === selection.blockId));
+      const text = textAt(flow, selection);
       if (!text) return false;
       const value = valueOf(text);
       const last = value.indexOf('\n', selection.end);
-      const [start, end] = selection.start < selection.end ? [selection.start, selection.end] : [value.lastIndexOf('\n', selection.start - 1) + 1, last < 0 ? value.length : last];
+      const [start, end] = selection.start < selection.end ? [selection.start, selection.end] : [paragraphStart(value, selection.start), last < 0 ? value.length : last];
       next = { anchor: { blockId: text.id, offset: start }, focus: { blockId: text.id, offset: end } };
       // An empty paragraph is nothing to see: on to what follows it.
       if (start === end) next = stepSelection(document, next, 'block', 1, host);
@@ -294,8 +340,11 @@ export class EditorSession {
       readOnly, selection, canUndo: !readOnly && (steps ? steps.canUndo : history.past.length > 0), canRedo: !readOnly && (steps ? steps.canRedo : history.future.length > 0),
       text: text && (pending ? { ...text, style: pending } : text),
       selected: isRangeSelection(selection) || isCellSelection(selection) ? countSelection(document, selection, host) : null,
+      table: tableState(document, selection, host), picture: pictureState(document, selection, host),
     };
   }
+
+  get hostKeepsSteps() { return hostHistory(this.options.history) !== null; }
 
   /** The steps that can be undone, for a host to keep (`keepHistory`). */
   getHistory(): DocumentHistory { return this.history; }

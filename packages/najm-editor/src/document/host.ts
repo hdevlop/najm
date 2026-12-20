@@ -1,4 +1,5 @@
 import type { TextCommand } from '../text/edit';
+import type { AssetBytes } from './assets';
 import type { Block, EditorDocument, Json } from './model';
 
 /** What is wrong in a payload: where in it (`rows[2].price`), and why. */
@@ -52,17 +53,25 @@ export interface EditorHost {
   /** Its own paragraph annotations, by type, each with its check. */
   annotations?: { readonly [type: string]: (value: Json) => readonly PayloadProblem[] };
   limits?: Partial<DocumentLimits>;
-  /** Where the picture of a reference is loaded from; null refuses the reference. */
+  /**
+   * Where the picture of a reference is shown from; null refuses the reference.
+   * What it gives is for this page only (a signed address, an object URL) and
+   * is never kept: the document holds the reference.
+   */
   resolveAsset?: (src: string) => string | null;
+  /** The bytes of a reference that is not a `data:` URL, for a file made of the document; null or a failure when it cannot be given. */
+  loadAsset?: (src: string) => AssetBytes | null | Promise<AssetBytes | null>;
   /** An id no block of the document has. */
   newId?: () => string;
   /** False: « 3/4 » and « x^2 » stay as they are typed, as in ordinary prose. */
   math?: boolean;
 }
 
+/** What ends with the page that made it: refused in a document, whatever its host says. */
+const PASSING = /^(?:blob|file|filesystem):/iu;
 const PICTURE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/u;
 /** Where a picture is loaded from. Without a host's word, from itself only: a `data:` URL of a PNG, JPEG or WebP. */
-export const resolveAsset = (src: string, host: EditorHost = {}) => (host.resolveAsset ? host.resolveAsset(src) : PICTURE.test(src) ? src : null);
+export const resolveAsset = (src: string, host: EditorHost = {}) => (PASSING.test(src) ? null : host.resolveAsset ? host.resolveAsset(src) : PICTURE.test(src) ? src : null);
 
 /** What a list has under a name, never what every object inherits. */
 export const defined = <T>(list: { readonly [type: string]: T } | undefined, type: string): T | undefined => (list && Object.hasOwn(list, type) ? list[type] : undefined);

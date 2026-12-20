@@ -1,16 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { findInDocument, matchFrom, type FindMatch } from '../commands/find';
 import type { EditorDocument } from '../document/model';
-import { isTextSelection } from '../document/selection';
-import { textOf } from '../document/text';
+import { flowOf, isTextSelection, textAt, valueOf } from '../document/selection';
 import type { FindOptions } from '../text/find';
 import type { EditorMessages } from './messages';
 import type { EditorSession } from './session';
 import { paintFound, showOn } from './sheet';
 import { ICONS } from './icons';
 
-/** A match as a selection: its words, or the cell they are in. */
-const placeOf = ({ blockId, cell, start, end }: FindMatch) => (cell ? { blockId, cells: { ...cell, rows: 1, columns: 1 } } : { blockId, start, end });
+/** A match as a selection: its words, in their cell when they are in one. */
+const placeOf = ({ blockId, cell, start, end }: FindMatch) => ({ blockId, ...(cell ? { cell } : {}), start, end });
 
 /** Looks for words in the document, and puts others in their place. Nothing is selected while it looks: the words are coloured. */
 export function FindBar({ session, document, sheet, replacing, asked, readOnly, messages: m, onClose }: {
@@ -35,8 +34,8 @@ export function FindBar({ session, document, sheet, replacing, asked, readOnly, 
   // The words chosen are the ones looked for, when they are of one paragraph.
   useEffect(() => {
     const { selection } = session;
-    const block = isTextSelection(selection) ? session.document.blocks.find((item) => item.id === selection.blockId) : undefined;
-    const chosen = block?.kind === 'text' && isTextSelection(selection) ? textOf(block.paragraphs).slice(selection.start, selection.end) : '';
+    const text = isTextSelection(selection) ? textAt(flowOf(session.document, host), selection) : null;
+    const chosen = text && isTextSelection(selection) ? valueOf(text).slice(selection.start, selection.end) : '';
     if (chosen.trim() && !/[\n\u2028]/u.test(chosen)) look(chosen, options);
     field.current?.focus();
     field.current?.select();

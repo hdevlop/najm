@@ -1,6 +1,7 @@
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import type { TextBlock } from '../document/model';
 import { textOf } from '../document/text';
+import type { CellPlace } from '../text/cells';
 import { textDifference, type TextRange } from '../text/edit';
 import { copyOut, type Paster } from './clipboard/paste';
 import { handleInput } from './input';
@@ -16,12 +17,14 @@ const EMPTY = [''];
  * composes (an accent, Arabic suggestions, a phone's keyboard) it writes in the
  * field itself, and what it wrote is read once it is done.
  */
-export const TextField = memo(function TextField({ session, paster, id, block, listFrom, label, options, ready, placed }: {
+export const TextField = memo(function TextField({ session, paster, id, block, cell, listFrom, label, options, ready, placed }: {
   session: EditorSession;
   paster: Paster;
   id: string;
   /** None: a place where a text would begin. */
   block?: TextBlock;
+  /** The cell whose words these are, in the table `block` is named by. */
+  cell?: CellPlace;
   listFrom?: number;
   label: string;
   options: ContentOptions;
@@ -84,8 +87,8 @@ export const TextField = memo(function TextField({ session, paster, id, block, l
   useLayoutEffect(() => () => { if (composed.current) session.composing = false; }, [session]);
 
   return (
-    <div ref={ref} className={block ? 'ne-text' : 'ne-text ne-gap'} contentEditable={ready} suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label={label}
-      data-ne-field="" data-block={block?.id}
+    <div ref={ref} className={cell ? 'ne-cell' : block ? 'ne-text' : 'ne-text ne-gap'} contentEditable={ready} suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label={label}
+      data-ne-field="" data-block={cell ? undefined : block?.id}
       onCompositionStart={() => { composed.current = range(); session.composing = true; }}
       onCompositionEnd={() => {
         const field = ref.current;

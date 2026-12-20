@@ -1,28 +1,34 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import type { Refusal } from '../commands/commands';
 import { checkDocument } from '../document/check';
-import type { EditorHost } from '../document/host';
+import { DEFAULT_LIMITS, type EditorHost } from '../document/host';
 import { pageGeometry, type EditorDocument } from '../document/model';
 import {
-  caretAt, flowOf, isCellSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, selectAll, stepSelection, type DocumentSelection, type RangeSelection,
+  caretAt, flowOf, isCellSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, selectAll, stepSelection, type DocumentSelection, type RangeSelection,
 } from '../document/selection';
 import { textOf } from '../document/text';
 import type { DocumentHistory } from '../history/history';
 import type { TextRange } from '../text/edit';
-import { ImageView, TableView, UnknownView } from './blocks';
+import { ImageView, TableView, UnknownView, type PictureWords, type TableEditing } from './blocks';
+import { cellKey, heldCellKey } from './cells';
 import type { PasteNotice } from './clipboard/html';
 import { Paster } from './clipboard/paste';
+import { CropDialog } from './CropDialog';
+import { rowHeight } from './drag';
 import { FindBar } from './FindBar';
+import { Handles } from './Handles';
 import { directionOf, messagesFor, type EditorMessages } from './messages';
 import { PasteDialog } from './PasteDialog';
 import { usePointerSelection } from './range';
 import { RangeField } from './RangeField';
-import { fieldParagraphs, placeRange, readDirected, readRange } from './selection';
-import { EditorSession, type DocumentChange, type EditorState, type HistoryOptions, type HostHistory } from './session';
-import { paintSelection, readsFromRight, scrollerOf, showPoint } from './sheet';
+import { atEdgeLine, fieldParagraphs, placeRange, readDirected, readRange } from './selection';
+import { EditorSession, fieldPlace, whole, type DocumentChange, type EditorState, type HistoryOptions, type HostHistory } from './session';
+import { edgeLine, paintSelection, readsFromRight, scrollerOf, showPoint } from './sheet';
 import { TextContent, fontFamily, type ContentOptions, type FontStacks } from './TextContent';
+import { TableDialog } from './TableDialog';
 import { TextField } from './TextField';
 import { Toolbar, type EditorCommands } from './Toolbar';
+import { Tools } from './Tools';
 
 export interface NDocumentEditorProps {
   /** The document, the host's own. A new one given from outside starts a new history. */
@@ -55,6 +61,8 @@ export interface NDocumentEditorProps {
   history?: HistoryOptions | HostHistory;
   /** Keeps a pasted picture in the host's own store, and gives the `src` the document refers to it by. None: in the document itself. */
   storePicture?: (picture: Blob) => Promise<string>;
+  /** Told of a picture `storePicture` gave that nothing holds any more: not the document, a step that can be undone or redone, nor the last copy. */
+  releasePicture?: (src: string) => void;
   /** Asked before a paste that loses something. None: the editor asks. */
   confirmPaste?: (notices: readonly PasteNotice[]) => boolean | Promise<boolean>;
   className?: string;
@@ -80,20 +88,22 @@ function shortcutKey({ key, keyCode }: KeyboardEvent) {
 
 export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditorProps>(function NDocumentEditor({
   value, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, find = true, fonts, history = NO_HISTORY,
-  storePicture, confirmPaste, className, style,
+  storePicture, releasePicture, confirmPaste, className, style,
 }, ref) {
   const root = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
   const [, setTurn] = useState(0);
   // Drawn on a server, and its scripts not there yet: what would be written then would be lost.
   const ready = useSyncExternalStore(never, () => true, () => false);
+  const chooser = useRef<HTMLInputElement>(null);
+  const [asking, setAsking] = useState<'table' | 'crop' | null>(null);
   const [finding, setFinding] = useState<{ replace: boolean; asked: number } | null>(null);
   // With the host's own update, in the same turn: the value it gives back is there when this is drawn.
   const render = useCallback(() => setTurn((turn) => turn + 1), []);
   const options = { onChange, onRefused, host, readOnly, history };
   const [session] = useState(() => new EditorSession(value, options, render));
   const [paster] = useState(() => new Paster(session, {}, render));
-  useLayoutEffect(() => { session.options = options; paster.options = { storePicture, confirmPaste }; });
+  useLayoutEffect(() => { session.options = options; paster.options = { storePicture, releasePicture, confirmPaste }; });
   // Only what came from outside is read whole: a change made here was checked as it was made.
   const problems = useMemo(() => (session.right && value === session.document ? [] : checkDocument(value, host)), [value, host]);
   useLayoutEffect(() => { session.sync(value, !problems.length); paster.changed(); });
@@ -101,6 +111,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
 
   const messages = useMemo(() => messagesFor(locale, own), [locale, own]);
   const drawing = useMemo<ContentOptions>(() => ({ pageBreak: messages.pageBreak, fonts, math: host.math }), [messages, fonts, host]);
+  const pictured = useMemo<PictureWords>(() => ({ picture: messages.picture, pictureMissing: messages.pictureMissing }), [messages]);
+  const editing = useMemo<TableEditing>(() => ({ session, paster, ready, cell: messages.cell }), [session, paster, ready, messages]);
   /** The browser says a selection changed a little after it did: a command looks for itself. */
   const look = useCallback(() => {
     const field = root.current?.ownerDocument.activeElement;
@@ -114,10 +126,26 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       undo: () => now(() => session.travel('undo')), redo: () => now(() => session.travel('redo')),
       format: (command) => now(() => session.format(command)), insertText: (text) => now(() => session.insert(text)),
       run: (command) => now(() => !session.composing && session.run(command)), selectMore: () => now(() => session.selectMore()),
+      resize: ({ width, height }) => now(() => {
+        const { table, picture } = session.state();
+        if (picture) return Boolean(width) && session.run({ type: 'picture', change: { step: width! } });
+        if (!table || session.composing) return false;
+        if (width) return session.run({ type: 'table', change: { width: width * 5 } });
+        if (!height || !sheet.current) return false;
+        const drawn = rowHeight(sheet.current, table.blockId, table.cells.row);
+        return session.run({ type: 'table', change: { height: (height > 0 ? Math.max(drawn, table.height ?? 0) : table.height ?? drawn) + height * 2 } });
+      }),
+      insertPicture: (file) => now(() => (session.composing ? Promise.resolve(false) : paster.insertPicture(file, session.selection))),
+      open: (what) => now(() => {
+        const { selection, picture, table } = session.state();
+        if (!selection || session.composing) return;
+        if (what === 'picture') chooser.current?.click();
+        else if (what === 'table' ? !table : picture && !picture.cell) setAsking(what);
+      }),
       find: ({ replace = false } = {}) => { look(); setFinding((was) => ({ replace: replace || Boolean(was?.replace), asked: (was?.asked ?? 0) + 1 })); },
       focus: (at) => session.focus(at), getState: () => now(() => session.state()), getHistory: () => session.getHistory(),
     };
-  }, [session, look]);
+  }, [session, paster, look]);
   useImperativeHandle(ref, () => commands, [commands]);
 
   // One set of listeners for this editor, gone with it. They answer for its own fields only.
@@ -161,10 +189,12 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     const length = lengthOf(field);
     if (key === 'a' && !shift) {
       const at = readRange(field);
-      return at && at.start === 0 && at.end >= length ? selectAll(document, host) : null;
+      if (!at || at.start !== 0 || at.end < length) return null;
+      const { blockId, cell } = fieldPlace(id);
+      return cell ? whole(blockId) : selectAll(document, host);
     }
     const native = shift && key.startsWith('arrow') ? readDirected(field) : null;
-    if (!native) return null;
+    if (!native || fieldPlace(id).cell) return null;
     const inText = isTextSelection(session.inField(id, native.range));
     const rightward = native.rightToLeft ? 'arrowleft' : 'arrowright';
     const direction = key === 'arrowdown' || key === rightward ? 1 : -1;
@@ -184,7 +214,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   function onHeldKey(event: KeyboardEvent, key: string, held: DocumentSelection, take: (run: () => void) => void) {
     const { document } = session;
     const flow = flowOf(document, host);
-    const range: RangeSelection | null = isRangeSelection(held) ? held : isCellSelection(held) ? { anchor: { blockId: held.blockId, whole: true }, focus: { blockId: held.blockId, whole: true } } : null;
+    if (isCellSelection(held) || isPictureSelection(held)) { heldCellKey(session, sheet.current!, held, key, event.shiftKey, take); return; }
+    const range: RangeSelection | null = isRangeSelection(held) ? held : null;
     const place = range && rangeIn(flow, range);
     const on = sheet.current;
     if (!range || !place || !on) return;
@@ -215,6 +246,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     const take = (run: () => void) => { event.preventDefault(); event.stopPropagation(); run(); };
     if (mod && find && (key === 'f' || (key === 'h' && !readOnly)) && !event.shiftKey) { take(() => commands.find({ replace: key === 'h' })); return; }
     if (readOnly) return;
+    if (key === 'f10' && event.altKey) { take(() => Array.from(root.current!.querySelectorAll<HTMLElement>('.ne-tools button:enabled, .ne-toolbar button:enabled')).sort((a, b) => Number(Boolean(b.closest('.ne-tools'))) - Number(Boolean(a.closest('.ne-tools'))))[0]?.focus()); return; }
+    if (key === 'escape' && target.closest('.ne-toolbar')) { take(() => session.focus()); return; }
     const field = sheet.current?.contains(target) && session.fields.has(target) ? target : null;
     const holding = target === session.holder;
     // A field of the host's own bar keeps its keys.
@@ -222,6 +255,14 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     const at = field && readRange(field);
     const id = field && session.fields.get(field);
     paster.plain = mod && event.shiftKey && key === 'v';
+    if (event.altKey && !event.ctrlKey && !event.metaKey && key.startsWith('arrow') && (field || holding)) {
+      look();
+      const { table, picture, selection: now } = session.state();
+      const thing = Boolean(table || picture || isRangeSelection(now));
+      if (key === 'arrowup' || key === 'arrowdown') { if (thing || event.shiftKey) take(() => commands.run({ type: 'move', to: key === 'arrowup' ? -1 : 1 })); }
+      else if (event.shiftKey && (table || picture)) take(() => commands.resize({ width: key === 'arrowright' ? 1 : -1 }));
+      return;
+    }
     if (mod) {
       if (key === 'z') take(event.shiftKey ? commands.redo : commands.undo);
       else if (key === 'y') take(commands.redo);
@@ -240,6 +281,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     }
     if (holding) { if (session.selection) onHeldKey(event, key, session.selection, take); return; }
     if (!field || !at || !id || event.altKey) return;
+    if (fieldPlace(id).cell) { cellKey(session, sheet.current!, field, id, key, event.shiftKey, take); return; }
     if (event.shiftKey) {
       const next = beyond(field, id, key, true);
       if (next) take(() => session.focus(next));
@@ -248,10 +290,11 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     // Out of a text by its first or last line's edge, into the next.
     if (at.start !== at.end || (key !== 'arrowup' && key !== 'arrowdown')) return;
     const up = key === 'arrowup';
-    if (at.start !== (up ? 0 : lengthOf(field))) return;
+    const across = atEdgeLine(field, at.start, !up);
+    if (across === null) return;
     const fields = Array.from(sheet.current!.querySelectorAll<HTMLElement>('[data-ne-field]'));
     const next = fields[fields.indexOf(field) + (up ? -1 : 1)];
-    const there = next && up ? lengthOf(next) : 0;
+    const there = next ? edgeLine(next, across, !up) ?? (up ? lengthOf(next) : 0) : 0;
     const range: TextRange = { start: there, end: there };
     if (next) take(() => session.focus(session.inField(session.fields.get(next)!, range)));
   }
@@ -273,9 +316,11 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   } as CSSProperties;
   const copying = permissions?.copy === false ? { onCopyCapture: refuse, onCutCapture: refuse, onDragStartCapture: refuse } : {};
   const bar = typeof toolbar === 'function' ? toolbar(state, commands) : toolbar && !readOnly && <Toolbar state={state} commands={commands} messages={messages} find={find} />;
-  const { selected } = state;
-  const taken = selected && (['paragraphs', 'tables', 'pictures', 'others'] as const).flatMap((kind) => (selected[kind] ? [`${messages[kind]} ${selected[kind]}`] : [])).join(', ');
-  const said = taken ? `${messages.selected} ${taken}` : '';
+  const { selected, table } = state;
+  const taken = isCellSelection(selection) && table ? `${messages.cells} ${table.cells.rows} × ${table.cells.columns}` : selected && (['paragraphs', 'tables', 'pictures', 'others'] as const).flatMap((kind) => (selected[kind] ? [`${messages[kind]} ${selected[kind]}`] : [])).join(', ');
+  const said = taken ? `${messages.selected} ${taken}` : isPictureSelection(selection) ? `${messages.selected} ${messages.pictures} 1` : '';
+  const limits = { ...DEFAULT_LIMITS, ...host.limits };
+  const close = () => { setAsking(null); session.focus(); };
 
   return (
     <div ref={root} className={className ? `najm-editor ${className}` : 'najm-editor'} style={style} lang={locale} dir={directionOf(locale)} data-read-only={readOnly ? '' : undefined} onKeyDown={onKeyDown}>
@@ -292,17 +337,36 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
               if (item.block.kind === 'text') return <div key={id} className="ne-text" data-block={id} data-locked=""><TextContent content={item.block} listFrom={item.listFrom} {...drawing} /></div>;
               return <UnknownView key={id} id={id} type={item.block.kind === 'extension' ? item.block.type : ''} messages={messages} />;
             }
-            if (block?.kind === 'image') return <ImageView key={id} block={block} host={host} label={messages.picture} />;
-            if (block?.kind === 'table') return <TableView key={id} block={block} host={host} label={messages.picture} options={drawing} />;
+            if (block?.kind === 'image') return <ImageView key={id} block={block} host={host} words={pictured} />;
+            if (block?.kind === 'table') {
+              const here = session.placedIn !== undefined && fieldPlace(session.placedIn).blockId === id;
+              return <TableView key={id} block={block} host={host} words={pictured} options={drawing} editing={readOnly ? undefined : editing} placedIn={here ? session.placedIn : undefined} placed={here ? session.placed : 0} />;
+            }
             if (block?.kind === 'extension') return <UnknownView key={id} id={id} type={block.type} messages={messages} />;
             const listFrom = item.kind === 'block' ? item.listFrom : 0;
             if (readOnly) return <div key={id} className="ne-text" data-block={id}><TextContent content={block!} listFrom={listFrom} {...drawing} /></div>;
             return <TextField key={id} session={session} paster={paster} id={id} block={block} listFrom={listFrom} label={messages.text} options={drawing} ready={ready} placed={session.placedIn === id ? session.placed : 0} />;
           })}
         </div>
+        <Handles session={session} sheet={sheet} active={!readOnly} />
       </div>
+      {toolbar === true && !readOnly && <Tools state={state} commands={commands} messages={messages} />}
+      {!readOnly && (
+        <input ref={chooser} type="file" accept="image/*" hidden aria-hidden="true" tabIndex={-1} onChange={({ currentTarget }) => {
+          const file = currentTarget.files?.[0];
+          currentTarget.value = '';
+          if (file) void commands.insertPicture(file);
+        }} />
+      )}
       {!readOnly && <div className="ne-said" role="status">{said}</div>}
       {paster.asking && <PasteDialog notices={paster.asking.notices} answer={paster.asking.answer} messages={messages} />}
+      {asking === 'table' && (
+        <TableDialog rows={limits.tableRows} columns={limits.tableColumns} messages={messages} onCancel={close} onInsert={(rows, columns, header) => { close(); session.run({ type: 'insertTable', rows, columns, header }); }} />
+      )}
+      {asking === 'crop' && state.picture && (
+        <CropDialog picture={state.picture} host={host} messages={messages} onCancel={close} accept={(crop) => session.result({ type: 'picture', change: { crop } }).status !== 'refused'}
+          onCrop={(crop) => { close(); session.run({ type: 'picture', change: { crop } }); }} />
+      )}
     </div>
   );
 });

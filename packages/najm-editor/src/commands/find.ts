@@ -1,6 +1,6 @@
 import { lockedBlocks, type EditorHost } from '../document/host';
 import type { Block, EditorDocument, TableBlock, TextBlock } from '../document/model';
-import { isCellSelection, isGapSelection, isRangeSelection, valueOf, type DocumentSelection } from '../document/selection';
+import { isCellSelection, isGapSelection, isPictureSelection, isRangeSelection, valueOf, type DocumentSelection } from '../document/selection';
 import { cellText, cellsIn, wholeTable, withCellText, type CellPlace } from '../text/cells';
 import { replaceText, type TextRange } from '../text/edit';
 import { findInText, type FindOptions } from '../text/find';
@@ -23,10 +23,14 @@ export function matchFrom({ blocks }: EditorDocument, matches: readonly FindMatc
   if (!matches.length || !selection) return matches.length ? 0 : -1;
   const orders = new Map(blocks.map((block, index) => [block.id, index]));
   const order = (id: string | null) => (id === null ? blocks.length : orders.get(id) ?? 0);
-  const start = isGapSelection(selection) ? { order: order(selection.before), at: 0 }
+  const cells = (cell: CellPlace | undefined) => (cell ? cell.row * 1e6 + cell.column : 0);
+  const start: { order: number; at: number; cell?: CellPlace } = isGapSelection(selection) ? { order: order(selection.before), at: 0 }
     : isRangeSelection(selection) ? [selection.anchor, selection.focus].map((point) => ({ order: order(point.blockId), at: point.offset ?? 0 })).sort((a, b) => a.order - b.order || a.at - b.at)[0]
-      : { order: order(selection.blockId), at: isCellSelection(selection) ? 0 : selection.start };
-  return Math.max(0, matches.findIndex((match) => order(match.blockId) > start.order || (order(match.blockId) === start.order && (match.cell !== undefined || match.start >= start.at))));
+      : { order: order(selection.blockId), at: isCellSelection(selection) || isPictureSelection(selection) ? 0 : selection.start, cell: isCellSelection(selection) ? selection.cells : selection.cell };
+  return Math.max(0, matches.findIndex((match) => {
+    const by = order(match.blockId) - start.order || cells(match.cell) - cells(start.cell);
+    return by > 0 || (by === 0 && match.start >= start.at);
+  }));
 }
 
 const sameCell = (a?: CellPlace, b?: CellPlace) => a?.row === b?.row && a?.column === b?.column;

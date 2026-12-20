@@ -1,7 +1,7 @@
 import type { FindMatch } from '../commands/find';
 import type { EditorHost } from '../document/host';
 import type { EditorDocument } from '../document/model';
-import { flowOf, isCellSelection, isRangeSelection, lengthOf, piecesOf, rangeIn, type DocumentPoint, type DocumentSelection, type Flow } from '../document/selection';
+import { flowOf, isCellSelection, isPictureSelection, isRangeSelection, lengthOf, piecesOf, rangeIn, type DocumentPoint, type DocumentSelection, type Flow, type PictureSelection } from '../document/selection';
 import type { CellPlace } from '../text/cells';
 import { readRange } from './selection';
 
@@ -11,7 +11,7 @@ import { readRange } from './selection';
  * but a mark on what is taken whole.
  */
 
-const blockOf = (sheet: HTMLElement, id: string) => sheet.querySelector<HTMLElement>(`:scope > [data-block="${CSS.escape(id)}"]`);
+export const blockOf = (sheet: HTMLElement, id: string) => sheet.querySelector<HTMLElement>(`:scope > [data-block="${CSS.escape(id)}"]`);
 const distance = (at: number, from: number, to: number) => (at < from ? from - at : at > to ? at - to : 0);
 
 function caretRange(document: Document, x: number, y: number): AbstractRange | undefined {
@@ -22,8 +22,22 @@ function caretRange(document: Document, x: number, y: number): AbstractRange | u
   return range;
 }
 
-/** The place at a point of the screen: in the text there, on the thing there, else beside the nearest one. */
-export function pointAt(sheet: HTMLElement, flow: Flow, x: number, y: number): { point: DocumentPoint; cell?: CellPlace } | null {
+/** The offset in a text's words nearest a point of the screen; null where the browser has none. */
+export function offsetNear(element: HTMLElement, x: number, y: number): number | null {
+  const box = element.getBoundingClientRect();
+  const range = caretRange(element.ownerDocument, Math.min(Math.max(x, box.left + 1), box.right - 1), Math.min(Math.max(y, box.top + 1), box.bottom - 1));
+  return (range && readRange(element, range)?.start) ?? null;
+}
+
+/** The same on the first line of a text, or its last, that far across the page; null when it is out of sight. */
+export function edgeLine(element: HTMLElement, x: number, first: boolean): number | null {
+  const lines = element.querySelectorAll<HTMLElement>('[data-paragraph]');
+  const line = lines[first ? 0 : lines.length - 1]?.getBoundingClientRect();
+  return line ? offsetNear(element, x, first ? line.top + 4 : line.bottom - 4) : null;
+}
+
+/** The place at a point of the screen: in the text there, on the thing there, else beside the nearest one. `picture`: which of the cell's. */
+export function pointAt(sheet: HTMLElement, flow: Flow, x: number, y: number): { point: DocumentPoint; cell?: CellPlace; picture?: number } | null {
   const known = new Map(flow.blocks.map((block) => [block.id, block]));
   const hit = sheet.ownerDocument.elementFromPoint(x, y);
   let element = hit?.closest<HTMLElement>('[data-block]') ?? null;
@@ -45,11 +59,10 @@ export function pointAt(sheet: HTMLElement, flow: Flow, x: number, y: number): {
   if (y > box.bottom) return { point: { blockId, offset: end } };
   if (!flow.text(block)) {
     const cell = hit?.closest<HTMLElement>('[data-cell]')?.dataset.cell?.split(':').map(Number);
-    return { point: { blockId, whole: true }, ...(cell ? { cell: { row: cell[0], column: cell[1] } } : {}) };
+    const picture = hit?.closest<HTMLElement>('[data-picture]')?.dataset.picture;
+    return { point: { blockId, whole: true }, ...(cell ? { cell: { row: cell[0], column: cell[1] } } : {}), ...(picture ? { picture: Number(picture) } : {}) };
   }
-  const range = caretRange(sheet.ownerDocument, Math.min(Math.max(x, box.left + 1), box.right - 1), y);
-  const at = range && readRange(element, range);
-  return { point: { blockId, offset: at ? at.start : y < (box.top + box.bottom) / 2 ? 0 : end } };
+  return { point: { blockId, offset: offsetNear(element, x, y) ?? (y < (box.top + box.bottom) / 2 ? 0 : end) } };
 }
 
 /** The words of a text, or of a cell, from `start` to `end` as they are drawn. */
@@ -86,6 +99,8 @@ function mark(name: 'data-selected' | 'data-found', elements: readonly Element[]
   return () => { for (const element of elements) element.removeAttribute(name); };
 }
 
+export const cellOn = (sheet: HTMLElement, blockId: string, { row, column }: CellPlace) => blockOf(sheet, blockId)?.querySelector<HTMLTableCellElement>(`[data-cell="${row}:${column}"]`) ?? null;
+export const pictureOn = (sheet: HTMLElement, { blockId, cell, picture }: PictureSelection) => cellOn(sheet, blockId, cell)?.querySelector<HTMLElement>(`[data-picture="${picture}"]`) ?? null;
 const cellsOf = (element: HTMLElement) => Array.from(element.querySelectorAll<HTMLElement>('[data-cell]'));
 
 /** Shows a range or cells on the sheet; what a field shows itself is left to it. Gives how to take it away. */
@@ -98,6 +113,10 @@ export function paintSelection(sheet: HTMLElement, document: EditorDocument, hos
       const { rowSpan, colSpan } = cell as HTMLTableCellElement;
       return top < row + rows && top + rowSpan > row && left < column + columns && left + colSpan > column;
     }) : []);
+  }
+  if (isPictureSelection(selection)) {
+    const picture = pictureOn(sheet, selection);
+    return mark('data-selected', picture ? [picture] : []);
   }
   if (!isRangeSelection(selection)) return () => {};
   const flow = flowOf(document, host);
@@ -123,7 +142,7 @@ export function paintFound(sheet: HTMLElement, matches: readonly FindMatch[], cu
   const placeOf = (match: FindMatch) => {
     const element = blockOf(sheet, match.blockId);
     const { cell } = match;
-    return cell ? element?.querySelector(`[data-cell="${cell.row}:${cell.column}"]`) ?? null : element;
+    return cell ? cellOn(sheet, match.blockId, cell) : element;
   };
   const rangeOf = (match: FindMatch) => { const element = placeOf(match); return element && wordsIn(element, match.start, match.end); };
   const here = matches[current];

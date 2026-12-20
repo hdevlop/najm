@@ -19,6 +19,10 @@
 .najm-editor :is(.ne-toolbar select,.ne-find input[type=text]){height:32px;padding:0 6px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font:inherit}
 .najm-editor :is(.ne-toolbar select,.ne-find input):focus-visible{outline:2px solid var(--ne-accent,#2563eb);outline-offset:1px}
 
+/* At the foot of the screen while any of the page is on it: coming there, they move nothing. */
+.najm-editor .ne-tools{position:sticky;bottom:0;z-index:2;align-items:center}
+.najm-editor .ne-tools output{display:inline-grid;place-items:center;min-width:4em;font-variant-numeric:tabular-nums}
+
 /* Stays in sight while the sheet goes under it to each word found. */
 .najm-editor .ne-find{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:6px 8px;background:var(--ne-surface,#f8fafc);border:1px solid var(--ne-border,#d1d5db);border-top:0}
 .najm-editor .ne-find:focus{outline:none}
@@ -31,6 +35,8 @@
 .najm-editor .ne-desk{position:relative;min-width:0;padding:16px;background:var(--ne-desk,#e5e7eb)}
 /* Narrower than its page, the sheet gives its margins up first. */
 .najm-editor .ne-sheet{--ne-font:"Times New Roman",Tinos,"Liberation Serif","Noto Naskh Arabic",serif;display:flow-root;width:min(100%,var(--ne-page-width));margin:0 auto;padding:var(--ne-page-top) min(var(--ne-page-right),8%) var(--ne-page-bottom) min(var(--ne-page-left),8%);background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font-family:var(--ne-font);font-size:var(--ne-size,12pt);line-height:var(--ne-line-height,1.5);text-align:start}
+/* On a phone they are one line, taken sideways: the page keeps the rest. */
+@media (max-width:640px){.najm-editor .ne-tools{flex-wrap:nowrap;overflow-x:auto}.najm-editor .ne-tools>span{flex:none}}
 @media (max-width:640px){.najm-editor .ne-desk{padding:0}.najm-editor .ne-sheet{padding-block:20px}}
 
 .najm-editor .ne-sheet>*{clear:both;margin:0 0 var(--ne-gap,1.5mm)}
@@ -63,9 +69,9 @@
 
 .najm-editor .ne-dialog{max-width:26rem;margin:auto;padding:20px;border:1px solid var(--ne-border,#d1d5db);border-radius:10px;background:var(--ne-surface,#f8fafc);color:var(--ne-text,#1f2937)}
 .najm-editor .ne-dialog::backdrop{background:rgb(0 0 0 / .35)}
-.najm-editor .ne-dialog p{margin:0;font-weight:600}
+.najm-editor .ne-dialog>p{margin:0;font-weight:600}
 .najm-editor .ne-dialog ul{margin:10px 0 16px;padding-inline-start:1.2em}
-.najm-editor .ne-dialog div{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+.najm-editor :is(.ne-dialog form>div,.ne-dialog>div:last-child){display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 .najm-editor .ne-dialog button{min-height:36px;padding:0 14px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}
 .najm-editor .ne-dialog .ne-main{border-color:var(--ne-accent,#2563eb);background:var(--ne-accent,#2563eb);color:#fff}
 .najm-editor .ne-dialog button:focus-visible{outline:2px solid var(--ne-accent,#2563eb);outline-offset:2px}
@@ -82,6 +88,8 @@
 .najm-editor .ne-image{line-height:0}
 .najm-editor .ne-frame{display:inline-block;position:relative;overflow:hidden;max-width:100%}
 .najm-editor .ne-frame img{position:absolute;max-width:none}
+.najm-editor .ne-missing{display:inline-flex;align-items:center;justify-content:center;max-width:100%;padding:4px;border:1px dashed #b91c1c;color:#b91c1c;font:12px/1.4 system-ui,sans-serif;text-align:center;overflow:hidden}
+.najm-editor .ne-frame .ne-missing{position:absolute;inset:0}
 .najm-editor .ne-image[data-wrap=left]{float:left;margin-right:4mm}
 .najm-editor .ne-image[data-wrap=right]{float:right;margin-left:4mm}
 /* Only the text just after a picture runs beside it. */
@@ -90,6 +98,7 @@
 
 .najm-editor .ne-table table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.92em;line-height:1.4}
 .najm-editor .ne-table :is(td,th){padding:1.5mm;border:1px solid #475569;vertical-align:top;font-weight:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.najm-editor .ne-cell{min-height:1lh;outline:none;cursor:text}
 .najm-editor .ne-table th{background:#f1f5f9;font-weight:700}
 .najm-editor .ne-table [data-list]{padding-inline-start:1.9em}
 .najm-editor .ne-table [data-marker]::before{width:1.4em}
@@ -99,10 +108,53 @@
 .najm-editor .ne-cell-pictures{line-height:0}
 .najm-editor .ne-cell-pictures img{display:inline-block;max-width:100%;height:auto;margin:0 .5mm 1mm;vertical-align:bottom}
 
+/* What is taken hold of: over the sheet, a finger's room around each. */
+.najm-editor :is(.ne-handle,.ne-drop)[hidden]{display:none}
+.najm-editor .ne-handle{position:absolute;z-index:1;box-sizing:border-box;border:1.5px solid var(--ne-paper,#fff);border-radius:4px;background:var(--ne-accent,#2563eb);touch-action:none;transform:translate(-50%,-50%)}
+.najm-editor .ne-handle::before{content:"";position:absolute;inset:-2px}
+/* A browser gives a finger's press to what it knows can be pressed: this style says so. */
+.najm-editor .ne-handle:is(:hover,:active){filter:brightness(1.2)}
+.najm-editor .ne-handle-move{width:18px;height:18px;border-radius:5px;cursor:grab;transform:translate(-50%,-100%)}
+.najm-editor .ne-handle-move::after{content:"";position:absolute;inset:3px 4px;background:radial-gradient(circle,#fff 1px,transparent 1.4px) 0 0/5px 5px}
+.najm-editor .ne-handle-size{width:14px;height:14px;border-radius:50%;cursor:nwse-resize}
+.najm-editor .ne-handle-size[data-side=left]{cursor:nesw-resize}
+.najm-editor .ne-handle-column{width:7px;height:18px;cursor:col-resize}
+.najm-editor .ne-handle-row{width:18px;height:7px;cursor:row-resize}
+@media (pointer:coarse){.najm-editor .ne-handle::before{inset:-14px}}
+.najm-editor .ne-drop{position:absolute;z-index:1;height:3px;border-radius:2px;background:var(--ne-accent,#2563eb);pointer-events:none;transform:translateY(-50%)}
+.najm-editor .ne-drop[data-side]::before{content:"";position:absolute;bottom:0;width:30%;height:10px;border-radius:2px 2px 0 0;background:inherit}
+.najm-editor .ne-drop[data-side=left]::before{left:0}
+.najm-editor .ne-drop[data-side=center]::before{left:35%}
+.najm-editor .ne-drop[data-side=right]::before{right:0}
+.najm-editor [data-moving]{opacity:.45}
+.najm-editor .ne-sheet:is([data-line=column],[data-dragging=column]) *{cursor:col-resize}
+.najm-editor .ne-sheet:is([data-line=row],[data-dragging=row]) *{cursor:row-resize}
+.najm-editor .ne-sheet[data-dragging]{user-select:none}
+.najm-editor .ne-sheet[data-dragging=move] *{cursor:grabbing}
+
+.najm-editor .ne-fields{display:flex;flex-wrap:wrap;gap:8px 16px;margin:12px 0 16px}
+.najm-editor .ne-fields label{display:inline-flex;align-items:center;gap:6px}
+.najm-editor .ne-fields input[type=number]{width:5em;height:36px;padding:0 6px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font:inherit}
+.najm-editor .ne-dialog .ne-note{margin:8px 0;font-weight:400}
+.najm-editor .ne-stage{position:relative;max-width:100%;max-height:50vh;margin:0 auto 14px;overflow:hidden;touch-action:none;user-select:none}
+.najm-editor .ne-stage img{display:block;width:100%;height:100%}
+.najm-editor .ne-crop{position:absolute;outline:200vmax solid rgb(0 0 0 / .5);box-shadow:0 0 0 2px #fff inset}
+.najm-editor .ne-crop span{position:absolute;width:22px;height:22px;touch-action:none}
+.najm-editor .ne-crop span::after{content:"";position:absolute;inset:5px;border:1.5px solid #fff;border-radius:3px;background:var(--ne-accent,#2563eb)}
+.najm-editor .ne-crop span:focus-visible{outline:2px solid var(--ne-accent,#2563eb)}
+.najm-editor .ne-crop [data-crop~=left]{left:0;cursor:ew-resize}
+.najm-editor .ne-crop [data-crop~=right]{right:0;cursor:ew-resize}
+.najm-editor .ne-crop [data-crop~=top]{top:0;cursor:ns-resize}
+.najm-editor .ne-crop [data-crop~=bottom]{bottom:0;cursor:ns-resize}
+.najm-editor .ne-crop :is([data-crop=left],[data-crop=right]){top:calc(50% - 11px)}
+.najm-editor .ne-crop :is([data-crop=top],[data-crop=bottom]){left:calc(50% - 11px)}
+.najm-editor .ne-crop :is([data-crop="left top"],[data-crop="right bottom"]){cursor:nwse-resize}
+.najm-editor .ne-crop :is([data-crop="right top"],[data-crop="left bottom"]){cursor:nesw-resize}
+
 .najm-editor .ne-unknown{padding:8px 10px;border:1px dashed #94a3b8;border-radius:6px;color:#475569;font:13px/1.5 system-ui,sans-serif}
 .najm-editor .ne-invalid{margin:0;padding:16px;border:1px solid #b91c1c;border-radius:6px;color:#b91c1c}
 
 @media print{
-.najm-editor :is(.ne-toolbar,.ne-find,.ne-gap,.ne-holder){display:none}
+.najm-editor :is(.ne-toolbar,.ne-find,.ne-gap,.ne-holder,.ne-handle,.ne-drop){display:none}
 .najm-editor .ne-desk{padding:0;background:none}
 }

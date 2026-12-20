@@ -4,6 +4,8 @@
  * so an offset is the same in the text and in the paragraphs joined.
  */
 export const textOf = (paragraphs: readonly string[]) => paragraphs.map((paragraph) => paragraph.replaceAll('\n', '\u2028')).join('\n');
+/** Where the paragraph a place is in begins. */
+export const paragraphStart = (text: string, at: number) => (at > 0 ? text.lastIndexOf('\n', at - 1) + 1 : 0);
 export const paragraphsOf = (text: string) => text.split('\n').map((paragraph) => paragraph.replaceAll('\u2028', '\n'));
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });

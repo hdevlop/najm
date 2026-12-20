@@ -79,11 +79,12 @@ const field = (id: string, name = 'a') => page.locator(`#${name} [data-block="${
 const button = (label: string, name = 'a') => page.locator(`#${name} .ne-toolbar`).getByRole('button', { name: label, exact: true });
 /** What the browser has selected, as the field's own words. */
 const selected = () => page.evaluate(() => getSelection()!.toString());
-/** Where the selection is: words of a text, a range as its two ends, cells, or a place beside a block. */
+/** Where the selection is: words of a text or of a cell, a picture in one, a range as its two ends, cells, or a place beside a block. */
 const at = async (name = 'a') => {
   const { selection } = await stateOf(name);
   if (!selection) return null;
-  if ('start' in selection) return [selection.blockId, selection.start, selection.end];
+  if ('picture' in selection) return [selection.blockId, `${selection.cell.row}:${selection.cell.column}`, 'picture', selection.picture];
+  if ('start' in selection) return [selection.blockId, ...(selection.cell ? [`${selection.cell.row}:${selection.cell.column}`] : []), selection.start, selection.end];
   if ('anchor' in selection) return [selection.anchor, selection.focus].flatMap((point) => [point.blockId, point.whole ? 'whole' : point.offset]);
   return 'cells' in selection ? [selection.blockId, selection.cells.row, selection.cells.column, selection.cells.rows, selection.cells.columns] : ['before', selection.before];
 };
@@ -94,7 +95,7 @@ async function compose(...steps: string[]) {
   await ime.send('Input.insertText', { text: steps.at(-1)! });
 }
 /** The sheet as a reader has it: what is drawn, without what says it can be written. */
-const drawn = async (name = 'a') => { await settled(); return page.evaluate((key) => Array.from(document.querySelectorAll(`#${key} .ne-sheet > [data-block]`), (item) => item.innerHTML), name); };
+const drawn = async (name = 'a') => { await settled(); return page.evaluate((key) => Array.from(document.querySelectorAll(`#${key} .ne-sheet > [data-block]`), (item) => item.innerHTML.replace(/<div class="ne-cell"[^>]*>((?:<div data-paragraph.*?<\/div>)+)<\/div>/gu, '$1')), name); };
 
 const wanted = process.argv.slice(2).join(' ').toLowerCase();
 const failed: string[] = [];
@@ -329,10 +330,20 @@ await check('a text begins in an empty document, and beside what is none', async
 await check('the arrows go from one text to the next', async () => {
   await show({ a: { value: doc([text('p', ['Un', 'Deux']), table, text('q', ['Trois'])]) } });
   await focus('p', 7);
+  // Through the table, its first column.
+  const ways: unknown[][] = [];
+  for (let step = 0; step < 3; step++) { await page.keyboard.press('ArrowDown'); ways.push((await at())!.slice(0, 2)); }
+  assert.deepEqual([ways.slice(0, 2), ways[2][0]], [[['grid', '0:0'], ['grid', '1:0']], 'q']);
+  for (let step = 0; step < 3; step++) await page.keyboard.press('ArrowUp');
+  const back = (await at())!;
+  assert.ok(back[0] === 'p' && Number(back[1]) >= 5, `${back}`);
+  // Midway in a paragraph: on its last line, the next press leaves.
+  await focus('p', 1);
   await page.keyboard.press('ArrowDown');
-  assert.deepEqual(await at(), ['q', 0, 0]);
-  await page.keyboard.press('ArrowUp');
-  assert.deepEqual(await at(), ['p', 7, 7]);
+  assert.deepEqual((await at())![0], 'p');
+  await page.keyboard.press('ArrowDown');
+  assert.deepEqual((await at())!.slice(0, 2), ['grid', '0:0']);
+  await focus('p', 7);
   await page.keyboard.press('Control+a');
   assert.deepEqual(await at(), ['p', 0, 7]);
   // The mouse selects across paragraphs, and the keys write over it.
@@ -385,7 +396,7 @@ await check('a reader reads: no key, paste, drop or command writes', async () =>
     sheet.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
     return [editor.format({ toggle: 'bold' }), editor.insertText('x'), editor.undo(), editor.redo(), editor.getState()];
   });
-  assert.deepEqual(answers, [false, false, false, false, { readOnly: true, canUndo: false, canRedo: false, selection: null, text: null, selected: null }]);
+  assert.deepEqual(answers, [false, false, false, false, { readOnly: true, canUndo: false, canRedo: false, selection: null, text: null, selected: null, table: null, picture: null }]);
   assert.deepEqual([await valueOf('b'), (await placeOf('b')).operations], [sample(), []]);
 });
 
@@ -932,6 +943,456 @@ await check('mathematics can be turned off', async () => {
   await focus('p', 6);
   await page.keyboard.press('Backspace');
   assert.equal((await block('p')).paragraphs[0], 'Le 3/ et x^2');
+});
+
+// ---- Tables, pictures and moves ---------------------------------------------------
+
+const DOTS = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAMAAAACCAYAAACddGYaAAAAEUlEQVR4nGM4YWPzH4YZkDkArV0Ne3wTlfEAAAAASUVORK5CYII=';
+const cellField = (place: string, name = 'a') => page.locator(`#${name} [data-cell="${place}"] .ne-cell`);
+const inCell = (row: number, column: number, start: number, end = start, name = 'a') => select({ blockId: 'grid', cell: { row, column }, start, end }, name);
+const grid = (name = 'a') => block<TableBlock>('grid', name);
+const centre = async (selector: string, name = 'a') => { const box = (await page.locator(`#${name} ${selector}`).boundingBox())!; return { x: box.x + box.width / 2, y: box.y + box.height / 2, ...{ box } }; };
+/** Pressed, taken in steps to another place, and let go there unless told otherwise. */
+async function carry(from: { x: number; y: number }, to: { x: number; y: number }, end: 'up' | 'Escape' | 'held' = 'up') {
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, { steps: 6 });
+  await settled();
+  if (end === 'Escape') await page.keyboard.press('Escape');
+  if (end !== 'held') await page.mouse.up();
+  await settled();
+}
+/** The same with a finger. */
+async function slide(from: { x: number; y: number }, to: { x: number; y: number }) {
+  const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', points: { x: number; y: number }[]) => ime.send('Input.dispatchTouchEvent', { type, touchPoints: points });
+  await touch('touchStart', [from]);
+  for (let step = 1; step <= 5; step++) await touch('touchMove', [{ x: from.x + ((to.x - from.x) * step) / 5, y: from.y + ((to.y - from.y) * step) / 5 }]);
+  await settled();
+  await touch('touchEnd', []);
+  await settled();
+}
+
+await check('a cell is written in as a text is', async () => {
+  await show({ a: { value: sample() } });
+  await cellField('1:1').click();
+  await page.keyboard.press('End');
+  await page.keyboard.type(' x^2');
+  assert.equal((await grid()).rows[1][1], '2 x^2');
+  assert.equal(await page.locator('#a [data-cell="1:1"] sup').innerText(), '2');
+  await compose('م', 'مر');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('fin');
+  assert.equal((await grid()).rows[1][1], '2 x^2مر\nfin');
+  await page.keyboard.press('Shift+Home');
+  await page.keyboard.press('Control+b');
+  assert.deepEqual((await grid()).formats, [{ row: 1, column: 1, runs: [{ start: 8, end: 11, bold: true }] }]);
+  await button('Center').click();
+  assert.deepEqual((await grid()).formats![0].layout, [{ index: 1, align: 'center' }]);
+  assert.deepEqual(await at(), ['grid', '1:1', 8, 11]);
+  while ((await stateOf()).canUndo) await page.keyboard.press('Control+z');
+  assert.deepEqual(await valueOf(), sample());
+
+  // Words, pasted and found there.
+  await inCell(0, 0, 0, 7);
+  await page.keyboard.press('Control+x');
+  await inCell(1, 1, 1);
+  await page.keyboard.press('Control+v');
+  assert.deepEqual((await grid()).rows, [['', 'الكمية'], ['Papier 3/4', '2Article']]);
+  await page.keyboard.press('Control+f');
+  await page.keyboard.type('papier');
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await at(), ['grid', '1:0', 0, 6]);
+  await page.keyboard.type('Carton');
+  assert.equal((await grid()).rows[1][0], 'Carton 3/4');
+});
+
+await check('the keys go from cell to cell, over several, and out', async () => {
+  await show({ a: { value: doc([text('p', ['Avant']), table, text('q', ['Après'])]) } });
+  await inCell(0, 0, 7);
+  await page.keyboard.press('Tab');
+  assert.deepEqual([await at(), await selected()], [['grid', '0:1', 0, 6], 'الكمية']);
+  await page.keyboard.press('Shift+Tab');
+  assert.deepEqual(await at(), ['grid', '0:0', 0, 7]);
+  // An Arabic cell ends on its left, and the next column is on the right.
+  await inCell(0, 0, 7);
+  await page.keyboard.press('ArrowRight');
+  assert.deepEqual(await at(), ['grid', '0:1', 0, 0]);
+  await page.keyboard.press('ArrowDown');
+  assert.deepEqual((await at())!.slice(0, 2), ['grid', '1:1']);
+  await page.keyboard.press('ArrowDown');
+  assert.deepEqual(await at(), ['q', 5, 5]);
+  await inCell(0, 0, 2);
+  await page.keyboard.press('ArrowUp');
+  const above = (await at())!;
+  assert.ok(above[0] === 'p' && Number(above[1]) < 5, `${above}`);
+  // Tab after the last cell: a row more, undone at once.
+  await inCell(1, 1, 1);
+  await page.keyboard.press('Tab');
+  assert.deepEqual([(await grid()).rows.length, await at()], [3, ['grid', '2:0', 0, 0]]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await grid(), table as TableBlock);
+  // Shift: out of the words, over the cells, then the whole table.
+  await inCell(0, 0, 7);
+  await page.keyboard.press('Shift+ArrowRight');
+  assert.deepEqual(await at(), ['grid', 0, 0, 1, 2]);
+  await page.keyboard.press('Shift+ArrowDown');
+  assert.deepEqual(await at(), ['grid', 0, 0, 2, 2]);
+  await page.keyboard.press('Shift+ArrowLeft');
+  assert.deepEqual(await at(), ['grid', 0, 0, 2, 1]);
+  await page.keyboard.press('Shift+ArrowDown');
+  assert.deepEqual(await at(), ['grid', 'whole', 'grid', 'whole']);
+  await inCell(1, 0, 2);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+a');
+  assert.deepEqual(await at(), ['grid', 'whole', 'grid', 'whole']);
+  await inCell(1, 0, 2);
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await at(), ['q', 0, 0]);
+});
+
+await check('a table is made and changed from the bar, each change one step', async () => {
+  await show({ a: { value: doc([text('p', ['Avant', 'Après'])]) } });
+  await focus('p', 5);
+  await button('Insert a table').click();
+  const dialog = page.getByRole('dialog', { name: 'Insert a table' });
+  await dialog.getByLabel('Columns').fill('2');
+  await page.keyboard.press('Enter');
+  const { blocks } = await valueOf();
+  assert.deepEqual(blocks.map((item) => item.kind), ['text', 'table', 'text']);
+  const { id } = blocks[1];
+  const own = () => block<TableBlock>(id);
+  assert.deepEqual([(await own()).rows, (await own()).header], [[['', ''], ['', ''], ['', '']], true]);
+  for (const words of ['Désignation', 'المبلغ', 'un', 'deux', 'trois']) { await page.keyboard.type(words); await page.keyboard.press('Tab'); }
+  await page.keyboard.type('quatre');
+  assert.deepEqual((await own()).rows, [['Désignation', 'المبلغ'], ['un', 'deux'], ['trois', 'quatre']]);
+
+  await button('Select more').click();
+  await page.keyboard.press('Shift+ArrowUp');
+  assert.deepEqual(await at(), [id, 1, 1, 2, 1]);
+  await button('Merge cells').click();
+  assert.deepEqual([(await own()).merges, (await own()).rows[1][1]], [[{ row: 1, column: 1, rows: 2, columns: 1 }], 'deux\nquatre']);
+  assert.equal(await page.locator('#a [data-cell="1:1"]').getAttribute('rowspan'), '2');
+  await button('Split cell').click();
+  assert.equal((await own()).merges, undefined);
+  await page.keyboard.press('Control+z');
+  await page.locator('#a .ne-tools').getByLabel('Shading').selectOption({ label: 'Light yellow' });
+  await page.locator('#a .ne-tools').getByLabel('Borders').selectOption('rows');
+  await button('Header row').click();
+  assert.deepEqual([(await own()).shading, (await own()).borders, (await own()).header], [[{ row: 1, column: 1, color: 'fef3c7' }], 'rows', false]);
+  // Its keys, from the words themselves.
+  await page.keyboard.press('Alt+Shift+ArrowRight');
+  await page.keyboard.press('Alt+Shift+ArrowRight');
+  assert.deepEqual((await own()).widths, [40, 60]);
+  await button('Taller row').click();
+  assert.ok((await own()).heights![1]! > 4);
+  await button('Even columns').click();
+  await page.keyboard.press('Alt+ArrowUp');
+  assert.deepEqual((await valueOf()).blocks.map((item) => item.kind), ['table', 'text']);
+  assert.deepEqual((await block('p')).paragraphs, ['Avant', 'Après']);
+  await page.keyboard.press('Alt+F10');
+  assert.equal(await page.evaluate(() => document.activeElement!.getAttribute('aria-label')), 'Add a row above');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.evaluate(() => document.activeElement!.className), 'ne-cell');
+  await button('Delete table').click();
+  assert.deepEqual((await valueOf()).blocks, [text('p', ['Avant', 'Après'])]);
+  while ((await stateOf()).canUndo) await page.keyboard.press('Control+z');
+  assert.deepEqual((await valueOf()).blocks, [text('p', ['Avant', 'Après'])]);
+  assert.deepEqual((await placeOf()).refused, []);
+});
+
+await check('the lines of a table are dragged, shown as they go, and given up with Escape', async () => {
+  for (const language of ['fr', 'ar']) {
+    const value = doc([text('p', ['Un']), table, text('q', ['Deux'])], { language });
+    await show({ a: { value } });
+    await focus('p', 1);
+    const { box } = await centre('[data-cell="1:0"]');
+    const right = language === 'fr';
+    // The line between the two columns, and ten per cent of the table towards the second.
+    const line = { x: right ? box.x + box.width - 1 : box.x + 1, y: box.y + box.height / 2 };
+    const to = { x: line.x + (right ? 1 : -1) * box.width * 0.2, y: line.y };
+    await page.mouse.move(line.x, line.y);
+    await settled();
+    assert.equal(await page.locator('#a .ne-sheet').getAttribute('data-line'), 'column');
+    await carry(line, to, 'held');
+    assert.deepEqual([await page.locator('#a col').first().getAttribute('style'), (await grid()).widths], ['width: 60%;', undefined]);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.deepEqual([await page.locator('#a col').first().getAttribute('style'), await valueOf()], ['width: 50%;', value]);
+    await carry(line, to);
+    assert.deepEqual((await grid()).widths, [60, 40]);
+    // The caret stays where it was.
+    assert.deepEqual(await at(), ['p', 1, 1]);
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await valueOf(), value);
+  }
+  const { box } = await centre('[data-cell="0:0"]');
+  await carry({ x: box.x + 20, y: box.y + box.height - 1 }, { x: box.x + 20, y: box.y + box.height + 60 });
+  const tall = (await grid()).heights!;
+  assert.ok(Math.abs(tall[0]! - (box.height + 61) / (96 / 25.4)) < 1 && tall[1] === null, JSON.stringify(tall));
+  await inCell(1, 0, 0);
+  const grip = await centre('.ne-handle-row');
+  await slide(grip, { x: grip.x, y: grip.y + 40 });
+  assert.ok((await grid()).heights![1]! > 15, JSON.stringify([(await grid()).heights, grip]));
+});
+
+await check('a picture comes from a file, on the page and over and under a cell’s words', async () => {
+  await show({ a: { value: sample() } });
+  const file = { name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(DOTS.split(',')[1], 'base64') };
+  const choose = async (given: typeof file) => {
+    const asked = page.waitForEvent('filechooser');
+    await page.locator('#a .ne-toolbar').getByRole('button', { name: 'Insert a picture' }).first().click();
+    await (await asked).setFiles(given);
+  };
+  await inCell(1, 1, 0);
+  await choose(file);
+  await page.locator('#a [data-cell="1:1"] img').waitFor();
+  assert.deepEqual(await at(), ['grid', '1:1', 'picture', 0]);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('End');
+  await choose(file);
+  await page.locator('#a [data-cell="1:1"] .ne-cell ~ .ne-cell-pictures img').waitFor();
+  const { pictures } = await grid();
+  assert.deepEqual(pictures!.map(({ row, column, below, ratio }) => [row, column, below, ratio]), [[1, 1, undefined, 1.5], [1, 1, true, 1.5]]);
+  // Made larger by a finger, and one step larger by the keys.
+  const corner = await centre('.ne-handle-size');
+  await slide(corner, { x: corner.x + 60, y: corner.y });
+  const sized = (await grid()).pictures![1].width;
+  assert.ok(sized > pictures![1].width + 10, `${sized}`);
+  await page.keyboard.press('Alt+Shift+ArrowRight');
+  assert.equal((await grid()).pictures![1].width, sized + 5);
+  await button('Picture under the words').click();
+  assert.deepEqual((await grid()).pictures!.map((item) => item.below), [undefined, undefined]);
+  await page.keyboard.press('Delete');
+  assert.equal((await grid()).pictures!.length, 1);
+  assert.equal((await grid()).rows[1][1], '2');
+
+  await focus('p2', 12);
+  await choose({ ...file, buffer: Buffer.from('no picture') });
+  await page.waitForFunction(() => window.page.places.a.refused.length === 1);
+  assert.deepEqual((await placeOf()).refused, ['unreadable']);
+  await choose(file);
+  await page.locator('#a .ne-image').nth(1).waitFor();
+  assert.deepEqual((await valueOf()).blocks.map((item) => item.kind), ['text', 'image', 'table', 'text', 'image']);
+});
+
+await check('a picture is sized, turned, set beside words and cut', async () => {
+  const value = doc([{ ...image, src: DOTS, ratio: 1.5 } as Block, text('p', ['À côté de l’image', 'مرحبا'])]);
+  await show({ a: { value } });
+  await field('logo').locator('img').click();
+  const own = () => block<ImageBlock>('logo');
+  await button('Larger picture').click();
+  assert.equal((await own()).width, 40);
+  const corner = await centre('.ne-handle-size');
+  const sheet = (await centre('[data-block=p]')).box.width;
+  await carry(corner, { x: corner.x + sheet * 0.1, y: corner.y });
+  assert.equal((await own()).width, 50);
+  await button('Picture on the right').click();
+  await button('Text beside the picture').click();
+  assert.deepEqual([(await own()).wrap, (await own()).align], [true, 'right']);
+  const [picture, words] = [(await centre('.ne-frame')).box, (await centre('[data-block=p] [data-paragraph="0"]')).box];
+  assert.ok(Math.abs(picture.y - words.y) < 8, 'the words begin beside it');
+
+  await button('Crop the picture').click();
+  const dialog = page.getByRole('dialog', { name: 'Crop the picture' });
+  await dialog.getByRole('slider', { name: 'Left edge' }).focus();
+  for (let step = 0; step < 5; step++) await page.keyboard.press('Shift+ArrowRight');
+  const bottom = (await dialog.locator('[data-crop=bottom]').boundingBox())!;
+  const stage = (await dialog.locator('.ne-stage').boundingBox())!;
+  await carry({ x: bottom.x + 11, y: bottom.y + 11 }, { x: bottom.x + 11, y: bottom.y + 11 - stage.height / 2 });
+  await dialog.getByRole('button', { name: 'Crop', exact: true }).click();
+  const cut = await own();
+  assert.ok(Math.abs(cut.crop!.bottom - 50) < 2 && cut.crop!.left === 25, JSON.stringify(cut.crop));
+  assert.deepEqual([cut.src, Math.round(cut.width * 10) / 10], [DOTS, 37.5]);
+  await button('Crop the picture').click();
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await own(), cut);
+  await button('Crop the picture').click();
+  await dialog.getByRole('button', { name: 'Whole picture' }).click();
+  await dialog.getByRole('button', { name: 'Crop', exact: true }).click();
+  assert.deepEqual([(await own()).crop, (await own()).width], [undefined, 50]);
+  while ((await stateOf()).canUndo) await page.keyboard.press('Control+z');
+  assert.deepEqual(await valueOf(), value);
+});
+
+await check('things are dragged between paragraphs, a line showing where', async () => {
+  const box: Block = { id: 'own', kind: 'extension', type: 'sample.box', version: 1, data: { label: 'fixed' } };
+  const value = doc([text('p', ['Un', 'Deux', 'Trois']), image, table, text('q', ['Quatre', 'Cinq']), box]);
+  await show({ a: { value } });
+  const order = async () => (await valueOf()).blocks.map((item) => (item.kind === 'text' ? item.paragraphs.join() : item.id));
+  const line = (await centre('[data-block=p] [data-paragraph="3"]')).box;
+  const from = await centre('.ne-frame');
+  await carry(from, { x: from.x + 4, y: line.y + 1 }, 'held');
+  const drop = (await centre('.ne-drop')).box;
+  assert.ok(Math.abs(drop.y - line.y) < 4, 'the line is between the two');
+  assert.equal(await page.locator('#a .ne-drop').getAttribute('data-side'), 'left');
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  assert.deepEqual([await valueOf(), await page.locator('#a .ne-drop').isVisible()], [value, false]);
+  // To the right side as it goes.
+  await carry(from, { x: line.x + line.width - 10, y: line.y + 1 });
+  assert.deepEqual([await order(), (await block<ImageBlock>('logo')).align], [['Un', 'logo', 'Deux,Trois', 'grid', 'Quatre,Cinq', 'own'], 'right']);
+  assert.deepEqual(await at(), ['logo', 'whole', 'logo', 'whole']);
+  await page.keyboard.press('Control+z');
+
+  // The table by its grip, with a finger: the place is a little over it.
+  await inCell(1, 1, 1);
+  const grip = await centre('.ne-handle-move');
+  const last = (await centre('[data-block=q] [data-paragraph="7"]')).box;
+  await slide(grip, { x: grip.x, y: last.y + 24 });
+  assert.deepEqual([await order(), await at()], [['Un,Deux,Trois', 'logo', 'Quatre', 'grid', 'Cinq', 'own'], ['grid', '1:1', 1, 1]]);
+  assert.deepEqual(await grid(), table as TableBlock);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await valueOf(), value);
+  // What its application keeps can be moved all the same; a paragraph goes by the keys.
+  await field('own').click();
+  await page.keyboard.press('Alt+ArrowUp');
+  assert.deepEqual(await order(), ['Un,Deux,Trois', 'logo', 'grid', 'Quatre', 'own', 'Cinq']);
+  await page.keyboard.press('Control+z');
+  await focus('p', 4);
+  await page.keyboard.press('Alt+Shift+ArrowUp');
+  assert.deepEqual([await order(), await at()], [['Deux,Un,Trois', 'logo', 'grid', 'Quatre,Cinq', 'own'], ['p', 1, 1]]);
+  // Dragged while the document changes: nothing is put where it no longer is.
+  const now = await centre('.ne-frame');
+  await carry(now, { x: now.x, y: now.y - 70 }, 'held');
+  await set(doc([text('p', ['Neuf']), image]));
+  await page.mouse.up();
+  assert.deepEqual([await order(), (await placeOf()).refused], [['Neuf', 'logo'], ['stale']]);
+});
+
+await check('a picture that cannot be shown says so, and is not cut', async () => {
+  await show({ a: { value: doc([{ ...image, src: 'stored:gone' } as Block, text('p', ['Un'])]), store: true } });
+  await page.locator('#a .ne-missing').waitFor();
+  assert.equal(await page.locator('#a .ne-missing').innerText(), 'This picture cannot be shown.');
+  await page.locator('#a .ne-missing').click();
+  await button('Crop the picture').click();
+  const dialog = page.getByRole('dialog', { name: 'Crop the picture' });
+  assert.equal(await dialog.getByRole('alert').innerText(), 'This picture cannot be shown.');
+  assert.equal(await dialog.getByRole('button', { name: 'Crop', exact: true }).isDisabled(), true);
+  await page.keyboard.press('Escape');
+  assert.deepEqual((await placeOf()).operations, []);
+});
+
+await check('a stored picture is let go once nothing holds it', async () => {
+  await show({ a: { value: doc([text('p', ['Un'])]), store: true, history: { steps: 2, pause: 0 } } });
+  const released = () => page.evaluate(() => window.page.places.a.released);
+  const picture = { type: 'image/png', base64: DOTS.split(',')[1] };
+  const answer = async (index: number) => { await page.waitForFunction((count) => window.page.places.a.stored.length > count, index); await page.evaluate((at) => window.page.places.a.stored[at](), index); await settled(); };
+  // Given up while it is stored.
+  await focus('p', 2);
+  await paste({}, [picture]);
+  await page.waitForFunction(() => window.page.places.a.stored.length === 1);
+  await page.keyboard.type('!');
+  await answer(0);
+  assert.deepEqual(await released(), ['stored:1']);
+  await paste({}, [picture]);
+  await answer(1);
+  await page.locator('#a .ne-image').waitFor();
+  const { id } = (await valueOf()).blocks.find((item) => item.kind === 'image')!;
+  await select({ anchor: { blockId: id, whole: true }, focus: { blockId: id, whole: true } });
+  await page.keyboard.press('Delete');
+  assert.deepEqual(await released(), ['stored:1'], 'undo would bring it back');
+  await page.keyboard.press('Control+z');
+  assert.equal((await block<ImageBlock>(id)).src, 'stored:2');
+  await page.keyboard.press('Control+y');
+  await page.keyboard.type('a');
+  assert.deepEqual(await released(), ['stored:1']);
+  await page.waitForTimeout(5);
+  await page.keyboard.type('b');
+  await settled();
+  assert.deepEqual(await released(), ['stored:1', 'stored:2']);
+});
+
+await check('over a table and in it, a paste given up changes nothing', async () => {
+  const value = two();
+  await show({ a: { value } });
+  await inCell(1, 0, 6);
+  await paste({ 'text/html': LOSES, 'text/plain': 'Gras' });
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Cancel' }).click();
+  assert.deepEqual([await valueOf(), await at()], [value, ['grid', '1:0', 6, 6]]);
+  await paste({ 'text/html': CENTRE, 'text/plain': 'Gras' });
+  assert.equal((await grid()).rows[1][0], 'PapierGras et rouge\nمرحبا 3/4');
+  await page.keyboard.press('Control+z');
+  // From a cell out of the table: the table with it. The press is close by the next column's grip.
+  const start = (await cellField('1:1').boundingBox())!;
+  await drag({ x: start.x + 4, y: start.y + 5 }, await boxOf('ar', 'شكرا').then(({ x, y }) => ({ x: x + 2, y: y + 8 })));
+  const taken = await at();
+  assert.deepEqual([taken![0], taken![1], taken![2]], ['grid', 'whole', 'ar']);
+  await page.keyboard.press('Control+b');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await valueOf(), value);
+});
+
+await check('a press finds its cell, its picture and, with Shift or a finger, the cells between', async () => {
+  const value = doc([text('p', ['Un']), { ...table, pictures: [{ row: 0, column: 1, src: DOTS, ratio: 1.5, width: 20 }] } as Block]);
+  await show({ a: { value } });
+  // Beside the words, in the cell's own margin.
+  const { box } = await centre('[data-cell="1:0"]');
+  await page.mouse.click(box.x + box.width - 12, box.y + box.height - 6);
+  assert.deepEqual((await at())!.slice(0, 2), ['grid', '1:0']);
+  await page.locator('#a [data-cell="0:1"] img').click();
+  assert.deepEqual(await at(), ['grid', '0:1', 'picture', 0]);
+  await page.keyboard.press('Control+c');
+  await focus('p', 2);
+  await page.keyboard.press('Control+v');
+  assert.deepEqual((await valueOf()).blocks.map((item) => item.kind), ['text', 'image', 'table']);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await valueOf(), value);
+
+  const point = async (place: string) => { const { box: cell } = await centre(`[data-cell="${place}"]`); return { x: cell.x + 12, y: cell.y + cell.height - 12 }; };
+  await inCell(0, 0, 3);
+  await page.keyboard.down('Shift');
+  const far = await point('1:1');
+  await page.mouse.click(far.x, far.y);
+  await page.keyboard.up('Shift');
+  assert.deepEqual(await at(), ['grid', 0, 0, 2, 2]);
+  await inCell(0, 0, 3);
+  await button('Select more').click();
+  assert.deepEqual(await at(), ['grid', 0, 0, 1, 1]);
+  const below = await point('1:0');
+  await page.locator('#a [data-cell="1:0"]').dispatchEvent('click', { button: 0, clientX: below.x, clientY: below.y });
+  assert.deepEqual(await at(), ['grid', 0, 0, 2, 1]);
+  await button('Bold').click();
+  assert.deepEqual((await grid()).formats!.map(({ row, column }) => [row, column]), [[0, 0], [1, 0]]);
+});
+
+await check('a crop is made with a finger', async () => {
+  await show({ a: { value: doc([{ ...image, src: DOTS, ratio: 1.5 } as Block, text('p', ['Un'])]) } });
+  await field('logo').locator('img').click();
+  await button('Crop the picture').click();
+  const dialog = page.getByRole('dialog', { name: 'Crop the picture' });
+  const left = (await dialog.locator('[data-crop=left]').boundingBox())!;
+  const stage = (await dialog.locator('.ne-stage').boundingBox())!;
+  const from = { x: left.x + left.width / 2, y: left.y + left.height / 2 };
+  await slide(from, { x: from.x + stage.width / 4, y: from.y });
+  await dialog.getByRole('button', { name: 'Crop', exact: true }).click();
+  assert.ok(Math.abs((await block<ImageBlock>('logo')).crop!.left - 25) < 2);
+});
+
+await check('read and printed, a sheet has no grips; on a phone, all of it fits', async () => {
+  await show({ a: { value: two() }, b: { value: two(), readOnly: true } });
+  await inCell(1, 1, 1);
+  assert.deepEqual([await page.locator('#a .ne-handle:visible').count(), await page.locator('#b :is(.ne-handle, .ne-tools, [contenteditable=true])').count()], [3, 0]);
+  const { box } = await centre('[data-cell="1:0"]', 'b');
+  await carry({ x: box.x + box.width - 1, y: box.y + 8 }, { x: box.x + box.width + 60, y: box.y + 8 });
+  assert.deepEqual([await valueOf('b'), (await placeOf('b')).operations], [two(), []]);
+  await page.emulateMedia({ media: 'print' });
+  assert.equal(await page.locator('#a :is(.ne-handle, .ne-tools, .ne-drop):visible').count(), 0);
+  await page.emulateMedia({ media: 'screen' });
+  await show({ a: { value: two() } });
+  await page.setViewportSize({ width: 375, height: 667 });
+  try {
+    await inCell(0, 1, 2);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 375);
+    const tools = (await page.locator('#a .ne-tools').boundingBox())!;
+    assert.ok(tools.y + tools.height <= 667 && tools.height < 120, JSON.stringify(tools));
+    await button('Add a column after').click();
+    assert.equal((await grid()).align.length, 3);
+    await focus('fr', 3);
+    await button('Insert a table').click();
+    const dialog = (await page.getByRole('dialog').boundingBox())!;
+    assert.ok(dialog.x >= 0 && dialog.x + dialog.width <= 375);
+    await page.keyboard.press('Escape');
+  } finally { await page.setViewportSize({ width: 1400, height: 1000 }); }
 });
 
 const react = await page.evaluate(() => window.page.react);

@@ -9,6 +9,9 @@ export type { TextCommand, TextFragment, TextRange, TextState } from './text/edi
 export type { CellArea, CellPlace } from './text/cells';
 export type { FindOptions } from './text/find';
 
+export { pictureState, tableState } from './commands/objects';
+export type { PictureChange, PictureState, TableChange, TableState } from './commands/objects';
+export type { BlockPlace } from './commands/move';
 export { applyCommand, copySelection, countSelection, selectionState } from './commands/commands';
 export type { CommandResult, DocumentOperation, EditorCommand, Refusal, RefusalReason } from './commands/commands';
 export type { DocumentContent } from './commands/content';
@@ -17,7 +20,7 @@ export type { FindMatch } from './commands/find';
 export { clipboardText } from './clipboard/write';
 export type { ClipboardText, CopyMeasures } from './clipboard/write';
 export { selectAll, settleSelection, stepSelection } from './document/selection';
-export type { CellSelection, DocumentPoint, DocumentSelection, GapSelection, RangeSelection, TextSelection } from './document/selection';
+export type { CellSelection, DocumentPoint, DocumentSelection, GapSelection, PictureSelection, RangeSelection, TextSelection } from './document/selection';
 export { EMPTY_HISTORY, recordStep, redoStep, undoStep } from './history/history';
 export type { DocumentHistory, HistoryStep } from './history/history';
 export { keepHistory, openHistory } from './history/store';
@@ -34,4 +37,6 @@ export { checkBlocks, checkChange, checkDocument } from './document/check';
 export type { Problem, ProblemCode } from './document/check';
 export { DEFAULT_LIMITS, copyBlocks, lockedBlocks, resolveAsset } from './document/host';
 export type { DocumentLimits, EditorHost, ExtensionDefinition, LockedBlock, PayloadProblem } from './document/host';
+export { assetsIn, decodeAsset, encodeAsset, loadAsset, pictureSize } from './document/assets';
+export type { Asset, AssetBytes } from './document/assets';
 export { caretStop, paragraphsOf, textOf } from './document/text';

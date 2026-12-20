@@ -1,6 +1,7 @@
 import { clipboardText, type ClipboardText } from '../../clipboard/write';
 import { copySelection } from '../../commands/commands';
 import type { DocumentContent } from '../../commands/content';
+import { assetsIn } from '../../document/assets';
 import { DEFAULT_LIMITS } from '../../document/host';
 import { pageGeometry, type Block, type EditorDocument, type ImageBlock } from '../../document/model';
 import type { DocumentSelection } from '../../document/selection';
@@ -55,6 +56,8 @@ export function copyOut({ document, options: { host } }: EditorSession, data: Da
 export type PasteOptions = {
   /** Keeps a picture in the host's own store and gives the `src` the document refers to it by. None: in the document itself. */
   storePicture?: (picture: Blob) => Promise<string>;
+  /** Told of a picture it stored that nothing holds any more: not the document, a step that can be undone or redone, nor the last copy. */
+  releasePicture?: (src: string) => void;
   /** Asked before a paste that loses something. None: the editor asks. */
   confirmPaste?: (notices: readonly PasteNotice[]) => boolean | Promise<boolean>;
 };
@@ -71,6 +74,8 @@ export class Paster {
   asking: { notices: readonly PasteNotice[]; answer: (yes: boolean) => void } | null = null;
   /** Ctrl+Shift+V: the words alone, whatever else is there. */
   plain = false;
+  /** What the host stored for this editor, until it is told that nothing holds it. */
+  private readonly stored = new Set<string>();
   private going: { document: EditorDocument; stopped: boolean } | null = null;
 
   constructor(private readonly session: EditorSession, public options: PasteOptions, private readonly render: () => void) {}
@@ -83,11 +88,43 @@ export class Paster {
     this.asking?.answer(false);
   }
 
-  /** The document changed under it: what was to be replaced is no longer what was chosen. */
+  /** After each draw. */
   changed() {
+    this.release();
+    // The document changed under it: what was to be replaced is no longer what was chosen.
     if (!this.going || this.going.document === this.session.document) return;
     this.cancel();
     this.session.refuse({ reason: 'stale', problems: [] });
+  }
+
+  private release() {
+    const { stored, session } = this;
+    if (!stored.size || this.going) return;
+    const history = session.getHistory();
+    const copy = COPIES.get('last');
+    const held = new Set([session.document, ...history.past.map((step) => step.document), ...history.future.map((step) => step.document), ...(copy && Date.now() - copy.at < KEPT_MS ? [copy.content] : [])]
+      .flatMap(({ blocks }) => blocks.flatMap(assetsIn)));
+    for (const src of [...stored]) {
+      // A host that keeps the steps knows alone what they hold.
+      if (held.has(src)) { if (session.hostKeepsSteps) stored.delete(src); continue; }
+      stored.delete(src);
+      this.options.releasePicture?.(src);
+    }
+  }
+
+  /** A picture's file, read and stored, put at `at`. */
+  async insertPicture(file: Blob, at: DocumentSelection | null): Promise<boolean> {
+    const { session } = this;
+    this.cancel();
+    if (session.options.readOnly || !at) return false;
+    const going = this.going = { document: session.document, stopped: false };
+    const { assetCharacters } = { ...DEFAULT_LIMITS, ...session.options.host.limits };
+    const own = await this.store({ file, width: null, ratio: null }, assetCharacters).catch(() => null);
+    if (going.stopped) { this.release(); return false; }
+    this.going = null;
+    const done = own ? session.run({ type: 'insertImage', src: own.src, ratio: ratioOf(own.width / own.height), width: own.width * PIXEL_MM }, at) : (session.refuse({ reason: 'unreadable', problems: [] }), false);
+    if (!done) this.release();
+    return done;
   }
 
   paste(data: DataTransfer, at: DocumentSelection | null) {
@@ -123,7 +160,12 @@ export class Paster {
     else void this.finish(read, at, limits.assetCharacters);
   }
 
-  private async finish({ content, pictures, notices }: ReadPaste, at: DocumentSelection | null, assetCharacters: number) {
+  private async finish(read: ReadPaste, at: DocumentSelection | null, assetCharacters: number) {
+    await this.put(read, at, assetCharacters);
+    this.release();
+  }
+
+  private async put({ content, pictures, notices }: ReadPaste, at: DocumentSelection | null, assetCharacters: number) {
     const { session } = this;
     const going = this.going = { document: session.document, stopped: false };
     const { blocks, missing } = await withPictures(content!.blocks, pictures, (picture) => this.store(picture, assetCharacters), session.document);
@@ -140,7 +182,10 @@ export class Paster {
   private async store({ file }: PastedPicture, limit: number) {
     const { storePicture } = this.options;
     const { src, width, height } = await preparePicture(file, limit, document);
-    return { src: storePicture ? await storePicture(embeddedPicture(src)!) : src, width, height };
+    if (!storePicture) return { src, width, height };
+    const kept = await storePicture(embeddedPicture(src)!);
+    this.stored.add(kept);
+    return { src: kept, width, height };
   }
 
   private async ask(notices: readonly PasteNotice[]): Promise<boolean> {

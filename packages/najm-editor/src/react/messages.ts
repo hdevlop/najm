@@ -30,6 +30,19 @@ export interface EditorMessages {
   unknownBlock: string;
   /** In place of a document that cannot be shown. */
   invalid: string;
+  insertTable: string; insertPicture: string; rows: string; columns: string; insert: string;
+  table: string; cells: string;
+  /** Names a cell: `{row}` and `{column}` are its numbers. */
+  cell: string;
+  rowAbove: string; rowBelow: string; columnBefore: string; columnAfter: string; deleteRow: string; deleteColumn: string;
+  deleteTable: string; merge: string; split: string; header: string; narrower: string; wider: string;
+  evenColumns: string; shorter: string; taller: string; autoHeight: string; borders: string; bordersAll: string;
+  bordersOutside: string; bordersRows: string; bordersNone: string; shading: string; pictureSmaller: string; pictureLarger: string;
+  pictureLeft: string; pictureCenter: string; pictureRight: string; pictureWrap: string; pictureBelow: string; crop: string;
+  cropHint: string; cropWhole: string; cropApply: string; cropThin: string; cropLeft: string; cropTop: string;
+  cropRight: string; cropBottom: string; deletePicture: string; pictureMissing: string; moveUp: string; moveDown: string;
+  /** The colours of cells, in the order of `SHADES`, none first, between bars. */
+  shades: string;
 }
 
 export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages>> = {
@@ -44,6 +57,14 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pasteTitle: 'Some of this cannot be pasted as it was:', pasteAnyway: 'Paste anyway', pasteTable: 'A table comes as plain text.',
     pasteObjects: 'Pictures or objects that cannot be read are left out.', pasteSimplified: 'Part of the formatting is left out.', pasteTextOnly: 'Only the words come, without formatting.', text: 'Document text', pageBreak: 'New page', picture: 'Picture',
     unknownBlock: 'This part cannot be shown here. It is kept as it is.', invalid: 'This document cannot be shown.',
+    insertTable: 'Insert a table', insertPicture: 'Insert a picture', rows: 'Rows', columns: 'Columns', insert: 'Insert', table: 'Table', cells: 'Cells',
+    cell: 'Row {row}, column {column}', rowAbove: 'Add a row above', rowBelow: 'Add a row below', columnBefore: 'Add a column before', columnAfter: 'Add a column after', deleteRow: 'Delete row', deleteColumn: 'Delete column',
+    deleteTable: 'Delete table', merge: 'Merge cells', split: 'Split cell', header: 'Header row', narrower: 'Narrower column', wider: 'Wider column', evenColumns: 'Even columns',
+    shorter: 'Shorter row', taller: 'Taller row', autoHeight: 'Automatic height', borders: 'Borders', bordersAll: 'All borders', bordersOutside: 'Outside only', bordersRows: 'Horizontal lines',
+    bordersNone: 'No borders', shading: 'Shading', shades: 'No shading|Light grey|Grey|Light yellow|Yellow|Light blue|Light green|Light red|Light purple', pictureSmaller: 'Smaller picture', pictureLarger: 'Larger picture', pictureLeft: 'Picture on the left', pictureCenter: 'Picture in the middle',
+    pictureRight: 'Picture on the right', pictureWrap: 'Text beside the picture', pictureBelow: 'Picture under the words', crop: 'Crop the picture', cropHint: 'Drag the frame’s edges or corners. The whole picture is kept.', cropWhole: 'Whole picture', cropApply: 'Crop',
+    cropThin: 'The part kept is too thin.', cropLeft: 'Left edge', cropTop: 'Top edge', cropRight: 'Right edge', cropBottom: 'Bottom edge', deletePicture: 'Delete the picture', pictureMissing: 'This picture cannot be shown.',
+    moveUp: 'Move up', moveDown: 'Move down',
   },
   fr: {
     toolbar: 'Mise en forme', undo: 'Annuler', redo: 'Rétablir', title: 'Titre', smaller: 'Texte plus petit', larger: 'Texte plus grand', bold: 'Gras', italic: 'Italique', underline: 'Souligné',
@@ -56,6 +77,14 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pasteTitle: 'Une partie ne peut pas être collée telle quelle :', pasteAnyway: 'Coller quand même', pasteTable: 'Un tableau est collé comme du texte.',
     pasteObjects: 'Les images ou objets illisibles sont laissés de côté.', pasteSimplified: 'Une partie de la mise en forme est laissée de côté.', pasteTextOnly: 'Seuls les mots sont collés, sans mise en forme.', text: 'Texte du document', pageBreak: 'Nouvelle page', picture: 'Image',
     unknownBlock: 'Cette partie ne peut pas être affichée ici. Elle est conservée telle quelle.', invalid: 'Ce document ne peut pas être affiché.',
+    insertTable: 'Insérer un tableau', insertPicture: 'Insérer une image', rows: 'Lignes', columns: 'Colonnes', insert: 'Insérer', table: 'Tableau', cells: 'Cellules',
+    cell: 'Ligne {row}, colonne {column}', rowAbove: 'Ajouter une ligne au-dessus', rowBelow: 'Ajouter une ligne en dessous', columnBefore: 'Ajouter une colonne avant', columnAfter: 'Ajouter une colonne après', deleteRow: 'Supprimer la ligne', deleteColumn: 'Supprimer la colonne',
+    deleteTable: 'Supprimer le tableau', merge: 'Fusionner les cellules', split: 'Fractionner la cellule', header: 'Ligne d’en-tête', narrower: 'Colonne moins large', wider: 'Colonne plus large', evenColumns: 'Colonnes de même largeur',
+    shorter: 'Ligne moins haute', taller: 'Ligne plus haute', autoHeight: 'Hauteur automatique', borders: 'Bordures', bordersAll: 'Toutes les bordures', bordersOutside: 'Contour seulement', bordersRows: 'Lignes horizontales',
+    bordersNone: 'Aucune bordure', shading: 'Trame de fond', shades: 'Sans trame|Gris clair|Gris|Jaune clair|Jaune|Bleu clair|Vert clair|Rouge clair|Violet clair', pictureSmaller: 'Image plus petite', pictureLarger: 'Image plus grande', pictureLeft: 'Image à gauche', pictureCenter: 'Image au milieu',
+    pictureRight: 'Image à droite', pictureWrap: 'Texte à côté de l’image', pictureBelow: 'Image sous les mots', crop: 'Rogner l’image', cropHint: 'Faites glisser les bords ou les coins du cadre. L’image entière est conservée.', cropWhole: 'Image entière', cropApply: 'Rogner',
+    cropThin: 'La partie gardée est trop étroite.', cropLeft: 'Bord gauche', cropTop: 'Bord haut', cropRight: 'Bord droit', cropBottom: 'Bord bas', deletePicture: 'Supprimer l’image', pictureMissing: 'Cette image ne peut pas être affichée.',
+    moveUp: 'Monter', moveDown: 'Descendre',
   },
   ar: {
     toolbar: 'التنسيق', undo: 'تراجع', redo: 'إعادة', title: 'عنوان', smaller: 'نص أصغر', larger: 'نص أكبر', bold: 'غامق', italic: 'مائل', underline: 'تسطير',
@@ -68,6 +97,14 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pasteTitle: 'لا يمكن لصق جزء من هذا كما كان:', pasteAnyway: 'لصق على أي حال', pasteTable: 'يُلصق جدول كنص.',
     pasteObjects: 'تُترك الصور أو الكائنات التي لا يمكن قراءتها.', pasteSimplified: 'يُترك جزء من التنسيق.', pasteTextOnly: 'تُلصق الكلمات وحدها دون تنسيق.', text: 'نص المستند', pageBreak: 'صفحة جديدة', picture: 'صورة',
     unknownBlock: 'لا يمكن عرض هذا الجزء هنا. وهو محفوظ كما هو.', invalid: 'لا يمكن عرض هذا المستند.',
+    insertTable: 'إدراج جدول', insertPicture: 'إدراج صورة', rows: 'الصفوف', columns: 'الأعمدة', insert: 'إدراج', table: 'جدول', cells: 'الخلايا',
+    cell: 'الصف {row}، العمود {column}', rowAbove: 'إضافة صف في الأعلى', rowBelow: 'إضافة صف في الأسفل', columnBefore: 'إضافة عمود قبله', columnAfter: 'إضافة عمود بعده', deleteRow: 'حذف الصف', deleteColumn: 'حذف العمود',
+    deleteTable: 'حذف الجدول', merge: 'دمج الخلايا', split: 'تقسيم الخلية', header: 'صف العناوين', narrower: 'عمود أضيق', wider: 'عمود أعرض', evenColumns: 'أعمدة متساوية',
+    shorter: 'صف أقصر', taller: 'صف أعلى', autoHeight: 'ارتفاع تلقائي', borders: 'الحدود', bordersAll: 'كل الحدود', bordersOutside: 'الإطار الخارجي فقط', bordersRows: 'خطوط أفقية',
+    bordersNone: 'بدون حدود', shading: 'لون الخلفية', shades: 'بدون لون|رمادي فاتح|رمادي|أصفر فاتح|أصفر|أزرق فاتح|أخضر فاتح|أحمر فاتح|بنفسجي فاتح', pictureSmaller: 'صورة أصغر', pictureLarger: 'صورة أكبر', pictureLeft: 'الصورة إلى اليسار', pictureCenter: 'الصورة في الوسط',
+    pictureRight: 'الصورة إلى اليمين', pictureWrap: 'النص بجانب الصورة', pictureBelow: 'الصورة تحت الكلمات', crop: 'اقتصاص الصورة', cropHint: 'اسحب حواف الإطار أو زواياه. تبقى الصورة كاملة محفوظة.', cropWhole: 'الصورة كاملة', cropApply: 'اقتصاص',
+    cropThin: 'الجزء المتبقي ضيق جدًا.', cropLeft: 'الحافة اليسرى', cropTop: 'الحافة العليا', cropRight: 'الحافة اليمنى', cropBottom: 'الحافة السفلى', deletePicture: 'حذف الصورة', pictureMissing: 'لا يمكن عرض هذه الصورة.',
+    moveUp: 'نقل إلى الأعلى', moveDown: 'نقل إلى الأسفل',
   },
   es: {
     toolbar: 'Formato', undo: 'Deshacer', redo: 'Rehacer', title: 'Título', smaller: 'Texto más pequeño', larger: 'Texto más grande', bold: 'Negrita', italic: 'Cursiva', underline: 'Subrayado',
@@ -80,8 +117,19 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pasteTitle: 'Una parte no se puede pegar tal cual:', pasteAnyway: 'Pegar de todos modos', pasteTable: 'Una tabla se pega como texto.',
     pasteObjects: 'Las imágenes u objetos ilegibles se omiten.', pasteSimplified: 'Se omite parte del formato.', pasteTextOnly: 'Solo se pegan las palabras, sin formato.', text: 'Texto del documento', pageBreak: 'Nueva página', picture: 'Imagen',
     unknownBlock: 'Esta parte no se puede mostrar aquí. Se conserva tal cual.', invalid: 'Este documento no se puede mostrar.',
+    insertTable: 'Insertar una tabla', insertPicture: 'Insertar una imagen', rows: 'Filas', columns: 'Columnas', insert: 'Insertar', table: 'Tabla', cells: 'Celdas',
+    cell: 'Fila {row}, columna {column}', rowAbove: 'Añadir una fila encima', rowBelow: 'Añadir una fila debajo', columnBefore: 'Añadir una columna antes', columnAfter: 'Añadir una columna después', deleteRow: 'Eliminar fila', deleteColumn: 'Eliminar columna',
+    deleteTable: 'Eliminar tabla', merge: 'Combinar celdas', split: 'Dividir celda', header: 'Fila de encabezado', narrower: 'Columna más estrecha', wider: 'Columna más ancha', evenColumns: 'Columnas iguales',
+    shorter: 'Fila más baja', taller: 'Fila más alta', autoHeight: 'Altura automática', borders: 'Bordes', bordersAll: 'Todos los bordes', bordersOutside: 'Solo el contorno', bordersRows: 'Líneas horizontales',
+    bordersNone: 'Sin bordes', shading: 'Sombreado', shades: 'Sin sombreado|Gris claro|Gris|Amarillo claro|Amarillo|Azul claro|Verde claro|Rojo claro|Violeta claro', pictureSmaller: 'Imagen más pequeña', pictureLarger: 'Imagen más grande', pictureLeft: 'Imagen a la izquierda', pictureCenter: 'Imagen en el centro',
+    pictureRight: 'Imagen a la derecha', pictureWrap: 'Texto junto a la imagen', pictureBelow: 'Imagen debajo de las palabras', crop: 'Recortar la imagen', cropHint: 'Arrastra los bordes o las esquinas del marco. La imagen entera se conserva.', cropWhole: 'Imagen entera', cropApply: 'Recortar',
+    cropThin: 'La parte conservada es demasiado estrecha.', cropLeft: 'Borde izquierdo', cropTop: 'Borde superior', cropRight: 'Borde derecho', cropBottom: 'Borde inferior', deletePicture: 'Eliminar la imagen', pictureMissing: 'Esta imagen no se puede mostrar.',
+    moveUp: 'Subir', moveDown: 'Bajar',
   },
 };
+
+/** Light enough for black words, a photocopy included. */
+export const SHADES = ['f1f5f9', 'e5e7eb', 'fef3c7', 'fde68a', 'dbeafe', 'dcfce7', 'fee2e2', 'ede9fe'] as const;
 
 /** The language of a locale, without its region: `fr-MA` is `fr`. */
 export const languageOf = (locale: string) => locale.toLowerCase().split('-')[0];

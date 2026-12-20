@@ -30,7 +30,8 @@ export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissi
   ownBar?: boolean;
 }
 
-interface Place { value: EditorDocument; editor: NDocumentEditorHandle; changes: Omit<DocumentChange, 'base'>[]; based: boolean; refused: string[]; set: (value: EditorDocument) => void; asked: string[]; stored: (() => void)[]; saves: { value: EditorDocument; answer: (kept: boolean) => void }[]; autosave?: Autosave; keep: (key: HistoryKey) => string }
+interface Place { value: EditorDocument; editor: NDocumentEditorHandle; changes: Omit<DocumentChange, 'base'>[]; based: boolean; refused: string[]; set: (value: EditorDocument) => void; asked: string[]; stored: (() => void)[]; released: string[]; saves: { value: EditorDocument; answer: (kept: boolean) => void }[]; autosave?: Autosave; keep: (key: HistoryKey) => string }
+const DOT = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const places: Record<string, Place> = {};
 let root: Root | undefined;
 
@@ -42,10 +43,10 @@ const known: EditorHost = {
 function Editor({ name, shown: { value: first, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, ...props } }: { name: string; shown: Shown }) {
   const [value, setValue] = useState(first);
   const editor = useRef<NDocumentEditorHandle>(null);
-  const [host] = useState<EditorHost>(() => ({ ...known, limits, math, ...(store ? { resolveAsset: (src: string) => (src.startsWith('stored:') || src.startsWith('data:') ? src : null) } : {}) }));
+  const [host] = useState<EditorHost>(() => ({ ...known, limits, math, ...(store ? { resolveAsset: (src: string) => (src === 'stored:gone' ? 'data:image/png;base64,AAAA' : src.startsWith('stored:') ? DOT : src.startsWith('data:') ? src : null) } : {}) }));
   const [steps, setSteps] = useState({ past: [] as EditorDocument[], future: [] as EditorDocument[] });
   const [start] = useState(() => kept && openHistory(kept.text, kept.key, host));
-  const place: Place = places[name] ??= { value, editor: null!, changes: [], based: true, refused: [], set: () => {}, asked: [], stored: [], saves: [], keep: (key: HistoryKey): string => keepHistory(places[name].editor.getHistory(), key) };
+  const place: Place = places[name] ??= { value, editor: null!, changes: [], based: true, refused: [], set: () => {}, asked: [], stored: [], released: [], saves: [], keep: (key: HistoryKey): string => keepHistory(places[name].editor.getHistory(), key) };
   place.autosave = useAutosave(value, (next) => new Promise<void>((done, failed) => { place.saves.push({ value: next, answer: (right) => (right ? done() : failed(new Error('refused'))) }); }), { ...saving, enabled: Boolean(saving) });
   place.value = value;
   place.set = (next) => flushSync(() => setValue(next));
@@ -58,7 +59,8 @@ function Editor({ name, shown: { value: first, answer = 'keep', limits, ownBar, 
           redo: () => { setSteps({ past: [...steps.past, value], future: steps.future.slice(1) }); setValue(steps.future[0]); },
         } : { ...props.history, start }}
         confirmPaste={confirm === undefined ? undefined : (notices) => { place.asked.push(...notices); return confirm; }}
-        storePicture={store ? (picture) => new Promise((done) => { place.stored.push(() => done(`stored:${picture.type}`)); }) : undefined}
+        storePicture={store ? () => new Promise((done) => { const name = `stored:${place.stored.length + 1}`; place.stored.push(() => done(name)); }) : undefined}
+        releasePicture={(src) => place.released.push(src)}
         ref={(handle) => { editor.current = handle; if (handle) place.editor = handle; }}
         toolbar={ownBar ? (state, commands) => (
           <p className="own"><input aria-label="own" /><button type="button" disabled={!state.text} onClick={() => commands.format({ color: 'c00000' })}>red {String(state.canUndo)}</button></p>

@@ -1,3 +1,4 @@
+import { textOf } from '../document/text';
 import type { TextRange } from '../text/edit';
 
 /**
@@ -42,6 +43,25 @@ function pointAt(field: HTMLElement, offset: number): [Node, number] {
   if (!node) return [field, 0];
   if (!node.firstChild) return [node.parentNode!, Array.from(node.parentNode!.childNodes).indexOf(node)];
   return [node.firstChild, Math.max(0, Math.min(node.textContent!.length, offset - Number(node.dataset.offset)))];
+}
+
+/** Where a place in the words is drawn; in an equation, all of it. */
+function caretBox(field: HTMLElement, offset: number): DOMRect {
+  const [node, at] = pointAt(field, offset);
+  const equation = (node instanceof Element ? node : node.parentElement)?.closest('.ne-frac,.ne-root,sup');
+  if (equation) return equation.getBoundingClientRect();
+  const range = field.ownerDocument.createRange();
+  range.setStart(node, at);
+  range.collapse(true);
+  return range.getClientRects()[0] ?? (node instanceof Element ? node : node.parentElement!).getBoundingClientRect();
+}
+
+/** How far across the page the caret is, when it is on the first line of the words, or the last (`down`); null on any other. */
+export function atEdgeLine(field: HTMLElement, offset: number, down: boolean): number | null {
+  const length = textOf(fieldParagraphs(field)).length;
+  const [own, edge] = [caretBox(field, offset), caretBox(field, down ? length : 0)];
+  const apart = down ? edge.top >= (own.top + own.bottom) / 2 : edge.bottom <= (own.top + own.bottom) / 2;
+  return offset !== (down ? length : 0) && apart ? null : own.left;
 }
 
 export function placeRange(field: HTMLElement, { start, end }: TextRange) {

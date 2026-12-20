@@ -1,16 +1,19 @@
 import { checkChange, type Problem } from '../document/check';
 import { DEFAULT_LIMITS, copyBlocks, defined, lockedBlocks, randomId, sameJson, type EditorHost } from '../document/host';
-import type { Block, EditorDocument, Json, TextStyle } from '../document/model';
+import { pageGeometry, type Block, type EditorDocument, type ImageBlock, type Json, type TextStyle } from '../document/model';
 import {
-  caretAt, flowOf, isCellSelection, isGapSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, settleSelection, valueOf,
+  caretAt, flowOf, isCellSelection, isGapSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, settleSelection, textAt, valueOf,
   type DocumentSelection, type Flow, type Piece,
 } from '../document/selection';
 import { caretStop } from '../document/text';
-import { cellText, cellsIn, cellsState, clearCells, formatCells, sliceCells, wholeCells, wholeTable, withCellText } from '../text/cells';
+import { cellText, cellsState, clearCells, formatCells, sliceCells, wholeCells, wholeTable, withCellText } from '../text/cells';
+import { blankTable, cellPictures } from '../text/grid';
 import { breakPage, formatText, isCharacterCommand, plainText, replaceText, sharedState, sliceText, textState, withoutLayout, type TextCommand, type TextState } from '../text/edit';
 import type { FindOptions } from '../text/find';
 import { copyPieces, putBlocks, putWords, removeRange, wordsOf, type Changed, type DocumentContent } from './content';
 import { findInDocument, replaceMatches, sameMatch, type FindMatch } from './find';
+import type { BlockPlace } from './move';
+import { changePicture, changeTable, inCell, isInCell, move, newPicture, overCells, putInCells, putPicture, type Outcome, type PictureChange, type TableChange } from './objects';
 
 export type EditorCommand =
   /**
@@ -29,9 +32,22 @@ export type EditorCommand =
   /** What follows the caret begins a new page; at the start of one that does, it no longer does. */
   | { type: 'breakPage' }
   /** Every place the words are found, or `only` that one. */
-  | { type: 'replace'; query: string; options?: FindOptions; text: string; only?: FindMatch };
+  | { type: 'replace'; query: string; options?: FindOptions; text: string; only?: FindMatch }
+  /** An empty table after what is selected, the caret in its first cell. */
+  | { type: 'insertTable'; rows: number; columns: number; header?: boolean }
+  /** A picture after what is selected, or in the cell. `ratio`: its width over its height; `width`: in millimetres, the page's at most. */
+  | { type: 'insertImage'; src: string; ratio: number; width?: number }
+  /** `blockId`: that table, wherever the selection is. */
+  | { type: 'table'; change: TableChange; blockId?: string }
+  | { type: 'picture'; change: PictureChange }
+  /**
+   * The thing selected, or `blockId`, a paragraph or a thing up (-1) or down
+   * (1), or to a place; with words selected, their paragraphs up or down.
+   * `side`: where a picture goes across the page.
+   */
+  | { type: 'move'; to: 1 | -1 | BlockPlace; blockId?: string; side?: ImageBlock['align'] };
 
-export type DocumentOperation = 'write' | 'delete' | 'paste' | 'format' | 'replace';
+export type DocumentOperation = 'write' | 'delete' | 'paste' | 'format' | 'replace' | 'insert' | 'table' | 'picture' | 'move';
 
 /**
  * Why a command changes nothing. `selection`: there is none, or what it stood
@@ -116,13 +132,43 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
     if (!replaced) return refused('limit');
     const [{ blockId, cell, start }] = matches;
     const after = start + text.length;
-    const there: DocumentSelection = cell ? { blockId, cells: { ...cell, rows: 1, columns: 1 } } : { blockId, start: after, end: after };
+    const there: DocumentSelection = cell ? { blockId, cell, start: after, end: after } : { blockId, start: after, end: after };
     return done(next, (only ? null : settleSelection({ ...document, blocks: next }, at, host)) ?? there, 'replace', { replaced, left });
   }
 
   const selection = settleSelection(document, at, host);
   if (!selection) return refused('selection');
   const unchanged: CommandResult = { status: 'unchanged', selection };
+  const context = { document, flow, host, newId };
+  const become = (outcome: Outcome): CommandResult => {
+    if (typeof outcome === 'string') return refused(outcome);
+    if (!('blocks' in outcome)) return { status: 'unchanged', selection: outcome.selection };
+    const { blocks: next, selection: where, operation, typing } = outcome;
+    return done(next, where, operation, typing ? { typing } : {});
+  };
+  switch (command.type) {
+    case 'table': return become(changeTable(context, selection, command.change, command.blockId));
+    case 'picture': return become(changePicture(context, selection, command.change));
+    case 'move': return become(move(context, selection, command));
+    case 'insertTable': case 'insertImage': {
+      const inTable = isInCell(selection) || isCellSelection(selection);
+      if (command.type === 'insertImage' && inTable) return become(putPicture(context, selection, command));
+      if (inTable) return refused('place');
+      if (command.type === 'insertTable' && !(command.rows >= 1 && command.columns >= 1 && Number.isInteger(command.rows) && Number.isInteger(command.columns))) return refused('invalid');
+      // Beside what is selected, never over it.
+      const range = isRangeSelection(selection) ? rangeIn(flow, selection) : null;
+      const caret: DocumentSelection = range ? caretAt(flow, range.to) : isTextSelection(selection) ? { ...selection, start: selection.end } : selection;
+      const rightToLeft = /^(?:ar|fa|he|ps|ur)\b/iu.test(document.language);
+      const block = command.type === 'insertImage' ? newPicture(document, 'new', command) : blankTable('new', command.rows, command.columns, rightToLeft ? 'right' : 'left');
+      if (block.kind === 'table' && command.type === 'insertTable' && command.header !== undefined) block.header = command.header;
+      const result = applyCommand(document, caret, { type: 'insertContent', content: { blocks: [block] } }, host);
+      if (result.status !== 'done') return result;
+      const before = new Set(blocks.map((item) => item.id));
+      const { id } = result.document.blocks.find((item) => item.kind === block.kind && !before.has(item.id))!;
+      return { ...result, operation: 'insert', selection: block.kind === 'image' ? chosen({ ...block, id }) : { blockId: id, cell: { row: 0, column: 0 }, start: 0, end: 0 } };
+    }
+  }
+  if (isInCell(selection)) return become(inCell(context, selection, command));
   const index = isRangeSelection(selection) || isGapSelection(selection) ? -1 : blocks.findIndex((block) => block.id === selection.blockId);
   const text = isTextSelection(selection) ? flow.text(blocks[index]) : null;
   const gap = !isGapSelection(selection) ? -1 : selection.before === null ? blocks.length : blocks.findIndex((block) => block.id === selection.before);
@@ -146,11 +192,10 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
       }
       const table = blocks[index];
       if (!isCellSelection(selection) || table.kind !== 'table') return refused('selection');
-      const area = wholeCells(table, selection.cells);
-      const [first] = cellsIn(table, area);
-      const { style } = textState(cellText(table, first), { start: 0, end: 0 });
-      const cleared = clearCells(table, area);
-      return done(blocks.with(index, withCellText(cleared, first, replaceText(cellText(cleared, first), { start: 0, end: 0 }, words, command.style ?? style))), selection, operation);
+      const { first, style, cleared } = overCells(table, selection.cells);
+      const written = withCellText(cleared, first, replaceText(cellText(cleared, first), { start: 0, end: 0 }, words, command.style ?? style));
+      const caret = { blockId: table.id, cell: first, start: words.length, end: words.length };
+      return done(blocks.with(index, written), caret, operation, typing ? { typing: `${typing}:${table.id}:${first.row}:${first.column}` } : {});
     }
 
     case 'insertContent': {
@@ -161,9 +206,10 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
       const words = wordsOf(content);
       if (isCellSelection(selection)) {
         const table = blocks[index];
-        if (!words || table.kind !== 'table') return refused('place');
-        const area = wholeCells(table, selection.cells);
-        return done(blocks.with(index, withCellText(clearCells(table, area), cellsIn(table, area)[0], words)), selection, 'paste');
+        if (table.kind !== 'table') return refused('selection');
+        const { first, cleared } = overCells(table, selection.cells);
+        const put = putInCells(document, cleared, { blockId: table.id, cell: first, start: 0, end: 0 }, content);
+        return put ? done(blocks.with(index, put.table), put.selection, 'paste') : refused('place');
       }
       // What was selected goes first, as a part of the same change.
       const opened = range && removeRange(flow, range, newId);
@@ -269,6 +315,8 @@ export function selectionState(document: EditorDocument, at: DocumentSelection |
   if (!selection) return null;
   if (isGapSelection(selection)) return { style: {}, paragraph: {} };
   const flow = flowOf(document, host);
+  if (isPictureSelection(selection)) return null;
+  if (isTextSelection(selection) && selection.cell) { const text = textAt(flow, selection); return text && textState(text, selection); }
   const pieces = reached(flow, selection);
   const worded = ({ block, start, end }: Piece) => {
     const words = flow.text(block);
@@ -312,7 +360,14 @@ export function copySelection(document: EditorDocument, at: DocumentSelection | 
   }
   const block = flow.blocks.find((item) => item.id === selection.blockId);
   if (isCellSelection(selection)) return block?.kind === 'table' ? { content: { blocks: [sliceCells(block, wholeCells(block, selection.cells))] }, left: 0 } : null;
-  const text = flow.text(block);
+  if (isPictureSelection(selection)) {
+    const own = block?.kind === 'table' ? cellPictures(block, selection.cell)[selection.picture] : undefined;
+    if (!own) return null;
+    const { textWidth } = pageGeometry(document.page);
+    const image: ImageBlock = { id: 'picture', kind: 'image', src: own.src, ratio: own.ratio, width: Math.min(100, Math.max(0.1, (own.width * 100) / textWidth)), align: own.align ?? 'center' };
+    return { content: { blocks: [image] }, left: 0 };
+  }
+  const text = textAt(flow, selection);
   if (!text || selection.start === selection.end) return null;
   const words = sliceText(text, selection);
   const bare = words.paragraphs.reduce((next, _, index) => withoutLayout(next, index, ['annotations', 'pageBreak']), words);

@@ -2,6 +2,20 @@
 
 ## 0.1.0 - unreleased
 
+- Tables made and changed: rows, columns, merged cells, a header row, sizes,
+  shading and borders. Each cell is written in as a text is, with pictures over
+  and under its words.
+- Pictures put in from a file, sized, set at a side or beside the words, and
+  cropped without losing any of them.
+- Tables, pictures, a host's blocks and paragraphs moved by dragging or by keys,
+  by mouse and touch, each as one step.
+- The commands `insertTable`, `insertImage`, `table`, `picture` and `move`, the
+  selections inside a cell, `tableState` and `pictureState`.
+- `loadAsset` gives a picture's bytes and size, `EditorHost.loadAsset` those of
+  the host's own, and `releasePicture` says when a stored one is no longer held.
+  `blob:` and `file:` addresses are never kept in a document.
+- The arrows leave a text or a cell from its first or last line, as far across
+  the page as they were.
 - Selections over several blocks, of a whole block and of a table's cells, by
   mouse, keys and touch. Typing, formatting, cutting and pasting act on all of
   it as one step.
@@ -17,8 +31,7 @@
   (`EditorHost.math`). `onRefused` receives a `reason` with its problems.
 - A page drawn on a server takes no typing until its scripts run.
 - `najm-editor/react`: `NDocumentEditor` writes and formats a document's texts,
-  with undo, redo, input methods and a read-only view. It draws tables and
-  pictures without editing them yet. Its document is the host's, which can
+  with undo, redo, input methods and a read-only view. Its document is the host's, which can
   refuse any change. `najm-editor/styles.css` is its look.
 - Several editors on a page share nothing: caret, history and listeners belong
   to each one.

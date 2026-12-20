@@ -16,13 +16,19 @@ export interface EditorCommands {
   run: (command: EditorCommand) => boolean;
   /** Takes the selection a paragraph or a thing further; a tap on the sheet then brings its end there. */
   selectMore: () => boolean;
+  /** A step wider (1) or narrower (-1), taller or shorter: the column or row selected, or the picture. */
+  resize: (by: { width?: 1 | -1; height?: 1 | -1 }) => boolean;
+  /** A picture's file put after what is selected, or in the cell. False when it cannot be read or put there. */
+  insertPicture: (file: Blob) => Promise<boolean>;
+  /** Asks for a new table's size, a picture's file, or the part of the picture selected to keep. */
+  open: (what: 'table' | 'picture' | 'crop') => void;
   /** Opens the search, or shows what it finds next; with `replace`, the words to put in too. */
   find: (options?: { replace?: boolean }) => void;
 }
 
 /** The editor's small bar. A host may draw its own from the same state and commands. */
 export function Toolbar({ state, commands, messages: m, find }: { state: EditorState; commands: EditorCommands; messages: EditorMessages; find: boolean }) {
-  const { text } = state;
+  const { text, selection } = state;
   const { style = {}, paragraph = {} } = text ?? {};
   const button = (label: string, content: ReactNode, run: () => void, { pressed, enabled = Boolean(text) }: { pressed?: boolean; enabled?: boolean } = {}) => (
     // Pressed without taking the focus from the words it is for.
@@ -61,7 +67,11 @@ export function Toolbar({ state, commands, messages: m, find }: { state: EditorS
         </select>
       </span>
       <span>
-        {button(m.selectMore, ICONS.more, commands.selectMore, { enabled: Boolean(state.selection) })}
+        {button(m.insertTable, ICONS.table, () => commands.open('table'), { enabled: Boolean(selection) && !state.table })}
+        {button(m.insertPicture, ICONS.picture, () => commands.open('picture'), { enabled: Boolean(selection) })}
+      </span>
+      <span>
+        {button(m.selectMore, ICONS.more, commands.selectMore, { enabled: Boolean(selection) })}
         {find && button(m.find, ICONS.find, () => commands.find(), { enabled: true })}
       </span>
     </div>

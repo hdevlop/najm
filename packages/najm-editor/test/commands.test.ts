@@ -133,10 +133,11 @@ describe('cells', () => {
     expect(reason(applyCommand(doc(table), cells(1, 1), { type: 'delete' }, host))).toBe('unchanged');
   });
 
-  it('are copied as a table, and take words only', () => {
+  it('are copied as a table, and put over as many others', () => {
     const { content } = copySelection(doc(table), cells(0, 1, 2, 1))!;
     expect((content.blocks[0] as TableBlock).rows).toEqual([['deux'], ['']]);
-    expect(reason(applyCommand(doc(table), cells(0, 0), { type: 'insertContent', content }, host))).toBe('place');
+    expect((done(doc(table), cells(0, 0), { type: 'insertContent', content }).document.blocks[0] as TableBlock).rows).toEqual([['deux', 'deux'], ['', '']]);
+    expect(reason(applyCommand(doc(table), cells(1, 0), { type: 'insertContent', content }, host))).toBe('place');
     const pasted = done(doc(table), cells(1, 1), { type: 'insertContent', content: { blocks: [text('x', ['quatre'])], cut: { start: true, end: true } } });
     expect((pasted.document.blocks[0] as TableBlock).rows[1]).toEqual(['trois', 'quatre']);
   });

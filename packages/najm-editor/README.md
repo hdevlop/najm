@@ -4,10 +4,10 @@ A Word-style document editor for any application. It is being extracted step by
 step from the exam editor of School, where it is in use.
 
 **Not published yet.** The package is private until its first release is
-decided. Today its React editor writes and formats texts, selects, copies,
-pastes and replaces across blocks, and looks for words. Tables and pictures are
-pasted, formatted and deleted, but have no tools of their own yet. Pages,
-printing and Word files are still to come.
+decided. Today its React editor writes and formats texts, makes and changes
+tables and pictures, moves what is on the page, selects, copies, pastes and
+replaces across blocks, and looks for words. Pages, printing and Word files are
+still to come.
 
 ## The editor
 
@@ -49,7 +49,8 @@ receives the next one with what was done (`operation`, `base`, `selection`).
 | `fonts` | The CSS of each font name your documents use. |
 | `find` | `false` leaves Ctrl+F and Ctrl+H to the browser. |
 | `history` | `steps` kept (100), the `pause` that parts two stretches of typing (1000 ms) and the steps to `start` from. Or `{ undo, redo, canUndo, canRedo }` of a host that keeps the steps itself. |
-| `storePicture` | Puts a pasted picture in your own store and gives its `src`. Without it, the picture is in the document. |
+| `storePicture` | Puts a pasted or chosen picture in your own store and gives its `src`. Without it, the picture is in the document. |
+| `releasePicture` | Told of a `src` from `storePicture` that nothing holds any more: not the document, a step to undo or redo, nor the last copy. |
 | `confirmPaste` | Answers for a paste that loses something. Without it, the editor asks. |
 
 A `ref` gives `focus`, `undo`, `redo`, `format`, `insertText`, `run` (any
@@ -61,6 +62,15 @@ Ctrl+M for the indent, Ctrl+Space for plain words, Ctrl+Enter for a new page,
 Shift+Enter for a soft break, Ctrl+F and Ctrl+H to find and replace, Ctrl+Shift+V
 for words alone. Ctrl+A takes a text, and again the whole document. They work
 with the Arabic layout on.
+
+| In a table, or on a picture | |
+| --- | --- |
+| Tab, Shift+Tab | The next cell, the one before. After the last, a new row. |
+| Arrows | From a cell's edge to the next cell, and out of the table. With Shift, over several cells. |
+| Escape | Out of the table, after it. |
+| Alt+↑, Alt+↓ | Moves the table or the picture past a paragraph. Alt+Shift moves paragraphs too. |
+| Alt+Shift+←, Alt+Shift+→ | A narrower or wider column, or picture. |
+| Alt+F10 | To the tools of the table or picture. Escape comes back. |
 
 **Looks** are CSS variables on the editor or above it: `--ne-font`, `--ne-size`,
 `--ne-line-height` and `--ne-gap` for the words, `--ne-ink` and `--ne-paper`
@@ -82,6 +92,23 @@ checked and, when something would be lost, agreed to. Cancelled, failed or too
 late, it leaves the document and its steps alone. Nothing a clipboard says is
 taken for a document. A copy keeps a host's own blocks within one page for half
 an hour; in another tab or program it is words, tables and pictures.
+
+### Tables and pictures
+
+The bar inserts them. With one selected, its tools stand at the foot of the
+editor: rows and columns, merged cells, a header row, widths and heights,
+shading and borders; a picture's size, side, crop, and words beside it. A cell
+holds words as a text does, with pictures over and under them.
+
+A table or a picture is dragged by its grip, and a line shows where it goes. A
+mouse takes a line between two columns or under a row, and a finger the grips
+of the cell the caret is in. Each drag is one step, and Escape gives it up.
+Everything dragged has a button and keys too. With a `toolbar` of your own,
+`state.table` and `state.picture` say what is selected, and `commands` has
+`resize`, `insertPicture` and `open('table' | 'picture' | 'crop')`.
+
+A crop keeps the whole picture: only what is shown changes. One that cannot be
+shown says so in its place, and is kept as it is.
 
 ### Saving
 
@@ -118,10 +145,13 @@ if (result.status === 'done') save(result.document);
 ```
 
 - A selection is words of one text (`{ blockId, start, end }`), a range over
-  blocks, cells (`{ blockId, cells }`) or a place where a text would begin
-  (`{ before }`).
+  blocks, cells (`{ blockId, cells }`), words of a cell (`{ blockId, cell, start,
+  end }`), a picture in one (`{ blockId, cell, picture }`) or a place where a
+  text would begin (`{ before }`).
 - The commands are `insertText`, `insertContent`, `delete`, `format`,
-  `breakParagraph`, `breakPage` and `replace`.
+  `breakParagraph`, `breakPage`, `replace`, `insertTable`, `insertImage`,
+  `table`, `picture` and `move`.
+- `tableState` and `pictureState` say what a table's tools or a picture's show.
 - `findInDocument`, `copySelection`, `clipboardText`, `selectAll`,
   `stepSelection` and `recordStep`, `undoStep`, `redoStep` are what the editor
   itself uses.
@@ -189,6 +219,10 @@ const host: EditorHost = {
   annotations: { 'invoice.due': (value) => (typeof value === 'string' ? [] : [{ message: 'must be a day' }]) },
   limits: { blocks: 300 },
   resolveAsset: (src) => (src.startsWith('asset:') ? `/files/${src.slice(6)}` : null),
+  loadAsset: async (src) => {
+    const answer = await fetch(`/files/${src.slice(6)}`);
+    return { mediaType: answer.headers.get('content-type')!, bytes: new Uint8Array(await answer.arrayBuffer()) };
+  },
   newId: () => crypto.randomUUID(),
 };
 ```
@@ -206,7 +240,12 @@ const host: EditorHost = {
   does to it (`format`) and its words in a copy (`text`).
 - **`math: false`** leaves « 3/4 » and « x^2 » as typed, for ordinary prose.
 - **Pictures** are `data:` URLs of PNG, JPEG or WebP unless `resolveAsset` says
-  otherwise.
+  otherwise. A `blob:` or `file:` address is always refused: it would mean
+  nothing once the page is closed. Keep no link that expires either.
+- **A picture's bytes** come from `loadAsset(src, host)`, with its type and its
+  size in pixels. It reads `data:` URLs itself, asks the host's `loadAsset` for
+  the rest, and throws when one cannot be given: before an export, not after.
+  `assetsIn(block)` lists the pictures a block holds.
 
 ### Changing the format
 

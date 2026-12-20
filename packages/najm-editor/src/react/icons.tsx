@@ -8,5 +8,12 @@ export const ICONS = {
   indent: icon('M2 3h12M8 6.5h6M8 10h6M2 13.5h12M2 6l2.5 2.2L2 10.5'), outdent: icon('M2 3h12M8 6.5h6M8 10h6M2 13.5h12M4.5 6 2 8.2l2.5 2.3'),
   more: icon('M2 3h12M2 6.5h12M8 10v4.5M5.5 12.2 8 14.5l2.5-2.3'), find: icon('M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9M10.5 10.5 14 14'),
   up: icon('m3.5 10 4.5-4.5 4.5 4.5'), down: icon('m3.5 6 4.5 4.5L12.5 6'), close: icon('m4 4 8 8M12 4l-8 8'),
+  table: icon('M2 3h12v10H2zM2 6.5h12M2 9.8h12M6 3v10M10 3v10'), picture: icon('M2 3h12v10H2zM2 11l3.5-3.5L9 11l2-2 3 3M10.5 6h.01'), remove: icon('M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9'),
+  rowAbove: icon('M2 9h12v4.5H2zM8 1.8v5M5.5 4.3h5'), rowBelow: icon('M2 2.5h12V7H2zM8 9.2v5M5.5 11.7h5'), columnBefore: icon('M9.5 2H14v12H9.5zM1.5 8h5.4M4.2 5.4v5.2'), columnAfter: icon('M2 2h4.5v12H2zM9 8h5.4M11.7 5.4v5.2'),
+  deleteRow: icon('M2 2.5h12V7H2zM6 10l4 4M10 10l-4 4'), deleteColumn: icon('M2 2h4.5v12H2zM9.5 6l4 4M13.5 6l-4 4'),
+  merge: icon('M2 3h12v10H2zM4.5 8h2.2M5.6 6.6 7 8 5.6 9.4M11.5 8H9.3M10.4 6.6 9 8l1.4 1.4'), split: icon('M2 3h12v10H2zM8 3v10M8 8H4.5m1.3-1.3L4.5 8l1.3 1.3M8 8h3.5m-1.3-1.3L11.5 8l-1.3 1.3'),
+  narrower: icon('M2 3v10M14 3v10M4 8h3M5.6 6.4 7.2 8 5.6 9.6M12 8H9m1.4-1.6L8.8 8l1.6 1.6'), wider: icon('M8 3v10M6.5 8h-5m1.6-1.6L1.5 8l1.6 1.6M9.5 8h5m-1.6-1.6L14.5 8l-1.6 1.6'), even: icon('M2 3h12v10H2zM6 3v10M10 3v10'),
+  shorter: icon('M3 2h10M3 14h10M8 4v3M6.4 5.6 8 7.2l1.6-1.6M8 12V9m-1.6 1.4L8 8.8l1.6 1.6'), taller: icon('M3 8h10M8 6.5v-5M6.4 3.1 8 1.5l1.6 1.6M8 9.5v5m-1.6-1.6L8 14.5l1.6-1.6'), auto: icon('M3 2h10M3 14h10M5.5 11 8 5l2.5 6M6.3 9.2h3.4'),
+  header: icon('M2 3h12v10H2zM2 4.2h12M2 5.4h12M2 6.6h12M8 6.6V13'), below: icon('M2 2.5h12M2 5.5h8M4 8.5h8v5H4z'), wrap: icon('M2 3h6v6H2zM10.5 3.5H14M10.5 6H14M10.5 8.5H14M2 12h12'), crop: icon('M4.5 1.5v10h10M1.5 4.5h10v10'),
   ltr: icon('M11 2H7a2.5 2.5 0 0 0 0 5h1M8 2v7M11 2v7M3 12.5h10m-2.5-2 2.5 2-2.5 2'), rtl: icon('M11 2H7a2.5 2.5 0 0 0 0 5h1M8 2v7M11 2v7M13 12.5H3m2.5-2-2.5 2 2.5 2'),
 };
