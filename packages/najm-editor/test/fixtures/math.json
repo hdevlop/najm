@@ -1,0 +1,570 @@
+[
+ {
+  "text": "3/4",
+  "tokens": [
+   {
+    "kind": "fraction",
+    "start": 0,
+    "end": 3,
+    "num": {
+     "start": 0,
+     "end": 1,
+     "grouped": false,
+     "inner": []
+    },
+    "den": {
+     "start": 2,
+     "end": 3,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "(x+1)/2",
+  "tokens": [
+   {
+    "kind": "fraction",
+    "start": 0,
+    "end": 7,
+    "num": {
+     "start": 0,
+     "end": 5,
+     "grouped": true,
+     "inner": []
+    },
+    "den": {
+     "start": 6,
+     "end": 7,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "س^2 + 5",
+  "tokens": [
+   {
+    "kind": "power",
+    "start": 1,
+    "end": 3,
+    "exponent": {
+     "start": 2,
+     "end": 3,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "12 - 5",
+  "tokens": []
+ },
+ {
+  "text": "١/٢",
+  "tokens": [
+   {
+    "kind": "fraction",
+    "start": 0,
+    "end": 3,
+    "num": {
+     "start": 0,
+     "end": 1,
+     "grouped": false,
+     "inner": []
+    },
+    "den": {
+     "start": 2,
+     "end": 3,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "2025 - 2026",
+  "tokens": []
+ },
+ {
+  "text": "Calcule 3/4 + (x+1)/(x−1) = ?",
+  "tokens": [
+   {
+    "kind": "fraction",
+    "start": 8,
+    "end": 11,
+    "num": {
+     "start": 8,
+     "end": 9,
+     "grouped": false,
+     "inner": []
+    },
+    "den": {
+     "start": 10,
+     "end": 11,
+     "grouped": false,
+     "inner": []
+    }
+   },
+   {
+    "kind": "fraction",
+    "start": 14,
+    "end": 25,
+    "num": {
+     "start": 14,
+     "end": 19,
+     "grouped": true,
+     "inner": []
+    },
+    "den": {
+     "start": 20,
+     "end": 25,
+     "grouped": true,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "√((x^2+1)/(2)) + ∛8",
+  "tokens": [
+   {
+    "kind": "root",
+    "start": 0,
+    "end": 14,
+    "radicand": {
+     "start": 1,
+     "end": 14,
+     "grouped": true,
+     "inner": [
+      {
+       "kind": "fraction",
+       "start": 2,
+       "end": 13,
+       "num": {
+        "start": 2,
+        "end": 9,
+        "grouped": true,
+        "inner": [
+         {
+          "kind": "power",
+          "start": 4,
+          "end": 6,
+          "exponent": {
+           "start": 5,
+           "end": 6,
+           "grouped": false,
+           "inner": []
+          }
+         }
+        ]
+       },
+       "den": {
+        "start": 10,
+        "end": 13,
+        "grouped": true,
+        "inner": []
+       }
+      }
+     ]
+    }
+   },
+   {
+    "kind": "root",
+    "start": 17,
+    "end": 19,
+    "radicand": {
+     "start": 18,
+     "end": 19,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "u_n + u_(n+1) = CO_2",
+  "tokens": [
+   {
+    "kind": "index",
+    "start": 1,
+    "end": 3,
+    "index": {
+     "start": 2,
+     "end": 3,
+     "grouped": false,
+     "inner": []
+    }
+   },
+   {
+    "kind": "index",
+    "start": 7,
+    "end": 13,
+    "index": {
+     "start": 8,
+     "end": 13,
+     "grouped": true,
+     "inner": []
+    }
+   },
+   {
+    "kind": "index",
+    "start": 18,
+    "end": 20,
+    "index": {
+     "start": 19,
+     "end": 20,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "10^(−3) + 10^-3 + a^n",
+  "tokens": [
+   {
+    "kind": "power",
+    "start": 2,
+    "end": 7,
+    "exponent": {
+     "start": 3,
+     "end": 7,
+     "grouped": true,
+     "inner": []
+    }
+   },
+   {
+    "kind": "power",
+    "start": 12,
+    "end": 15,
+    "exponent": {
+     "start": 13,
+     "end": 15,
+     "grouped": false,
+     "inner": []
+    }
+   },
+   {
+    "kind": "power",
+    "start": 19,
+    "end": 21,
+    "exponent": {
+     "start": 20,
+     "end": 21,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "احسب 3/4 − 1/2 = ؟",
+  "tokens": [
+   {
+    "kind": "fraction",
+    "start": 5,
+    "end": 8,
+    "num": {
+     "start": 5,
+     "end": 6,
+     "grouped": false,
+     "inner": []
+    },
+    "den": {
+     "start": 7,
+     "end": 8,
+     "grouped": false,
+     "inner": []
+    }
+   },
+   {
+    "kind": "fraction",
+    "start": 11,
+    "end": 14,
+    "num": {
+     "start": 11,
+     "end": 12,
+     "grouped": false,
+     "inner": []
+    },
+    "den": {
+     "start": 13,
+     "end": 14,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "احسب س^2 + 5 ثم س_1 + 2/3",
+  "tokens": [
+   {
+    "kind": "power",
+    "start": 6,
+    "end": 8,
+    "exponent": {
+     "start": 7,
+     "end": 8,
+     "grouped": false,
+     "inner": []
+    }
+   },
+   {
+    "kind": "index",
+    "start": 17,
+    "end": 19,
+    "index": {
+     "start": 18,
+     "end": 19,
+     "grouped": false,
+     "inner": []
+    }
+   },
+   {
+    "kind": "fraction",
+    "start": 22,
+    "end": 25,
+    "num": {
+     "start": 22,
+     "end": 23,
+     "grouped": false,
+     "inner": []
+    },
+    "den": {
+     "start": 24,
+     "end": 25,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "احسب ٣/٤، ثم ١/٢.",
+  "tokens": [
+   {
+    "kind": "fraction",
+    "start": 5,
+    "end": 8,
+    "num": {
+     "start": 5,
+     "end": 6,
+     "grouped": false,
+     "inner": []
+    },
+    "den": {
+     "start": 7,
+     "end": 8,
+     "grouped": false,
+     "inner": []
+    }
+   },
+   {
+    "kind": "fraction",
+    "start": 13,
+    "end": 16,
+    "num": {
+     "start": 13,
+     "end": 14,
+     "grouped": false,
+     "inner": []
+    },
+    "den": {
+     "start": 15,
+     "end": 16,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "من 2025 - 2026 ثم ٣ + ٤",
+  "tokens": []
+ },
+ {
+  "text": "التمرين 1: 3/4 kg + 1/2 kg",
+  "tokens": [
+   {
+    "kind": "fraction",
+    "start": 11,
+    "end": 14,
+    "num": {
+     "start": 11,
+     "end": 12,
+     "grouped": false,
+     "inner": []
+    },
+    "den": {
+     "start": 13,
+     "end": 14,
+     "grouped": false,
+     "inner": []
+    }
+   },
+   {
+    "kind": "fraction",
+    "start": 20,
+    "end": 23,
+    "num": {
+     "start": 20,
+     "end": 21,
+     "grouped": false,
+     "inner": []
+    },
+    "den": {
+     "start": 22,
+     "end": 23,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "1) 3/4 + 1/2 = ____",
+  "tokens": [
+   {
+    "kind": "fraction",
+    "start": 3,
+    "end": 6,
+    "num": {
+     "start": 3,
+     "end": 4,
+     "grouped": false,
+     "inner": []
+    },
+    "den": {
+     "start": 5,
+     "end": 6,
+     "grouped": false,
+     "inner": []
+    }
+   },
+   {
+    "kind": "fraction",
+    "start": 9,
+    "end": 12,
+    "num": {
+     "start": 9,
+     "end": 10,
+     "grouped": false,
+     "inner": []
+    },
+    "den": {
+     "start": 11,
+     "end": 12,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "le 2021/06/12, 3,4/5 et 1/ 345",
+  "tokens": [
+   {
+    "kind": "fraction",
+    "start": 15,
+    "end": 20,
+    "num": {
+     "start": 15,
+     "end": 18,
+     "grouped": false,
+     "inner": []
+    },
+    "den": {
+     "start": 19,
+     "end": 20,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "fichier_2, nom_de, ____ et ____(a)",
+  "tokens": []
+ },
+ {
+  "text": "90 km/h et m/s",
+  "tokens": []
+ },
+ {
+  "text": "sin 30° = 1/2",
+  "tokens": [
+   {
+    "kind": "fraction",
+    "start": 10,
+    "end": 13,
+    "num": {
+     "start": 10,
+     "end": 11,
+     "grouped": false,
+     "inner": []
+    },
+    "den": {
+     "start": 12,
+     "end": 13,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "75 000 + 2 1/3 = ……",
+  "tokens": [
+   {
+    "kind": "fraction",
+    "start": 11,
+    "end": 14,
+    "num": {
+     "start": 11,
+     "end": 12,
+     "grouped": false,
+     "inner": []
+    },
+    "den": {
+     "start": 13,
+     "end": 14,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "(a",
+  "tokens": []
+ },
+ {
+  "text": "3/",
+  "tokens": []
+ },
+ {
+  "text": "^2",
+  "tokens": [
+   {
+    "kind": "power",
+    "start": 0,
+    "end": 2,
+    "exponent": {
+     "start": 1,
+     "end": 2,
+     "grouped": false,
+     "inner": []
+    }
+   }
+  ]
+ },
+ {
+  "text": "",
+  "tokens": []
+ }
+]

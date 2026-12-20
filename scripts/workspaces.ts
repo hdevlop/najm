@@ -33,6 +33,9 @@ export const PACKAGE_TARGETS: PackageTarget[] = [
   // After najm-next, najm-database and najm-auth: it builds on their published
   // PWA, replica and offline-access entries.
   { name: 'najm-offline', workspace: 'packages/najm-offline' },
+  // Depends on no other package. Private until its first release is decided:
+  // it is built and tested here, and publish-all passes over it.
+  { name: 'najm-editor', workspace: 'packages/najm-editor' },
 ];
 
 export const TEST_TARGETS: PackageTarget[] = [

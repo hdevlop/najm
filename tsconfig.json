@@ -31,6 +31,7 @@
       "najm-database/sync/client": ["./packages/najm-database/src/sync/client.ts"],
       "najm-database/sync/server": ["./packages/najm-database/src/sync/server.ts"],
       "najm-database/sync/pg": ["./packages/najm-database/src/sync/pg.ts"],
+      "najm-editor": ["./packages/najm-editor/src"],
       "najm-email": ["./packages/najm-email/src"],
       "najm-event": ["./packages/najm-event/src"],
       "najm-guard": ["./packages/najm-guard/src"],

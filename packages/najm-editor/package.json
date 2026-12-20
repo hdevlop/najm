@@ -1,0 +1,46 @@
+{
+  "name": "najm-editor",
+  "version": "0.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Word-style document editor for any application: a portable document core, with its React editor and Word conversion to follow",
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "rimraf dist && tsup",
+    "dev": "tsup --watch",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
+    "lint": "bun run typecheck",
+    "test": "bun test ./test",
+    "clean": "rimraf dist"
+  },
+  "keywords": [
+    "najm",
+    "editor",
+    "document",
+    "word",
+    "rtl",
+    "math"
+  ],
+  "author": "Hicham Jebara",
+  "devDependencies": {
+    "rimraf": "^6.0.1",
+    "tsup": "^8.5.1",
+    "typescript": "^5.9.3"
+  }
+}

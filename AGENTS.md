@@ -12,6 +12,7 @@
 - Core framework: `packages/najm-core`; `packages/najm-api` is the app-facing aggregate re-export surface.
 - Plugins: `najm-guard`, `najm-validation`, `najm-cache`, `najm-rate`, `najm-cors`, `najm-cookies`, `najm-i18n`, `najm-mcp`, `najm-event`, `najm-database`, `najm-storage`, `najm-email`, `najm-auth`, `najm-rag`, `najm-chatbot`, `najm-whatsapp`.
 - Tooling/UI: `najm-cli`, `najm-kit`, `najm-next`.
+- Documents: `najm-editor`, the Word-style editor being extracted from School. Its root entry is portable: no DOM, React, runtime global or dependency, which its tests check. Private until its first release, so `publish:all` skips it and the API snapshot does not list it.
 - Apps: `apps/playground` is the real integration harness; `apps/website` is docs; `apps/theme-studio` is the theme studio.
 - RAG Studio: `ragStudio()` (`packages/najm-rag/src/studio`) serves the admin API; the React UI lives in `packages/najm-rag/src/studio-ui` and ships as `najm-rag/studio` + `najm-rag/studio/styles.css`, mirroring `najm-storage/studio`. The playground mounts it at `/rag-studio`. The studio UI has its own `src/studio-ui/tsconfig.json` (strictNullChecks, required by TanStack Router).
 - Package source entrypoints are `packages/*/src/index.ts`; update these plus `package.json` `exports`, `tsup.config.ts`, and root `tsconfig.json` paths/references when changing public surfaces.
