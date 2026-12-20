@@ -4,7 +4,7 @@
   "private": true,
   "license": "MIT",
   "type": "module",
-  "description": "Word-style document editor for any application: a portable document core and its React editor, with Word conversion to follow",
+  "description": "Word-style document editor for any application: a portable document core, its React editor and Word conversion",
   "files": [
     "dist",
     "README.md",
@@ -25,6 +25,11 @@
       "types": "./dist/react.d.ts",
       "import": "./dist/react.js",
       "default": "./dist/react.js"
+    },
+    "./docx": {
+      "types": "./dist/docx.d.ts",
+      "import": "./dist/docx.js",
+      "default": "./dist/docx.js"
     },
     "./styles.css": {
       "types": "./dist/styles.css.d.ts",
@@ -50,6 +55,9 @@
     "math"
   ],
   "author": "Hicham Jebara",
+  "dependencies": {
+    "fflate": "^0.8.3"
+  },
   "peerDependencies": {
     "react": ">=18.2.0 <20",
     "react-dom": ">=18.2.0 <20"

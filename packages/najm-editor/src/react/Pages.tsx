@@ -1,4 +1,5 @@
 import { forwardRef, memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { directionOf } from '../document/direction';
 import { checkDocument } from '../document/check';
 import type { EditorHost } from '../document/host';
 import { pageGeometry, type DocumentPage, type EditorDocument, type TableBlock, type TextBlock } from '../document/model';
@@ -6,7 +7,7 @@ import { PX_MM, pageNumber, type PageRoom } from '../page/sheet';
 import { tablePart } from '../text/grid';
 import { ImageView, TableView, UnknownView, type PictureWords } from './blocks';
 import { SHEET_GAP, blocksOn, layPages, type Laid, type Measured, type PageProblem, type PageSlice } from './measure';
-import { directionOf, messagesFor, type EditorMessages } from './messages';
+import { messagesFor, type EditorMessages } from './messages';
 import { printSheets } from './print';
 import { TextContent, fontFamily, type ContentOptions, type FontStacks } from './TextContent';
 

@@ -1,0 +1,222 @@
+import { encodeAsset, pictureSize, type Asset, type AssetBytes } from '../document/assets';
+import { checkDocument } from '../document/check';
+import { directionOf } from '../document/direction';
+import { DEFAULT_LIMITS, randomId, resolveAsset, type EditorHost } from '../document/host';
+import { SCHEMA_VERSION, pageGeometry, type DocumentPage, type EditorDocument, type ImageCrop } from '../document/model';
+import { BlockWriter, toBlocks, usualLook, type PictureUse, type Ready } from './blocks';
+import { DEFAULT_DOCX_LIMITS, DocxError, excerpt, groupNotices, share, stopIfCancelled, work, type DocxLimits, type DocxNotice, type DocxNoticeKind, type Steps, type WorkOptions } from './common';
+import { DocumentReader, complexScript, isParagraph, type Entry, type GapKind, type Note, type PictureLookup } from './reader';
+import { withTurn, type Turn } from '../document/plain';
+import { otherSheet, pageOf, pageSections, sheetOfSection } from './page';
+import { OWN, USUAL, readLists, readStyles, readTheme, type Styles } from './styles';
+import { child, elements, find, onOff, parsePart, type XmlNode } from './xml';
+import { listFiles, refuseOther, unpack, type PackedFile } from './zip';
+
+/** A picture of the file once the host has read it: its bytes, or a reference of its own. */
+export type PreparedPicture = AssetBytes | string | null;
+/** Where a picture goes: how wide it is shown, in millimetres. `crop`: cut from it for good, for a cell's picture keeps nothing out of sight. */
+export interface PictureWanted { width: number; crop?: ImageCrop }
+
+export interface ImportOptions extends WorkOptions {
+  /** What the document it makes must suit: its limits, the pictures it takes, its ids, its mathematics. */
+  host?: EditorHost;
+  /**
+   * The document the blocks go into. They are then read in its language and
+   * for its sheet, and its page, language and defaults stay. None: a document
+   * of its own, with the file's.
+   */
+  into?: Pick<EditorDocument, 'language' | 'page' | 'defaults'>;
+  limits?: Partial<DocxLimits>;
+  /**
+   * A picture made ready to keep: drawn again smaller, or stored by the host.
+   * Null leaves it out. None: PNG, JPEG and WebP pictures are kept as they
+   * are in the document itself, when they are not too large for it.
+   */
+  preparePicture?: (picture: Asset, wanted: PictureWanted) => PreparedPicture | Promise<PreparedPicture>;
+  /** What is written where something cannot be drawn: « […] ». */
+  mark?: (kind: GapKind) => string;
+}
+/** A picture the document refers to, by the `src` it has there. */
+export type ImportedAsset = Asset & { src: string };
+export interface ImportedDocx {
+  /** A proposal: nothing is changed until the application puts it, or its blocks, in its own document. */
+  document: EditorDocument;
+  assets: ImportedAsset[];
+  notices: DocxNotice[];
+}
+
+const RELATED = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+const MACRO = /(?:^|\/)vbaProject\.bin$|macroEnabled/iu;
+const PICTURE_TYPES: Readonly<Record<string, string>> = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', jpe: 'image/jpeg', jfif: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', webp: 'image/webp' };
+
+/** The relationships of a part: what each id names, in the file or out of it. */
+function relationsOf(root: XmlNode | undefined, from: string) {
+  return new Map(elements(find(root, 'Relationships')).map((node) => {
+    const target = node.attrs.Target ?? '';
+    const path = (target.startsWith('/') ? target.slice(1) : `${from.slice(0, from.lastIndexOf('/') + 1)}${target}`).split('/')
+      .reduce<string[]>((parts, part) => (part === '..' ? parts.slice(0, -1) : part === '.' ? parts : [...parts, part]), []).join('/');
+    return [node.attrs.Id, { type: (node.attrs.Type ?? '').replace('http://purl.oclc.org/ooxml/officeDocument/relationships', RELATED), path, external: node.attrs.TargetMode === 'External' }] as const;
+  }));
+}
+const related = (kind: string) => `${RELATED}/${kind}`;
+
+type ReadFile = { entries: Entry[]; notes: (Note | { kind: DocxNoticeKind; near: string })[]; page: DocumentPage; rtl: boolean; styles: Styles; pictures: PackedPicture[] };
+type PackedPicture = { file: PackedFile; mediaType: string; turn?: Turn };
+
+/** The file read up to its pictures, which are only looked for. */
+function* readFile(bytes: Uint8Array, limits: DocxLimits, host: EditorHost, mark: (kind: GapKind) => string): Steps<ReadFile> {
+  if (bytes.byteLength > limits.fileBytes) throw new DocxError('tooLarge');
+  refuseOther(bytes);
+  const files = listFiles(bytes, limits);
+  if (Array.from(files.keys()).some((name) => MACRO.test(name))) throw new DocxError('macro');
+  /** A part of the file, read in its share of the work. */
+  function* part(name: string | undefined, from: number, to = from): Steps<XmlNode | undefined> {
+    const file = name === undefined ? undefined : files.get(name);
+    if (!file) return undefined;
+    if (file.size > limits.partBytes) throw new DocxError('tooLarge');
+    const content = yield* share(unpack(bytes, file), from, from + (to - from) / 4);
+    return yield* share(parsePart(content, limits), from + (to - from) / 4, to);
+  }
+  const types = yield* part('[Content_Types].xml', 0);
+  if (types && elements(find(types, 'Types')).some((node) => MACRO.test(node.attrs.ContentType ?? ''))) throw new DocxError('macro');
+  // Word names its main part as it likes: « word/document.xml », and online « word/document2.xml ».
+  const main = Array.from(relationsOf(yield* part('_rels/.rels', 0), '').values()).find((item) => item.type === related('officeDocument') && !item.external)?.path ?? 'word/document.xml';
+  const folder = main.slice(0, main.lastIndexOf('/') + 1);
+  const relations = relationsOf(yield* part(`${folder}_rels/${main.slice(folder.length)}.rels`, 0), main);
+  const named = (kind: string) => Array.from(relations.values()).find((item) => item.type === related(kind) && !item.external)?.path ?? `${folder}${kind === 'theme' ? 'theme/theme1' : kind}.xml`;
+  const body = find(yield* part(main, 0, 0.4), 'w:body');
+  if (!body) throw new DocxError('notDocx');
+  const styles = readStyles(yield* part(named('styles'), 0.4), readTheme(yield* part(named('theme'), 0.4)));
+  const lists = readLists(yield* part(named('numbering'), 0.4));
+
+  const pictures: PackedPicture[] = [];
+  const known = new Map<string, number | 'pictureFormat' | 'pictureSize' | 'picture'>();
+  const lookup: PictureLookup = (id, turn) => {
+    const found = relations.get(id);
+    if (!found) return 'picture';
+    if (found.external) return 'linkedPicture';
+    const key = JSON.stringify([found.path, turn]);
+    let result = known.get(key);
+    if (result === undefined) {
+      const file = files.get(found.path);
+      const mediaType = PICTURE_TYPES[found.path.split('.').pop()?.toLowerCase() ?? ''];
+      result = !file ? 'picture' : !mediaType ? 'pictureFormat' : file.size > limits.pictureBytes ? 'pictureSize' : pictures.push({ file, mediaType, ...(turn ? { turn } : {}) }) - 1;
+      known.set(key, result);
+    }
+    return result;
+  };
+  const sections = pageSections(body);
+  const { margins, ...sheet } = sheetOfSection(sections[0]);
+  const geometry = pageGeometry({ ...sheet, ...(margins ? { margins } : {}) });
+  const reader = new DocumentReader({
+    styles, lists, pictures: lookup, sheet: { width: geometry.textWidth, page: geometry.width, left: geometry.margins.left }, limits: { ...DEFAULT_LIMITS, ...host.limits }, mark,
+    budget: { left: limits.elements * 2 },
+  });
+  yield* share(reader.read(body, sections), 0.4, 0.9);
+
+  const running = new Map<string, XmlNode | undefined>();
+  for (const [id, item] of relations) if (!item.external && (item.type === related('header') || item.type === related('footer'))) running.set(id, yield* part(item.path, 0.9));
+  const { page, notes } = pageOf(sections, styles, (id) => running.get(id));
+  const other = otherSheet(sections);
+  if (other >= 0) notes.unshift({ kind: 'pageMixed', near: reader.sectionWords[other] ?? '' });
+  return { entries: reader.entries.filter((entry): entry is Entry => entry.type !== 'column'), notes: [...notes, ...reader.notes], page, rtl: onOff(child(sections[0], 'w:bidi')) === true, styles, pictures };
+}
+
+/** The language most of its words are in, as the file names it. */
+function languageOfFile({ entries, rtl, styles: { language, languageCs } }: ReadFile, own: boolean): string {
+  let [right, left] = [0, 0];
+  const count = (paragraphs: Extract<Entry, { type: 'paragraph' }>[]) => {
+    for (const { pieces } of paragraphs) for (const { text, props } of pieces) if (complexScript(text, props)) right += text.length; else left += text.length;
+  };
+  count(entries.filter(isParagraph));
+  for (const entry of entries) if (entry.type === 'table') count(entry.cells.flat(2));
+  const said = (value: string | undefined) => (value && /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u.test(value) ? value : undefined);
+  // The editor's own files say it, whatever their words.
+  if (own ? rtl : right > left) return said(languageCs) ?? 'ar';
+  return said(language) ?? 'und';
+}
+
+/**
+ * A Word file (`.docx`) as a document, read here and sent nowhere: its
+ * paragraphs, tables, pictures and page, with what it loses or changes said in
+ * `notices`. Nothing outside the file is fetched. Fails with a `DocxError`, or
+ * with the signal's reason once cancelled.
+ */
+export async function importDocx(file: Uint8Array | ArrayBuffer, { host = {}, into, limits: given, preparePicture, mark = () => '[…]', ...options }: ImportOptions = {}): Promise<ImportedDocx> {
+  const bytes = file instanceof Uint8Array ? file : new Uint8Array(file);
+  const limits: DocxLimits = { ...DEFAULT_DOCX_LIMITS, ...given };
+  const { signal } = options;
+  const read = await work(readFile(bytes, limits, host, mark), options, 0, 0.5);
+  const { entries, styles, pictures } = read;
+  const notes: { kind: DocxNoticeKind; near: string; blockId?: string }[] = [];
+
+  const own = styles.byId.has(OWN.document);
+  const usual = usualLook(entries, styles, own);
+  const language = into?.language ?? languageOfFile(read, own);
+  const page = into?.page ?? read.page;
+  const look = { usual, own, rightToLeft: directionOf(language) === 'rtl', math: host.math !== false, room: pageGeometry(page), newId: host.newId ?? randomId };
+
+  // What the pictures are wanted for, each once at each size; then the blocks, with the pictures there are.
+  const uses = new Map<string, PictureUse & { near: string }>();
+  const keyOf = ({ picture, width, crop }: PictureUse) => JSON.stringify([picture, Math.ceil(width / 20), crop]);
+  if (pictures.length) {
+    await work(toBlocks(entries, new BlockWriter({ ...look, newId: () => 'b' }), (use, near) => {
+      const key = keyOf(use);
+      const known = uses.get(key);
+      uses.set(key, { ...use, near, width: Math.max(use.width, known?.width ?? 0) });
+      return null;
+    }), options, 0.5, 0.55);
+  }
+  const assets = new Map<string, ImportedAsset>();
+  const ready = new Map<string, Ready>();
+  const refused = new Map<string, DocxNoticeKind>();
+  let drawn = 0;
+  for (const [key, use] of uses) {
+    stopIfCancelled(signal);
+    const found = await prepared(use);
+    if (typeof found === 'string') refused.set(key, found); else ready.set(key, found);
+    options.onProgress?.(0.55 + (0.35 * ++drawn) / uses.size);
+  }
+  stopIfCancelled(signal);
+
+  async function prepared(use: PictureUse & { near: string }): Promise<NonNullable<Ready> | DocxNoticeKind> {
+    const { file: packed, mediaType, turn } = pictures[use.picture];
+    let content: Uint8Array;
+    try { content = await work(unpack(bytes, packed), { signal }); } catch (error) { if (error instanceof DocxError) return 'picture'; throw error; }
+    const turned = withTurn(content, turn);
+    if (turned) content = turned; else notes.push({ kind: 'turnedPicture', near: use.near });
+    const size = pictureSize(content);
+    if (!size) return 'picture';
+    if (Math.max(size.width, size.height) > limits.pictureSide || size.width * size.height > limits.picturePixels) return 'pictureSize';
+    const asset: Asset = { mediaType, bytes: content, ...size };
+    const made = preparePicture ? await preparePicture(asset, { width: use.width, ...(use.crop ? { crop: use.crop } : {}) }) : /^image\/(?:png|jpeg|webp)$/u.test(mediaType) ? asset : null;
+    if (!made) return preparePicture ? 'picture' : 'pictureFormat';
+    const src = typeof made === 'string' ? made : encodeAsset(made);
+    if (src.length > (host.limits?.assetCharacters ?? DEFAULT_LIMITS.assetCharacters)) return 'pictureSize';
+    if (resolveAsset(src, host) === null) return 'pictureFormat';
+    const shown = (typeof made === 'string' ? null : pictureSize(made.bytes)) ?? size;
+    if (!assets.has(src)) assets.set(src, typeof made === 'string' ? { ...asset, src } : { ...made, ...shown, src });
+    return { src, ratio: shown.width / shown.height, ...(use.crop && preparePicture ? { cropped: true } : {}) };
+  }
+
+  const writer = new BlockWriter(look);
+  const blocks = await work(toBlocks(entries, writer, (use, near) => {
+    const key = keyOf(use);
+    const why = refused.get(key);
+    if (why) notes.push({ kind: why, near });
+    return ready.get(key) ?? null;
+  }), options, 0.9, 0.98);
+  if (!blocks.some((block) => block.kind !== 'text' || block.paragraphs.some((paragraph) => paragraph.trim()))) throw new DocxError('empty');
+
+  const defaults = into ? into.defaults : {
+    ...(usual.font && usual.font !== USUAL.font ? { font: usual.font } : {}), ...(usual.half === USUAL.pt * 2 ? {} : { pt: usual.half / 2 }),
+  };
+  const document: EditorDocument = { schemaVersion: SCHEMA_VERSION, language, page, ...(defaults && Object.keys(defaults).length ? { defaults } : {}), blocks };
+  const problems = checkDocument(document, host);
+  if (problems.length) throw new DocxError(problems.some((problem) => problem.code === 'limit') ? 'tooLong' : 'invalid', { problems });
+  const said = read.notes.map(({ kind, near, ...note }) => { const blockId = 'entry' in note && note.entry ? writer.placed.get(note.entry) : undefined; return { kind, near: excerpt(near), ...(blockId === undefined ? {} : { blockId }) }; });
+  const notices = groupNotices([...said, ...writer.notes.map((note) => ({ ...note, near: excerpt(note.near) })), ...notes.map((note) => ({ ...note, near: excerpt(note.near) }))]);
+  const used = new Set(blocks.flatMap((block) => (block.kind === 'image' ? [block.src] : block.kind === 'table' ? block.pictures?.map((picture) => picture.src) ?? [] : [])));
+  options.onProgress?.(1);
+  return { document, assets: Array.from(assets.values()).filter((asset) => used.has(asset.src)), notices };
+}

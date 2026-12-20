@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
-  applyCommand, checkDocument, copySelection, countSelection, findInDocument, keepHistory, matchFrom, openHistory, recordStep, selectAll, selectionState, settleSelection, stepSelection,
+  applyCommand, checkDocument, copySelection, countSelection, findInDocument, keepHistory, matchFrom, openHistory, recordStep, selectAll, selectionState, settleSelection, stepSelection, undoStep,
   EMPTY_HISTORY, type Block, type CommandResult, type DocumentSelection, type EditorCommand, type EditorDocument, type EditorHost, type TableBlock, type TextBlock,
 } from '../src';
 import { frozen, host as known, letter, PICTURE, totalBlock } from './letter';
@@ -227,6 +227,31 @@ describe('words looked for', () => {
     expect(reason(applyCommand(document, null, { type: 'replace', query: 'absent', text: 'x' }, host))).toBe('empty');
     const tight: EditorHost = { ...host, limits: { cellCharacters: 6 } };
     expect(done(document, null as never, { type: 'replace', query: 'mot', text: 'long mot' }, tight)).toMatchObject({ replaced: 3, left: 1 });
+  });
+});
+
+describe('a document in the place of another', () => {
+  const other: EditorDocument = { schemaVersion: 1, language: 'ar', page: { size: 'A4', orientation: 'landscape', header: 'رأس' }, defaults: { pt: 14 }, blocks: [text('nouveau', ['مرحبا'])] };
+
+  it('brings its page and language, in one change that is undone as one', () => {
+    const before = doc(text('p', ['avant']), table);
+    const result = done(before, whole('grid'), { type: 'replaceDocument', document: other });
+    expect(result).toMatchObject({ document: other, operation: 'import', selection: caret('nouveau', 0) });
+    const history = recordStep(EMPTY_HISTORY, { document: before, selection: whole('grid') }, { at: 0, after: result.selection, most: 40, within: 1000 });
+    expect(undoStep(history, { document: result.document, selection: result.selection })?.step).toEqual({ document: before, selection: whole('grid') });
+    // With nothing selected too; and what it had as its own goes.
+    const back = applyCommand(result.document, null, { type: 'replaceDocument', document: before }, host);
+    expect(back.status === 'done' && back.document).toEqual(before);
+  });
+
+  it('is refused when it is none, or a block that must stay would go', () => {
+    const refusal = (document: EditorDocument, next: unknown, by = host) => reason(applyCommand(document, null, { type: 'replaceDocument', document: next as EditorDocument }, by));
+    expect(refusal(doc(text('p', ['a'])), { ...other, blocks: [text('x', ['a']), text('x', ['b'])] })).toBe('invalid');
+    expect(refusal(doc(text('p', ['a'])), null)).toBe('invalid');
+    expect(refusal(doc(text('p', ['a'])), other, { limits: { characters: 2 } })).toBe('limit');
+    expect(refusal(doc(text('p', ['a']), totalBlock), other, {})).toBe('locked');
+    expect(refusal(doc(text('p', ['a']), totalBlock), other, { ...host, extensions: { 'invoice.total': { ...known.extensions!['invoice.total'], removable: () => false } } })).toBe('kept');
+    expect(refusal(doc(text('p', ['a']), totalBlock), other)).toBe('done');
   });
 });
 

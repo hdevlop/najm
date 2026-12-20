@@ -428,6 +428,9 @@
     "packages/najm-editor": {
       "name": "najm-editor",
       "version": "0.1.0",
+      "dependencies": {
+        "fflate": "^0.8.3",
+      },
       "devDependencies": {
         "@types/react": "^19.2.14",
         "@types/react-dom": "^19.2.3",

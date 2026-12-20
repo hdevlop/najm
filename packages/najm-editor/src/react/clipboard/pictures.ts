@@ -1,5 +1,9 @@
 import { hexBytes, rtfPictures, type RtfPicture } from '../../clipboard/rtf';
+import { decodeAsset, encodeAsset, type Asset, type AssetBytes } from '../../document/assets';
+import { DEFAULT_LIMITS } from '../../document/host';
 import type { ImageCrop } from '../../document/model';
+import { NO_CROP, shownShare } from '../../document/picture';
+import { plainPicture } from '../../document/plain';
 
 /** A picture found among what was copied. `floating`: placed apart from the words; `beside`: the side it stands at when they run beside it. */
 export type PastedPicture = {
@@ -105,27 +109,58 @@ const SIDES = [1600, 1200, 900, 700, 500, 300];
  * A pasted picture read, and written anew as the document keeps it: never the
  * bytes another program gave. Drawn on white, as on the sheet, as PNG or JPEG,
  * whichever is smaller, at the largest size that fits `limit` characters.
+ * `crop`: cut from it for good; `longest`: the longest side tried, in pixels.
  * Throws when the browser cannot read it, or nothing fits.
  */
-export async function preparePicture(file: Blob, limit: number, document: Document): Promise<{ src: string; width: number; height: number }> {
+export async function preparePicture(file: Blob, limit: number, document: Document, { crop = NO_CROP, longest = SIDES[0] }: { crop?: ImageCrop; longest?: number } = {}): Promise<{ src: string; width: number; height: number }> {
   const bitmap = await createImageBitmap(file);
   try {
-    for (const side of SIDES) {
-      const scale = Math.min(1, side / Math.max(bitmap.width, bitmap.height, 1));
+    const { across, down } = shownShare(crop);
+    const [left, top, wide, high] = [(bitmap.width * crop.left) / 100, (bitmap.height * crop.top) / 100, bitmap.width * across, bitmap.height * down];
+    for (const side of [longest, ...SIDES.filter((other) => other < longest)]) {
+      const scale = Math.min(1, side / Math.max(wide, high, 1));
       const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+      canvas.width = Math.max(1, Math.round(wide * scale));
+      canvas.height = Math.max(1, Math.round(high * scale));
       const context = canvas.getContext('2d');
       if (!context) break;
       context.fillStyle = '#fff';
       context.fillRect(0, 0, canvas.width, canvas.height);
-      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, left, top, wide, high, 0, 0, canvas.width, canvas.height);
       const [png, jpeg] = [canvas.toDataURL('image/png'), canvas.toDataURL('image/jpeg', 0.85)];
       const src = png.length <= jpeg.length ? png : jpeg;
-      if (src.length <= limit && EMBEDDED.test(src)) return { src, width: bitmap.width, height: bitmap.height };
+      if (src.length <= limit && EMBEDDED.test(src)) return { src, width: wide, height: high };
     }
   } finally {
     bitmap.close();
   }
   throw new Error('The picture cannot be made small enough');
+}
+
+/** A sheet is drawn at 200 dots to the inch. */
+const DOT_MM = 25.4 / 200;
+/**
+ * A picture of a Word file made ready by the browser, for `preparePicture`
+ * of `importDocx` and `exportDocx`: upright, without what it says of itself,
+ * cut where asked, no larger than `width` millimetres need, as a PNG or a
+ * JPEG of `limit` characters at most once in a document. One that is all this
+ * keeps its pixels, so that a file opened and saved many times loses nothing;
+ * any other is drawn again. Null when the browser cannot read it.
+ */
+export async function redrawPicture({ mediaType, bytes }: Asset, { width, crop }: { width: number; crop?: ImageCrop }, limit = DEFAULT_LIMITS.assetCharacters): Promise<AssetBytes | null> {
+  const file = new Blob([bytes.slice()], { type: mediaType });
+  const longest = Math.min(SIDES[0], Math.max(SIDES[5], Math.ceil(width / DOT_MM)));
+  try {
+    const plain = crop ? null : plainPicture(bytes);
+    if (plain && !plain.turn) {
+      const asset: AssetBytes = { mediaType: `image/${plain.type}`, bytes: plain.bytes };
+      const bitmap = await createImageBitmap(file);
+      // A little over is not worth a drawing.
+      const small = Math.max(bitmap.width, bitmap.height) <= longest * 1.25;
+      bitmap.close();
+      if (small && encodeAsset(asset).length <= limit) return asset;
+    }
+    const { src } = await preparePicture(file, limit, document, { ...(crop ? { crop } : {}), longest });
+    return decodeAsset(src);
+  } catch { return null; }
 }

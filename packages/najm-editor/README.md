@@ -6,8 +6,8 @@ step from the exam editor of School, where it is in use.
 **Not published yet.** The package is private until its first release is
 decided. Today its React editor writes and formats texts, makes and changes
 tables and pictures, moves what is on the page, selects, copies, pastes and
-replaces across blocks, looks for words, and shows and prints its pages. Word
-files are still to come.
+replaces across blocks, looks for words, shows and prints its pages, and opens
+and saves Word files.
 
 ## The editor
 
@@ -185,11 +185,80 @@ if (result.status === 'done') save(result.document);
   text would begin (`{ before }`).
 - The commands are `insertText`, `insertContent`, `delete`, `format`,
   `breakParagraph`, `breakPage`, `replace`, `insertTable`, `insertImage`,
-  `table`, `picture`, `move` and `page`.
+  `table`, `picture`, `move`, `page` and `replaceDocument`.
 - `tableState` and `pictureState` say what a table's tools or a picture's show.
 - `findInDocument`, `copySelection`, `clipboardText`, `selectAll`,
   `stepSelection` and `recordStep`, `undoStep`, `redoStep` are what the editor
   itself uses.
+
+## Word files
+
+`najm-editor/docx` reads and writes `.docx`, in a browser or a script. Bytes go
+in and a document comes out; nothing is sent or fetched, not even a picture the
+file only links to. Load it when a Word file is first asked for.
+
+```ts
+import { redrawPicture } from 'najm-editor/react';
+
+const { importDocx, exportDocx } = await import('najm-editor/docx');
+
+// A proposal: show it with NDocumentPages, and its notices, before anything changes.
+const { document, notices } = await importDocx(await file.arrayBuffer(), { host, signal, onProgress, preparePicture: redrawPicture });
+editor.current.run({ type: 'replaceDocument', document }); // one step to undo
+
+const { bytes, notices: changed } = await exportDocx(letter, { host, title: 'Letter 12', signal, onProgress, preparePicture: redrawPicture });
+```
+
+- **To insert it in a document instead**, read the file with `into: letter`. It
+  then follows that document's language and sheet, and
+  `{ type: 'insertContent', content: { blocks: document.blocks } }` puts it at
+  the caret.
+- **`notices`** say what was changed or left out, each with a `kind`, a
+  `severity` (`info`, `warning`, `loss`), how many times, where, and what the
+  person can do. Show words of your own by `kind`: `message` is for developers.
+- **A file that cannot be opened** throws a `DocxError` with a `reason`:
+  `legacy`, `encrypted`, `macro`, `notDocx`, `damaged`, `tooLarge`, `tooLong` or
+  `empty`. `legacy` is a `.doc` of Word 97-2003: ask the person to open it in
+  Word and save it as « Word document (.docx) ».
+- **`limits`** bound the file, what it unpacks to, its parts, its pictures and
+  how deep it goes. Each is checked before the work it bounds.
+- **A host's own blocks** are written as their `text`, and said. One that has
+  none, or that the host does not know, stops the export (`locked`) unless
+  `leaveOut` is set.
+- **`preparePicture`** makes a picture ready to keep, or stores it. Without it,
+  PNG, JPEG and WebP pictures are kept as they are and the others left out.
+  `redrawPicture` is the browser's: it converts what the browser can read, cuts
+  what Word cut, and leaves alone a picture that needs nothing.
+- The file says nothing of who wrote it, when, or with what.
+
+### What is kept
+
+A file written here and opened again is the same document, however many times.
+One from Word keeps what a document can hold:
+
+| | Examples |
+| --- | --- |
+| **As it was** | Words, soft breaks, blank lines. Bold, italic, underline, colours, highlight, fonts and sizes. Alignment, direction, indents, spacing. Headings as bold words of their size. « 1. » and bulleted lists. Tables with joined cells, shading, column widths and rows. Pictures with their size, side and words beside them. Page size, margins, page breaks, one header and one footer line, page numbers. Fractions, powers, indices and roots, as `3/4` and `x^2` |
+| **Simplified, and said** | A document with upright and sideways pages takes the first section's sheet. Columns follow one another. « a) » or « Article 1 » numbers become words. A table in a table is joined to it. A text box follows its paragraph. A picture over the words stands after them. Tracked changes are read as accepted. A link keeps its words. A table style's colours and tab stops are left out |
+| **Left out, and said** | Comments, footnotes, charts, drawn shapes, objects of other programs, equations beyond the above, linked pictures, headers of the first or even pages only. Where a thing stood among words, a mark stays: `[…]`, or what `mark` gives |
+| **Refused** | `.doc`, passwords, macros, damaged files, files past the limits |
+
+Two small things change without a notice. Two texts in a row come back as one,
+without the 1.5 mm between them. A block's id is a new one.
+
+### In Word itself
+
+Seen in desktop Word on Windows, with the letters of `test/word-letters.ts`,
+apart from the automated tests: the files open with no complaint, and can be
+edited, saved and printed. Titles, lists, joined and shaded tables, cropped and
+turned pictures, equations (in Arabic lines too), running lines and « 1 / 2 »
+are where they should be. Word differs in two ways. It breaks lines by its own
+rules, so a page may end a line sooner or later, most of all beside a picture. It
+leaves no gap between a table and a picture that follows it. Do not promise the
+same page to the pixel: print from the editor for that.
+
+`test/fixtures/fr-word.docx` and `ar-word.docx` are those letters after a person's
+changes in Word. `test/fixtures/word.ps1` makes them again.
 
 ## The document
 
@@ -322,11 +391,12 @@ mathTokens('3/4 + x^2');
 | Import | Runs in | Holds |
 | --- | --- | --- |
 | `najm-editor` | anywhere | The portable core, document and mathematics: no DOM, no React, no dependency |
+| `najm-editor/docx` | anywhere | `importDocx` and `exportDocx`, with `fflate` for the archive |
 | `najm-editor/react` | a client component, drawn on the server too | `NDocumentEditor` and `NDocumentPages`. React and React DOM are optional peers |
 | `najm-editor/styles.css` | the browser | Its styles, needed once |
 
-Importing the core never loads the others. The Word conversion will be an entry
-of its own.
+Importing the core never loads the others, and neither it nor the React entry
+loads the Word conversion.
 
 ## Develop
 

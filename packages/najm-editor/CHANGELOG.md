@@ -2,6 +2,15 @@
 
 ## 0.1.0 - unreleased
 
+- Word files: `importDocx` and `exportDocx` in an entry of their own,
+  `najm-editor/docx`, for a browser or a script. A file is read as a proposal
+  with notices of what changes, and nothing in it leaves the computer. Both
+  say how far they are and can be stopped.
+- The command `replaceDocument`: another document in the place of this one, its
+  page and language with it, as one step.
+- `redrawPicture` in `najm-editor/react` makes a Word file's pictures ready
+  without writing anew those that need nothing.
+- Ctrl+A twice in a row always takes the whole table or document.
 - The editor shows its pages as they print, or one sheet on a narrow screen
   (`view`, `zoom`). `NDocumentPages` shows them without an editor, and both
   print them. The three share one layout, which is never in the document.

@@ -1,3 +1,4 @@
+import { listStarts } from '../document/direction';
 import { defined, lockedBlocks, type EditorHost } from '../document/host';
 import type { Block, EditorDocument, TableBlock } from '../document/model';
 import { dealPages, type PageBlock, type PagePart, type PageRow } from '../page/pages';
@@ -40,15 +41,8 @@ export interface Laid {
 /** The blocks with what is known of them from those before: whether the host can show them, and where a list goes on from. */
 export function blocksOn({ blocks }: Pick<EditorDocument, 'blocks'>, host: EditorHost): { block: Block; locked: boolean; listFrom: number }[] {
   const locked = new Set(lockedBlocks({ blocks }, host).map((block) => block.blockId));
-  let counted = 0;
-  return blocks.map((block) => {
-    const item = { block, locked: locked.has(block.id), listFrom: counted };
-    if (block.kind === 'text') {
-      const numbered = new Set(block.layout?.flatMap((layout) => (layout.list === 'number' ? [layout.index] : [])));
-      block.paragraphs.forEach((_, index) => { counted = numbered.has(index) ? counted + 1 : 0; });
-    }
-    return item;
-  });
+  const starts = listStarts(blocks);
+  return blocks.map((block, index) => ({ block, locked: locked.has(block.id), listFrom: starts[index] }));
 }
 
 type Line = PageRow & { offset: () => number; gap?: number };

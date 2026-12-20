@@ -8,5 +8,6 @@ export type { EditorCommands } from './Toolbar';
 export type { EditorMessages } from './messages';
 export type { FontStacks } from './TextContent';
 export type { PasteNotice } from './clipboard/html';
+export { redrawPicture } from './clipboard/pictures';
 export { useAutosave } from './autosave';
 export type { Autosave, SaveStatus } from './autosave';

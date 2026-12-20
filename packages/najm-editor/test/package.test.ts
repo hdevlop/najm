@@ -56,6 +56,17 @@ describe('the built package', () => {
     expect(packages).toEqual([]);
     expect(files.filter(client)).toEqual([]);
     expect(files).not.toContain('react.js');
+    expect(files).not.toContain('docx.js');
+  });
+
+  it('keeps Word conversion in an entry of its own, over the same core, without React', () => {
+    const { files, packages } = graph('docx.js');
+    expect(packages).toEqual(['fflate']);
+    expect(files.filter(client)).toEqual([]);
+    const core = new Set(graph('index.js').files);
+    expect(files.some((file) => core.has(file))).toBe(true);
+    // What the two others load holds nothing of it.
+    for (const file of new Set([...core, ...graph('react.js').files])) expect(readFileSync(join(root, 'dist', file), 'utf8')).not.toMatch(/wordprocessingml|PK\\x|fflate/u);
   });
 
   it('gives React a client entry over the same core', () => {
@@ -99,6 +110,19 @@ describe('the built package', () => {
     expect(exitCode).toBe(0);
   });
 
+  it('reads and writes a Word file in a script with no browser', () => {
+    cpSync(resolve(root, '../../node_modules/fflate'), join(consumer, 'node_modules/fflate'), { recursive: true, dereference: true });
+    writeFileSync(join(consumer, 'word.mjs'), `
+      import { createDocument } from 'najm-editor';
+      import * as word from 'najm-editor/docx';
+      const letter = createDocument({ language: 'ar', blocks: [{ id: 'p1', kind: 'text', paragraphs: ['مرحبا 3/4', 'Objet : x^2'] }] });
+      const { bytes, notices } = await word.exportDocx(letter);
+      const back = await word.importDocx(bytes);
+      const refused = await word.importDocx(new Uint8Array(9)).catch((error) => [error instanceof word.DocxError, error.reason]);
+      console.log(JSON.stringify([Object.keys(word).sort(), notices, back.document.language, back.document.blocks[0].paragraphs, back.notices.map((notice) => notice.kind), refused]));`);
+    expect(run('word.mjs')).toEqual({ exitCode: 0, output: JSON.stringify([['DEFAULT_DOCX_LIMITS', 'DocxError', 'exportDocx', 'importDocx'], [], 'ar', ['مرحبا 3/4', 'Objet : x^2'], ['mathConverted'], [true, 'notDocx']]) });
+  });
+
   it('refuses a file it does not export', () => {
     writeFileSync(join(consumer, 'deep.mjs'), "import 'najm-editor/dist/index.js';");
     expect(run('deep.mjs').exitCode).not.toBe(0);
@@ -113,6 +137,9 @@ describe('the built package', () => {
         const host: EditorHost = { extensions: { 'invoice.total': { version: 1, check: (data) => (typeof data === 'number' ? [] : [{ message: 'a number' }]) } } };
         const opened = openDocument('{}', host);
         export const blocks: string[] = opened.status === 'ready' ? opened.document.blocks.map((block) => block.id) : [];
+        import { exportDocx, importDocx, type DocxNotice, type ImportOptions } from 'najm-editor/docx';
+        const options: ImportOptions = { host, signal: { aborted: false }, preparePicture: ({ bytes, mediaType }) => ({ bytes, mediaType }) };
+        export const words = async (file: Uint8Array): Promise<DocxNotice[]> => { const { document: read, notices } = await importDocx(file, options); return [...notices, ...(await exportDocx(read)).notices]; };
         // @ts-expect-error A document has a language.
         createDocument({});
         // @ts-expect-error Read only once it is known to be ready.

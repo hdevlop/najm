@@ -25,7 +25,7 @@ const ID = /^[A-Za-z0-9_.:-]{1,128}$/u;
 const TYPE = /^[a-z][A-Za-z0-9-]*(?:\.[a-z][A-Za-z0-9-]*)+$/u;
 const COLOR = /^[0-9a-f]{6}$/u;
 /** No quote, bracket or semicolon: a font's name goes into a style sheet and a Word file. */
-const FONT = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,63}$/u;
+export const FONT = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,63}$/u;
 const LANGUAGE = /^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u;
 /** What a paragraph cannot hold: another line end than its soft break, a NUL. */
 const BROKEN = /[\r\u0000\u2028\u2029]/u;

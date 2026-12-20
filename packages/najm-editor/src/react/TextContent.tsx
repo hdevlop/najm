@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { HIGHLIGHT_CSS, INDENT_MM, LINE_HEIGHT, SIZE_SCALE } from '../clipboard/look';
+import { wayOf } from '../document/direction';
 import type { TextBlock, TextRun } from '../document/model';
 import { leftToRight } from '../math/expressions';
 import { mathTokens, type MathPart, type MathToken } from '../math/tokens';
@@ -72,19 +73,6 @@ export function TextContent({ content, part, turns, listFrom = 0, pageBreak, fon
       </div>
     );
   });
-}
-
-/**
- * The way a paragraph reads, for the share of it on a later page: the browser
- * would go by the words it has there, and turn the rest of the paragraph round.
- * As it does for the whole, by the first letter that has a way, a fraction's
- * apart: it has its own.
- */
-function wayOf(text: string, math = true) {
-  let words = text;
-  if (math) for (const { kind, start, end } of mathTokens(text)) if (kind === 'fraction') words = words.slice(0, start) + ' '.repeat(end - start) + words.slice(end);
-  const first = /\p{L}/u.exec(words)?.[0];
-  return first && /[\p{Script=Arabic}\p{Script=Hebrew}\p{Script=Syriac}\p{Script=Thaana}\p{Script=Nko}]/u.test(first) ? 'rtl' : 'ltr';
 }
 
 const runStyle = (run: TextRun, fonts?: FontStacks) => ({

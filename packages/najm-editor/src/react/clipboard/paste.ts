@@ -6,7 +6,7 @@ import { DEFAULT_LIMITS } from '../../document/host';
 import { pageGeometry, type Block, type EditorDocument, type ImageBlock } from '../../document/model';
 import type { DocumentSelection } from '../../document/selection';
 import { plainText } from '../../text/edit';
-import { directionOf } from '../messages';
+import { directionOf } from '../../document/direction';
 import type { EditorSession } from '../session';
 import { COPY_MARK, readHtml, type PasteNotice, type ReadPaste } from './html';
 import { PIXEL_MM, embeddedPicture, preparePicture, type PastedPicture } from './pictures';

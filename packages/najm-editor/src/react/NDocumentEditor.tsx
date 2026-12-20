@@ -1,5 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
 import type { Refusal } from '../commands/commands';
+import { directionOf } from '../document/direction';
 import { checkDocument } from '../document/check';
 import { DEFAULT_LIMITS, sameJson, type EditorHost } from '../document/host';
 import { pageGeometry, type EditorDocument } from '../document/model';
@@ -19,7 +20,7 @@ import { rowHeight } from './drag';
 import { FindBar } from './FindBar';
 import { Handles } from './Handles';
 import { straighten, type Laid, type PageProblem, type Shift } from './measure';
-import { directionOf, messagesFor, type EditorMessages } from './messages';
+import { messagesFor, type EditorMessages } from './messages';
 import { PageDialog } from './PageDialog';
 import { NDocumentPages, PageBands, PageMeasure, sheetSizes, typeOf, type BlockWords, type NDocumentPagesHandle, type PageDecoration, type PageLayout } from './Pages';
 import { PasteDialog } from './PasteDialog';
@@ -357,7 +358,12 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       else if (key === 'enter') take(() => { if (!holding) commands.run({ type: 'breakPage' }); });
       else if (key === 'a' && !event.shiftKey) {
         const all = holding ? selectAll(session.document, host) : beyond(field!, id!, key, false);
-        take(() => (all ? session.focus(all) : placeRange(field!, { start: 0, end: Number.MAX_SAFE_INTEGER })));
+        take(() => {
+          if (all) { session.focus(all); return; }
+          placeRange(field!, { start: 0, end: Number.MAX_SAFE_INTEGER });
+          // Known at once: a drawing before the browser says it would put the caret back.
+          look();
+        });
       } else if (holding && session.selection) onHeldKey(event, key, session.selection, take);
       return;
     }

@@ -1,3 +1,5 @@
+import { languageOf } from '../document/direction';
+
 /** The editor's own words. A host gives its own for any of them (`messages`). */
 export interface EditorMessages {
   /** Names the bar, for someone who does not see it. */
@@ -157,7 +159,4 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
 /** Light enough for black words, a photocopy included. */
 export const SHADES = ['f1f5f9', 'e5e7eb', 'fef3c7', 'fde68a', 'dbeafe', 'dcfce7', 'fee2e2', 'ede9fe'] as const;
 
-/** The language of a locale, without its region: `fr-MA` is `fr`. */
-export const languageOf = (locale: string) => locale.toLowerCase().split('-')[0];
-export const directionOf = (locale: string) => (['ar', 'fa', 'he', 'ps', 'ur'].includes(languageOf(locale)) ? 'rtl' : 'ltr');
 export const messagesFor = (locale: string, own?: Partial<EditorMessages>): EditorMessages => ({ ...(MESSAGES[languageOf(locale) as keyof typeof MESSAGES] ?? MESSAGES.en), ...own });

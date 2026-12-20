@@ -1,4 +1,4 @@
-import { checkChange, type Problem } from '../document/check';
+import { checkChange, checkDocument, type Problem } from '../document/check';
 import { DEFAULT_LIMITS, copyBlocks, defined, lockedBlocks, randomId, sameJson, type EditorHost } from '../document/host';
 import { pageGeometry, type Block, type DocumentPage, type EditorDocument, type ImageBlock, type Json, type TextStyle } from '../document/model';
 import {
@@ -47,9 +47,11 @@ export type EditorCommand =
    */
   | { type: 'move'; to: 1 | -1 | BlockPlace; blockId?: string; side?: ImageBlock['align'] }
   /** The sheet's size, sides, running lines and numbers: what is said of them, the rest as it was. `undefined`: the usual. */
-  | { type: 'page'; page: Partial<DocumentPage> };
+  | { type: 'page'; page: Partial<DocumentPage> }
+  /** Another document in the place of this one, its page and language with it, the caret at its start: one change, undone as any other. Refused when it would drop a block that must stay. */
+  | { type: 'replaceDocument'; document: EditorDocument };
 
-export type DocumentOperation = 'write' | 'delete' | 'paste' | 'format' | 'replace' | 'insert' | 'table' | 'picture' | 'move' | 'page';
+export type DocumentOperation = 'write' | 'delete' | 'paste' | 'format' | 'replace' | 'insert' | 'table' | 'picture' | 'move' | 'page' | 'import';
 
 /**
  * Why a command changes nothing. `selection`: there is none, or what it stood
@@ -109,8 +111,8 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
   const flow = flowOf(document, host);
   const { blocks } = document;
 
-  const done = (next: readonly Block[], selection: DocumentSelection, operation: DocumentOperation, more: { typing?: string; replaced?: number; left?: number } = {}, page = document.page): CommandResult => {
-    const after: EditorDocument = { ...document, page, blocks: [...next] };
+  const done = (next: readonly Block[], selection: DocumentSelection, operation: DocumentOperation, more: { typing?: string; replaced?: number; left?: number } = {}, base = document): CommandResult => {
+    const after: EditorDocument = { ...base, blocks: [...next] };
     const ids = new Set(next.map((block) => block.id));
     const index = blocks.findIndex((block) => !ids.has(block.id) && !removable(block, host));
     if (index >= 0) return refused('kept', [{ path: `blocks[${index}]`, blockId: blocks[index].id, code: 'locked', message: 'is kept by its application' }]);
@@ -123,6 +125,13 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
     return done(next, caret, operation, typing && isTextSelection(caret) ? { typing: `${typing}:${caret.blockId}` } : {});
   };
 
+  if (command.type === 'replaceDocument') {
+    const { document: other } = command;
+    // Read whole before it is looked into: it comes from outside.
+    const problems = checkDocument(other, host);
+    if (problems.length) return refused(problems[0].code === 'limit' ? 'limit' : 'invalid', problems);
+    return done(other.blocks, caretAt(flowOf(other, host), { index: 0, offset: 0 }), 'import', {}, other);
+  }
   if (command.type === 'replace') {
     const { query, options, only } = command;
     const found = findInDocument(document, query, options, host);
@@ -154,7 +163,7 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
       const line = (text: string | undefined) => text?.replace(/[\r\n\t\0\u2028\u2029]+/gu, ' ').trim() || undefined;
       const said = { ...command.page, ...('header' in command.page ? { header: line(command.page.header) } : {}), ...('footer' in command.page ? { footer: line(command.page.footer) } : {}) };
       const page = Object.fromEntries(Object.entries({ ...document.page, ...said }).filter(([, value]) => value !== undefined)) as unknown as DocumentPage;
-      return sameJson(page, document.page) ? unchanged : done(blocks, selection, 'page', {}, page);
+      return sameJson(page, document.page) ? unchanged : done(blocks, selection, 'page', {}, { ...document, page });
     }
     case 'table': return become(changeTable(context, selection, command.change, command.blockId));
     case 'picture': return become(changePicture(context, selection, command.change));

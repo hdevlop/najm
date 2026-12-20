@@ -1,7 +1,7 @@
 import { LETTER, NUMBER, mathTokens, type MathToken } from './tokens';
 
 /** An exponent printed raised without brackets: a number, decimals and sign included, or one letter. */
-const EXPONENT = new RegExp(`^(?:[-−]?${NUMBER}|[${LETTER}])$`, 'u');
+export const EXPONENT = new RegExp(`^(?:[-−]?${NUMBER}|[${LETTER}])$`, 'u');
 /** One operand: a number or a single letter. */
 const OPERAND = new RegExp(`^(?:${NUMBER}|[${LETTER}])$`, 'u');
 const ONE_NUMBER = new RegExp(`^${NUMBER}$`, 'u');
@@ -24,6 +24,13 @@ const SUBSCRIPTS: Record<string, string> = {
   0: '₀', 1: '₁', 2: '₂', 3: '₃', 4: '₄', 5: '₅', 6: '₆', 7: '₇', 8: '₈', 9: '₉', '+': '₊', '-': '₋', '−': '₋', '(': '₍', ')': '₎',
   a: 'ₐ', e: 'ₑ', o: 'ₒ', x: 'ₓ', h: 'ₕ', k: 'ₖ', l: 'ₗ', m: 'ₘ', n: 'ₙ', p: 'ₚ', s: 'ₛ', t: 'ₜ',
 };
+
+/** Words written with the raised or lowered characters of Unicode; null when one of them has none. */
+export function scriptCharacters(text: string, raised: boolean): string | null {
+  const table = raised ? SUPERSCRIPTS : SUBSCRIPTS;
+  const characters = Array.from(text, (character) => (Object.hasOwn(table, character) ? table[character] : null));
+  return characters.length && !characters.includes(null) ? characters.join('') : null;
+}
 
 /** What each raised or lowered character stands for; a minus is the mathematical one. */
 const PLAIN_SCRIPTS = new Map([SUPERSCRIPTS, SUBSCRIPTS].flatMap((table, lowered) =>

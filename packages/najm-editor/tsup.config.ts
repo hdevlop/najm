@@ -2,12 +2,12 @@ import { copyFile, readFile, writeFile } from 'node:fs/promises';
 import { defineConfig } from 'tsup';
 
 export default defineConfig({
-  entry: { index: 'src/index.ts', react: 'src/react/index.tsx' },
+  entry: { index: 'src/index.ts', react: 'src/react/index.tsx', docx: 'src/docx/index.ts' },
   format: ['esm'],
   target: 'es2022',
   platform: 'neutral',
   clean: false,
-  // The two entries share one core: a document, an error or a limit is the same thing in both.
+  // The entries share one core: a document, an error or a limit is the same thing in all.
   splitting: true,
   treeshake: true,
   sourcemap: false,

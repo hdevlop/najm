@@ -5,6 +5,7 @@ import { NDocumentEditor, NDocumentPages, useAutosave, type NDocumentEditorHandl
 import 'najm-editor/styles.css';
 import { useRef, useState } from 'react';
 import letter from './letter.json';
+import { WordFiles } from './word';
 
 /**
  * A letter edited with `najm-editor` alone: no account, database or provider
@@ -23,6 +24,8 @@ import letter from './letter.json';
  *    grip or with Alt and the arrows, take a column by its line, crop a picture.
  * 8. **Pages.** Write past the foot of a page, turn the sheet on its side, open
  *    the preview beside the editor: the same pages, and the same in the PDF.
+ * 9. **Word.** Save the letter for Word, change it there, open it again: what
+ *    changes is said, and nothing is until you replace or insert. One undo takes it back.
  */
 const first = () => {
   const opened = openDocument(letter);
@@ -99,6 +102,7 @@ function LetterEditor({ name, locale, reopen }: { name: string; locale: string; 
         <button type="button" className="underline disabled:opacity-50" disabled={dirty} onClick={reopen}>Open again as saved</button>
       </div>
       {note && <p role="alert" className="mb-2 text-sm text-destructive">{note}</p>}
+      <WordFiles name={name} locale={locale} value={value} editor={editor} readOnly={readOnly} />
       <NDocumentEditor ref={editor} value={value} readOnly={readOnly} locale={locale} title={name} history={start.steps ? { start: start.steps } : undefined}
         onChange={(next) => { if (refusing) { setNote('This edit was refused.'); return false; } setNote(''); setValue(next); }}
         onRefused={({ reason, problems }) => setNote(`Not done: ${reason}. ${problems.map((problem) => problem.message).join(' ')}`)} />
