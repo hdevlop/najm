@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 - unreleased
+## 0.2.0 - 2026-12-20
 
 Fixes found in a review of 0.1.0. Two of them change what a call does: see
 « Word files » and « Printing ».
