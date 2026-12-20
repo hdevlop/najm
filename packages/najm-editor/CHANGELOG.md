@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.2.2 - unreleased
+
+Fixes found in a further review, of 0.2.1.
+
+- **Saving:** a document left with a save on its way, and come back to and
+  written in again, no longer has an older value saved after the newer one. It
+  goes on with the save it was left with, and with `key` the saves of one
+  document are ordered between every hook on the page, a remounted one included.
+- **Undo across documents:** `NDocumentEditor` takes `documentId`. Another id
+  starts a new history, even when the two documents have the same words, which
+  without it are taken for one: undo never brings one document's content into
+  another. A paste still being read when another document is named is dropped.
+- **Word files:** pictures alike in `leaveOut` are counted: agreeing to one
+  missing picture no longer leaves out a second one like it.
+- **Printing:** an editor closed in the same moment as `print()` was called
+  answers `false`, as one closed while it asks about printing does.
+
 ## 0.2.1 - 2026-12-20
 
 Fixes found in a second review, of 0.2.0.

@@ -76,7 +76,7 @@ export class Paster {
   plain = false;
   /** What the host stored for this editor, until it is told that nothing holds it. */
   private readonly stored = new Set<string>();
-  private going: { document: EditorDocument; stopped: boolean } | null = null;
+  private going: { document: EditorDocument; generation: number; stopped: boolean } | null = null;
 
   constructor(private readonly session: EditorSession, public options: PasteOptions, private readonly render: () => void) {}
 
@@ -92,7 +92,7 @@ export class Paster {
   changed() {
     this.release();
     // The document changed under it: what was to be replaced is no longer what was chosen.
-    if (!this.going || this.going.document === this.session.document) return;
+    if (!this.going || (this.going.document === this.session.document && this.going.generation === this.session.generation)) return;
     this.cancel();
     this.session.refuse({ reason: 'stale', problems: [] });
   }
@@ -117,7 +117,7 @@ export class Paster {
     const { session } = this;
     this.cancel();
     if (session.options.readOnly || !at) return false;
-    const going = this.going = { document: session.document, stopped: false };
+    const going = this.going = { document: session.document, generation: session.generation, stopped: false };
     const { assetCharacters } = { ...DEFAULT_LIMITS, ...session.options.host.limits };
     const own = await this.store({ file, width: null, ratio: null }, assetCharacters).catch(() => null);
     if (going.stopped) { this.release(); return false; }
@@ -167,7 +167,7 @@ export class Paster {
 
   private async put({ content, pictures, notices }: ReadPaste, at: DocumentSelection | null, assetCharacters: number) {
     const { session } = this;
-    const going = this.going = { document: session.document, stopped: false };
+    const going = this.going = { document: session.document, generation: session.generation, stopped: false };
     const { blocks, missing } = await withPictures(content!.blocks, pictures, (picture) => this.store(picture, assetCharacters), session.document);
     if (going.stopped) return;
     const said = missing && !notices.includes('objects') ? [...notices, 'objects' as const] : notices;

@@ -1001,6 +1001,59 @@ await check('a change that brings a block the host does not know can be undone, 
   assert.deepEqual([await valueOf(), (await asked()).saves, await page.evaluate(() => window.page.places.a.refused)], [kept, 0, ['kept']]);
 });
 
+await check('another document in the same editor brings none of the last one’s steps', async () => {
+  const set = (next: EditorDocument) => page.evaluate((other) => window.page.places.a.set(JSON.parse(other)), JSON.stringify(next));
+  const words = async () => (await block('p')).paragraphs[0];
+  // B with the same block ids as A.
+  await show({ a: { value: doc([text('p', ['Document A'])]) } });
+  await focus('p', 10);
+  await page.keyboard.type(' écrit');
+  await set(doc([text('p', ['Document B'])]));
+  await page.keyboard.press('Control+z');
+  assert.deepEqual([await words(), (await stateOf()).canUndo], ['Document B', false], 'other words');
+  // B the same as A is now, word for word (a copy, or two blank ones), named so by the host: its own steps too.
+  const named = (id: string, next: EditorDocument) => page.evaluate(([name, other]) => window.page.places.a.setDocument(name, JSON.parse(other)), [id, JSON.stringify(next)] as const);
+  await show({ a: { value: doc([text('p', ['Même'])]), documentId: 'A' } });
+  await focus('p', 4);
+  await page.keyboard.type(' texte');
+  // A itself in other objects, as a host that stores it as JSON gives it back: its steps stay.
+  await named('A', doc([text('p', ['Même texte'])]));
+  assert.equal((await stateOf()).canUndo, true, 'A again');
+  await named('B', doc([text('p', ['Même texte'])]));
+  await page.keyboard.press('Control+z');
+  assert.deepEqual([await words(), (await stateOf()).canUndo], ['Même texte', false], 'named B');
+  // Back to A by its name: a document of its own again, with nothing of B's.
+  await focus('p', 10);
+  await page.keyboard.type('?');
+  assert.equal(await words(), 'Même texte?');
+  await named('A', doc([text('p', ['Même texte'])]));
+  await page.keyboard.press('Control+z');
+  assert.deepEqual([await words(), (await stateOf()).canUndo], ['Même texte', false], 'A after B');
+});
+
+await check('left with a save on its way and come back to, a document never has an older value kept after a newer one', async () => {
+  const set = (next: { doc?: 'A' | 'B'; value?: string }) => page.evaluate((change) => window.page.saver.set(change), next);
+  for (const remount of [false, true]) {
+    await page.evaluate((own) => window.page.showSaver({ doc: 'A', value: 'a0', enabled: true, keyed: true, remount: own }, { hold: true }), remount);
+    await set({ value: 'a1' });
+    await page.waitForFunction(() => window.page.saver.saves.length === 1);
+    // Written while A1 is on its way, then B, then A again as it is, written in once more.
+    await set({ value: 'a2' });
+    await set({ doc: 'B', value: 'b0' });
+    await set({ doc: 'A', value: 'a2' });
+    await set({ value: 'a3' });
+    // Every save answered as it comes, the oldest first.
+    for (let turn = 0; turn < 8; turn++) {
+      await page.waitForTimeout(120);
+      if (!(await page.evaluate(() => window.page.saver.waiting.length))) break;
+      await page.evaluate(() => window.page.saver.waiting.shift()!());
+    }
+    const done = await page.evaluate(() => [...window.page.saver.done]);
+    assert.equal(done.at(-1), 'A:a3', `remount ${remount}: ${done.join(' → ')}`);
+    assert.ok(!done.slice(done.indexOf('A:a3')).includes('A:a2'), done.join(' → '));
+  }
+});
+
 await check('a host that changes its rules has the same document read again', async () => {
   await show({ a: { value: doc([text('p', ['Six mots ici'])]) } });
   await focus('p', 3);
@@ -1772,6 +1825,14 @@ await check('an editor closed while it asks about printing answers that nothing 
   await page.getByRole('alertdialog').or(page.getByRole('dialog')).waitFor();
   await page.evaluate(() => window.page.clear());
   await page.waitForFunction(() => (window as unknown as { answer?: boolean }).answer === false, null, { timeout: 5000 });
+
+  // Closed in the same turn as it was asked, before anything was drawn for it.
+  for (const value of [doc([text('p', ['Avant'])]), doc([text('p', ['Avant']), { id: 'big', kind: 'table', header: false, align: ['left', 'left'], rows }])]) {
+    await show({ a: { value } });
+    await paged();
+    await page.evaluate(() => { const own = window as unknown as { answer?: boolean }; own.answer = undefined; void window.page.places.a.editor.print().then((printed) => { own.answer = printed; }); window.page.clear(); });
+    await page.waitForFunction(() => (window as unknown as { answer?: boolean }).answer === false, null, { timeout: 5000 });
+  }
 });
 
 await check('what is printed has the host’s name and marks, and nothing of the editor', async () => {

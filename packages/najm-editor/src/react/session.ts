@@ -102,6 +102,11 @@ export class EditorSession {
   right = false;
   /** The host `document` was found right for: another one checks it again, its rules may not be the same. */
   checkedWith: EditorHost | null = null;
+  /** Which document it is, as the host names it: another one shares nothing with this one. */
+  private documentId: string | undefined;
+  private named = false;
+  /** Counts the documents shown one after another under other names: what was on its way to one goes nowhere else. */
+  generation = 0;
   /**
    * Counts the times the editor itself put the selection somewhere, and the
    * text it put it in. What the browser selected is never put back: it may
@@ -139,24 +144,30 @@ export class EditorSession {
   // ---- The host's document --------------------------------------------------
 
   /** The value just shown. Like a controlled field's, it is the host's word: a change it did not keep is undone here too. */
-  sync(value: EditorDocument, right: boolean, host: EditorHost) {
+  sync(value: EditorDocument, right: boolean, host: EditorHost, documentId?: string) {
     const { awaited } = this;
+    // Another document by its name: nothing of the last one goes on in it.
+    const another = this.named && documentId !== this.documentId;
+    if (another) this.generation++;
+    this.named = true;
+    this.documentId = documentId;
     this.right = right;
     this.checkedWith = right ? host : null;
     // A field that was not drawn does not take the focus later.
     this.wantsFocus = false;
     this.awaited = null;
-    if (value === this.document) return;
+    if (value === this.document && !another) return;
     const focused = this.focused();
-    if (awaited && value === awaited.document) {
+    if (!another && awaited && value === awaited.document) {
       ({ document: this.document, history: this.history, selection: this.selection } = awaited);
     } else {
-      // The same said again by a host that keeps its documents in another form: nothing happened.
-      const same = right && sameJson(value, this.document);
+      // The same said again, by a host that keeps its documents in another form. Without a
+      // `documentId`, the same words are taken for the same document: only its name tells a copy apart.
+      const same = !another && right && sameJson(value, this.document);
       this.document = value;
       if (same) return;
       this.history = EMPTY_HISTORY;
-      this.selection = right ? settleSelection(value, this.selection, this.options.host) : null;
+      this.selection = right && !another ? settleSelection(value, this.selection, this.options.host) : null;
     }
     this.pending = undefined;
     this.place();

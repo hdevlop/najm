@@ -131,6 +131,22 @@ describe('what the file says', () => {
     await expect(exportDocx({ ...both, blocks: [...both.blocks, picture('b')] }, { ...asked, leaveOut: detail })).rejects.toMatchObject({ detail: { pictures: [{ blockId: 'a' }, { blockId: 'b' }] } });
   });
 
+  it('counts pictures alike: one more lost where one was agreed to is asked about again', async () => {
+    const asked = { host: { resolveAsset: (of: string) => of } };
+    const table = (sources: string[]): EditorDocument => {
+      const base = french(text(['mot']));
+      const pictures = sources.map((src) => ({ row: 0, column: 0, src, width: 10, ratio: 1 }));
+      return { ...base, blocks: [...base.blocks, { id: 't', kind: 'table', rows: [['case']], align: ['left'], header: false, pictures }] };
+    };
+    const one = await exportDocx(table(['asset:gone']), asked).catch((error: DocxError) => error);
+    expect(one).toMatchObject({ reason: 'pictures', detail: { pictures: [{ blockId: 't' }] } });
+    // The same picture twice in the same cell: two alike, and only one agreed to.
+    const two = table(['asset:gone', 'asset:other']);
+    const refused = await exportDocx(two, { ...asked, leaveOut: (one as DocxError).detail }).catch((error: DocxError) => error);
+    expect(refused).toMatchObject({ reason: 'pictures', detail: { pictures: [{ blockId: 't' }, { blockId: 't' }] } });
+    expect(kinds(await exportDocx(two, { ...asked, leaveOut: (refused as DocxError).detail }))).toContain('picture');
+  });
+
   it('turns a photograph kept on its side as it shows, and back', async () => {
     for (let orientation = 2; orientation <= 8; orientation++) {
       const photo = encodeAsset({ mediaType: 'image/jpeg', bytes: jpeg(80, 40, { orientation }) });

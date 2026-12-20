@@ -40,12 +40,21 @@ export interface DocxOmissions { blocks?: readonly UnwrittenBlock[]; pictures?: 
 
 const blockMark = ({ blockId, reason }: UnwrittenBlock) => `${blockId}|${reason}`;
 const pictureMark = ({ blockId, reason, near }: UnwrittenPicture) => `${blockId ?? ''}|${reason}|${near}`;
+/** Whether every one of `lost` was listed in `listed`, counted: two alike are two, and one agreed to is not the other. */
+function within<T>(lost: readonly T[], listed: readonly T[], mark: (item: T) => string) {
+  const left = new Map<string, number>();
+  for (const item of listed) left.set(mark(item), (left.get(mark(item)) ?? 0) + 1);
+  return lost.every((item) => {
+    const count = left.get(mark(item)) ?? 0;
+    left.set(mark(item), count - 1);
+    return count > 0;
+  });
+}
 /** Whether what would be left out was agreed to: all of it, or each one listed. */
 function agreed(leaveOut: ExportOptions['leaveOut'], blocks: readonly UnwrittenBlock[], pictures: readonly UnwrittenPicture[]) {
   if (leaveOut === true) return true;
   if (!leaveOut) return !blocks.length && !pictures.length;
-  const [some, shown] = [new Set((leaveOut.blocks ?? []).map(blockMark)), new Set((leaveOut.pictures ?? []).map(pictureMark))];
-  return blocks.every((block) => some.has(blockMark(block))) && pictures.every((picture) => shown.has(pictureMark(picture)));
+  return within(blocks, leaveOut.blocks ?? [], blockMark) && within(pictures, leaveOut.pictures ?? [], pictureMark);
 }
 
 type Placed = { index: number; /** Width over height, as it is shown. */ ratio: number };

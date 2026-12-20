@@ -38,6 +38,23 @@ type Session<T> = {
   /** Another document is shown now: what this one has is saved, and nothing more comes to it. */
   gone: boolean;
   running: Promise<boolean> | null; timer: ReturnType<typeof setTimeout> | undefined;
+  /** When its value was given: a save of an older one is not sent after a newer one. */
+  stamp: number;
+};
+
+type Lane = { tail: Promise<void> };
+/**
+ * The one thing kept outside a hook, on purpose: a document's saves are put in
+ * order between every hook given its `key`, one remounted for it included. It
+ * holds only keys and promises, and only in a browser: effects never run on a
+ * server.
+ */
+const byKey = {
+  /** The saves of one document, one after the other. */
+  lanes: new Map<unknown, Lane>(),
+  /** The newest value of each document sent, by when it was given: anything older that comes after is not sent. */
+  newest: new Map<unknown, number>(),
+  clock: 0,
 };
 
 /**
@@ -51,20 +68,22 @@ type Session<T> = {
  * the first value is, is taken as saved. An edit goes with the `save` given
  * with it, and with `key`, to its own document only.
  *
- * The saves of one document go one after the other, in the order they were
- * sent, even across a visit to another one: the last one sent is the last one
- * to arrive. That holds within this hook only. Another tab, or another
- * component saving the same document, is ordered by the server, as by a
- * revision it checks.
+ * The saves of one document go one after the other, and never an older value
+ * after a newer one: one left with a save on its way and come back to goes on
+ * with that save, and with `key` the same holds between every hook on the page,
+ * one remounted for each document included. Another tab is ordered by the
+ * server only, as by a revision it checks.
  */
 export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, { delay = 500, maxWait = 3000, enabled = true, key }: AutosaveOptions = {}): Autosave {
   const [shown, setShown] = useState<{ key: unknown; status: SaveStatus; error: unknown }>({ key, status: 'saved', error: undefined });
   const live = useRef(true);
-  const start = (): Session<T> => ({ key, value, saved: value, save, enabled, delay, maxWait, since: 0, all: false, asked: false, gone: false, running: null, timer: undefined });
+  const start = (): Session<T> => ({ key, value, saved: value, save, enabled, delay, maxWait, since: 0, all: false, asked: false, gone: false, running: null, timer: undefined, stamp: ++byKey.clock });
   const current = useRef<Session<T> | null>(null);
   current.current ??= start();
-  /** By document: the save sent last, which the next one waits for, whichever session sent it. */
-  const queue = useRef(new Map<unknown, Promise<void>>());
+  /** Without a `key`, the lane of this hook's own. */
+  const own = useRef<{ lane: Lane; newest: number }>({ lane: { tail: Promise.resolve() }, newest: 0 });
+  /** Documents left with something on its way, by key: come back to, they go on with it. */
+  const parked = useRef(new Map<unknown, Session<T>>());
   const tell = useCallback((session: Session<T>, status: SaveStatus, error?: unknown) => {
     if (live.current && session === current.current) setShown((was) => (was.key === session.key && was.status === status && was.error === error ? was : { key: session.key, status, error }));
   }, []);
@@ -89,12 +108,19 @@ export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, {
           const { value: sent, save: send } = session;
           session.since = 0;
           tell(session, 'saving');
-          const before = queue.current.get(session.key) ?? Promise.resolve();
-          const sending = before.then(() => send(sent));
-          const after = sending.then(() => {}, () => {});
-          queue.current.set(session.key, after);
+          const { key: name, stamp } = session;
+          const keyed = name !== undefined;
+          const lane = keyed ? byKey.lanes.get(name) ?? { tail: Promise.resolve() } : own.current.lane;
+          const sending = lane.tail.then(() => {
+            // A newer value of the same document went first: this one is behind it, not sent.
+            if (stamp < (keyed ? byKey.newest.get(name) ?? 0 : own.current.newest)) return;
+            if (keyed) byKey.newest.set(name, stamp); else own.current.newest = stamp;
+            return send(sent);
+          });
+          const after = lane.tail = sending.then(() => {}, () => {});
+          if (keyed) byKey.lanes.set(name, lane);
           try { await sending; } catch (error) { tell(session, 'failed', error); return false; } finally {
-            if (queue.current.get(session.key) === after) queue.current.delete(session.key);
+            if (keyed && lane.tail === after) byKey.lanes.delete(name);
           }
           session.saved = sent;
           if (session.value !== sent && (!session.all || (!session.enabled && !session.asked))) { plan(session); return false; }
@@ -102,7 +128,10 @@ export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, {
         tell(session, 'saved');
         return true;
       };
-      session.running = saving().finally(() => { session.running = null; session.all = false; session.asked = false; });
+      session.running = saving().finally(() => {
+        session.running = null; session.all = false; session.asked = false;
+        if (session.gone && parked.current.get(session.key) === session && session.value === session.saved) parked.current.delete(session.key);
+      });
       return session.running;
     };
     return { plan, run };
@@ -113,14 +142,18 @@ export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, {
     live.current = true;
     return () => { live.current = false; };
   }, []);
-  // Another document: it starts saved, from this draw's value.
+  // Another document: it starts saved, from this draw's value, unless it was left with something on
+  // its way: then it goes on with that, and nothing of it is sent twice or out of turn.
   useEffect(() => {
     const was = current.current!;
     if (Object.is(was.key, key)) return;
     was.gone = true;
     clearTimeout(was.timer);
-    current.current = start();
-    tell(current.current, 'saved');
+    if (was.running || was.value !== was.saved) parked.current.set(was.key, was);
+    const back = parked.current.get(key);
+    if (back) { parked.current.delete(key); back.gone = false; current.current = back; }
+    else current.current = start();
+    tell(current.current, current.current.running ? 'saving' : current.current.value === current.current.saved ? 'saved' : 'dirty');
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   // Left with something unsaved: for another document, with saving turned off, or gone. It is sent
   // all the same, with its own `save`: every cleanup runs before the next draw's values are taken.
@@ -133,6 +166,7 @@ export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, {
   useEffect(() => { Object.assign(current.current!, { save, delay, maxWait, enabled }); });
   useEffect(() => {
     const session = current.current!;
+    if (session.value !== value) session.stamp = ++byKey.clock;
     session.value = value;
     if (!enabled) { clearTimeout(session.timer); return; }
     if (session.running) return;

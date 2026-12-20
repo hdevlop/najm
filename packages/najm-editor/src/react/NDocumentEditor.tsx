@@ -43,6 +43,15 @@ export interface NDocumentEditorProps {
   /** The document, the host's own. A new one given from outside starts a new history. */
   value: EditorDocument;
   /**
+   * Which document it is, as the host names it. Another one starts afresh, its
+   * steps, selection and anything on its way included, even when its words are
+   * the same or it is the same object. Give it whenever one editor shows one
+   * document after another: without it, a value given from outside that is
+   * word for word the one shown is taken for it, as a host that stores its
+   * documents as JSON gives them back, and keeps its steps.
+   */
+  documentId?: string;
+  /**
    * The next document, before it takes the place of `value`. Give it back as
    * `value` at once, as for a controlled field, and save it in your own time
    * (`useAutosave`). Return false to refuse it: nothing changes, the history
@@ -121,7 +130,7 @@ function shortcutKey({ key, keyCode }: KeyboardEvent) {
 }
 
 export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditorProps>(function NDocumentEditor({
-  value, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, ribbon = false, extensions, find = true, fonts, history = NO_HISTORY,
+  value, documentId, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, ribbon = false, extensions, find = true, fonts, history = NO_HISTORY,
   storePicture, releasePicture, confirmPaste, view = 'auto', zoom, decoratePage, onPages, title, className, style,
 }, ref) {
   const root = useRef<HTMLDivElement>(null);
@@ -151,16 +160,16 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const [printing, setPrinting] = useState<{ answer: (printed: boolean) => void; problems: readonly PageProblem[] | null; drawn: Printed } | null>(null);
   const toPrint = useRef<Printed>({ value, host, fonts, locale, messages: own, decoratePage, title, extensions });
   useLayoutEffect(() => { toPrint.current = { value, host, fonts, locale, messages: own, decoratePage, title, extensions }; });
-  // Gone with a print asked for, as with its dialog open: it was not printed. Not when only taken
-  // away and put back at once, as React's strict mode does.
-  const asked = useRef(printing);
-  useLayoutEffect(() => { asked.current = printing; });
+  // Every `print()` not answered yet, from the moment it is asked: gone with one, even before it
+  // was drawn or with its dialog open, the editor answers that it was not printed. Not when only
+  // taken away and put back at once, as React's strict mode does.
+  const unanswered = useRef(new Set<(printed: boolean) => void>());
   const here = useRef(false);
   useEffect(() => {
     here.current = true;
     return () => {
       here.current = false;
-      setTimeout(() => { if (!here.current) asked.current?.answer(false); }, 0);
+      setTimeout(() => { if (!here.current) for (const answer of [...unanswered.current]) answer(false); }, 0);
     };
   }, []);
   const options = { onChange, onRefused, host, readOnly, history };
@@ -170,7 +179,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   // Only what came from outside is read whole: a change made here was checked as it was made, by
   // the same host. A host with other rules has the document read again.
   const problems = useMemo(() => (session.right && value === session.document && session.checkedWith === host ? [] : checkDocument(value, host)), [value, host]);
-  useLayoutEffect(() => { session.sync(value, !problems.length, host); paster.changed(); });
+  useLayoutEffect(() => { session.sync(value, !problems.length, host, documentId); paster.changed(); });
   useEffect(() => () => paster.cancel(), [paster]);
 
   const messages = useMemo(() => messagesFor(locale, own), [locale, own]);
@@ -223,7 +232,12 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
         else if (what === 'page') { if (!session.options.readOnly) setAsking(what); }
         else if (what === 'table' ? !table : picture && !picture.cell) setAsking(what);
       }),
-      print: () => new Promise((answer) => { const drawn = toPrint.current; setPrinting((now) => { if (now) { answer(false); return now; } return { answer, problems: null, drawn }; }); }),
+      print: () => new Promise((settle) => {
+        const answer = (printed: boolean) => { if (unanswered.current.delete(answer)) settle(printed); };
+        unanswered.current.add(answer);
+        const drawn = toPrint.current;
+        setPrinting((now) => { if (now) { answer(false); return now; } return { answer, problems: null, drawn }; });
+      }),
       find: ({ replace = false } = {}) => { look(); setFinding((was) => ({ replace: replace || Boolean(was?.replace), asked: (was?.asked ?? 0) + 1 })); },
       focus: (at) => session.focus(at), getState: () => now(() => session.state()), getHistory: () => session.getHistory(),
     };

@@ -57,6 +57,7 @@ describe('the React view', () => {
   it('keeps nothing of an editor outside it', () => {
     // A `let` of a module would be shared by every editor on the page.
     for (const file of all.filter(isView)) expect(readFileSync(file, 'utf8')).not.toMatch(/^(?:export )?(?:let|var) /mu);
+    // Shared on purpose, by what they are about and never by editor: the last copy (clipboard/paste.ts), and the order of a document's saves by its key (autosave.ts).
   });
 
   it('styles nothing outside an editor', () => {
