@@ -43,12 +43,24 @@ describe('the built package', () => {
   it('works by its name in a script with no browser', () => {
     writeFileSync(join(consumer, 'headless.mjs'), `
       import * as editor from 'najm-editor';
+      const letter = editor.createDocument({ language: 'fr', blocks: [
+        { id: 'p1', kind: 'text', paragraphs: ['Objet', 'مرحبا'], layout: [{ index: 1, direction: 'rtl' }] },
+        { id: 'sum', kind: 'extension', type: 'invoice.total', version: 1, data: { cents: 900 } }] });
+      const opened = editor.openDocument(editor.serializeDocument(letter));
       console.log(JSON.stringify({
         names: Object.keys(editor).sort(), browser: typeof window + ' ' + typeof document,
         tokens: editor.mathTokens('س^2 + 3/4').map(({ kind, start, end }) => [kind, start, end]),
+        same: JSON.stringify(opened.document) === JSON.stringify(letter), locked: opened.locked,
       }));`);
     const { exitCode, output } = run('headless.mjs');
-    expect(output).toBe(JSON.stringify({ names: ['mathTokens'], browser: 'undefined undefined', tokens: [['power', 1, 3], ['fraction', 6, 9]] }));
+    expect(output).toBe(JSON.stringify({
+      names: [
+        'DEFAULT_LIMITS', 'DEFAULT_MARGINS', 'DocumentError', 'HIGHLIGHTS', 'SCHEMA_VERSION', 'TEXT_SIZES', 'caretStop', 'checkBlocks', 'checkChange', 'checkDocument',
+        'copyBlocks', 'createDocument', 'lockedBlocks', 'mathTokens', 'openDocument', 'pageGeometry', 'paragraphsOf', 'resolveAsset', 'serializeDocument', 'textOf',
+      ],
+      browser: 'undefined undefined', tokens: [['power', 1, 3], ['fraction', 6, 9]],
+      same: true, locked: [{ blockId: 'sum', type: 'invoice.total', reason: 'unknown' }],
+    }));
     expect(exitCode).toBe(0);
   });
 
@@ -60,9 +72,16 @@ describe('the built package', () => {
   for (const resolution of ['bundler', 'nodenext']) {
     it(`gives its types to an app without DOM or React ones (${resolution})`, () => {
       writeFileSync(join(consumer, 'consumer.ts'), `
-        import { mathTokens, type MathPart, type MathToken } from 'najm-editor';
+        import { createDocument, mathTokens, openDocument, type EditorHost, type MathPart, type MathToken } from 'najm-editor';
         const tokens: MathToken[] = mathTokens('3/4');
         export const parts: MathPart[] = tokens.flatMap((token) => (token.kind === 'fraction' ? [token.num, token.den] : []));
+        const host: EditorHost = { extensions: { 'invoice.total': { version: 1, check: (data) => (typeof data === 'number' ? [] : [{ message: 'a number' }]) } } };
+        const opened = openDocument('{}', host);
+        export const blocks: string[] = opened.status === 'ready' ? opened.document.blocks.map((block) => block.id) : [];
+        // @ts-expect-error A document has a language.
+        createDocument({});
+        // @ts-expect-error Read only once it is known to be ready.
+        opened.document;
         // @ts-expect-error A number is not a text.
         mathTokens(3);
         // @ts-expect-error No browser here: the types would otherwise hide a missing one.

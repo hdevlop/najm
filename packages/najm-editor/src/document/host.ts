@@ -1,0 +1,109 @@
+import type { Block, EditorDocument, Json } from './model';
+
+/** What is wrong in a payload: where in it (`rows[2].price`), and why. */
+export type PayloadProblem = { path?: string; message: string };
+
+export interface ExtensionDefinition {
+  /** The version of the payloads it reads and writes. */
+  version: number;
+  /** Nothing when the payload is right. */
+  check: (data: Json) => readonly PayloadProblem[];
+  /** Pure steps, each from the version it is under to the next. */
+  upgrade?: { readonly [from: number]: (data: Json) => Json };
+  /** The payload of a copied block, the ids in it renewed. None: the same payload. */
+  copy?: (data: Json, newId: () => string) => Json;
+}
+
+/** What a document may hold, at most. */
+export interface DocumentLimits {
+  blocks: number;
+  /** Paragraphs of texts and cells, together. */
+  paragraphs: number;
+  /** Characters of texts and cells, together. */
+  characters: number;
+  /** Styled ranges, together. */
+  runs: number;
+  tableRows: number;
+  tableColumns: number;
+  cellCharacters: number;
+  /** Pictures, those in cells included. */
+  pictures: number;
+  /** One picture's `src`. */
+  assetCharacters: number;
+  /** One payload or annotation, as JSON. */
+  payloadCharacters: number;
+}
+export const DEFAULT_LIMITS: Readonly<DocumentLimits> = {
+  blocks: 2000, paragraphs: 20_000, characters: 1_000_000, runs: 40_000, tableRows: 500, tableColumns: 30,
+  cellCharacters: 5000, pictures: 200, assetCharacters: 4_000_000, payloadCharacters: 100_000,
+};
+
+/** What an application decides for its documents. Everything in it is optional. */
+export interface EditorHost {
+  /** Its own blocks, by type. */
+  extensions?: { readonly [type: string]: ExtensionDefinition };
+  /** Its own paragraph annotations, by type, each with its check. */
+  annotations?: { readonly [type: string]: (value: Json) => readonly PayloadProblem[] };
+  limits?: Partial<DocumentLimits>;
+  /** Where the picture of a reference is loaded from; null refuses the reference. */
+  resolveAsset?: (src: string) => string | null;
+  /** An id no block of the document has. */
+  newId?: () => string;
+}
+
+const PICTURE = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+={0,2}$/u;
+/** Where a picture is loaded from. Without a host's word, from itself only: a `data:` URL of a PNG, JPEG or WebP. */
+export const resolveAsset = (src: string, host: EditorHost = {}) => (host.resolveAsset ? host.resolveAsset(src) : PICTURE.test(src) ? src : null);
+
+/** What a list has under a name, never what every object inherits. */
+export const defined = <T>(list: { readonly [type: string]: T } | undefined, type: string): T | undefined => (list && Object.hasOwn(list, type) ? list[type] : undefined);
+
+/** A block this host cannot change safely, and why: shown as a placeholder, kept as it is, never exported as if it were whole. */
+export type LockedBlock = { blockId: string; type: string; reason: 'unknown' | 'newer' | 'older' };
+
+function lockOf(block: Block, host: EditorHost): LockedBlock | null {
+  if (block.kind === 'extension') {
+    const { id: blockId, type, version } = block;
+    const known = defined(host.extensions, type);
+    if (!known) return { blockId, type, reason: 'unknown' };
+    return version === known.version ? null : { blockId, type, reason: version > known.version ? 'newer' : 'older' };
+  }
+  if (block.kind !== 'text') return null;
+  for (const { annotations = {} } of block.layout ?? []) {
+    const type = Object.keys(annotations).find((name) => !defined(host.annotations, name));
+    if (type !== undefined) return { blockId: block.id, type, reason: 'unknown' };
+  }
+  return null;
+}
+export const lockedBlocks = ({ blocks }: Pick<EditorDocument, 'blocks'>, host: EditorHost = {}) => blocks.flatMap((block) => lockOf(block, host) ?? []);
+
+const randomId = () => `b${[0, 1].map(() => Math.random().toString(36).slice(2, 10)).join('')}`;
+
+/**
+ * Copies to put beside the originals, with ids of their own. `left`: the
+ * blocks this host cannot copy, not knowing what their payloads refer to.
+ */
+export function copyBlocks(blocks: readonly Block[], host: EditorHost = {}): { blocks: Block[]; left: LockedBlock[] } {
+  const newId = host.newId ?? randomId;
+  const left: LockedBlock[] = [];
+  const copies: Block[] = [];
+  for (const block of blocks) {
+    const locked = lockOf(block, host);
+    if (locked) { left.push(locked); continue; }
+    const copy: Block = { ...copyJson(block), id: newId() };
+    const renew = copy.kind === 'extension' ? defined(host.extensions, copy.type)?.copy : undefined;
+    copies.push(copy.kind === 'extension' && renew ? { ...copy, data: renew(copy.data, newId) } : copy);
+  }
+  return { blocks: copies, left };
+}
+
+/** A copy nothing is shared with. */
+export const copyJson = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+
+/** Whether two JSON values say the same, whatever the order of their keys; an undefined field is an absent one. */
+export function sameJson(a: unknown, b: unknown): boolean {
+  if (Object.is(a, b)) return true;
+  if (typeof a !== 'object' || typeof b !== 'object' || !a || !b || Array.isArray(a) !== Array.isArray(b)) return false;
+  const [one, other] = [a, b] as Record<string, unknown>[];
+  return [...new Set([...Object.keys(one), ...Object.keys(other)])].every((key) => sameJson(defined(one, key), defined(other, key)));
+}

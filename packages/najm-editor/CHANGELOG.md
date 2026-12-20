@@ -2,6 +2,16 @@
 
 ## 0.1.0 - unreleased
 
+- The document, schema version 1: `text`, `table`, `image` and `extension`
+  blocks, on a page in millimetres. `createDocument`, `serializeDocument` and
+  `openDocument` write and read it. `checkDocument` says what is wrong and where.
+- A host brings its own blocks, paragraph annotations, limits, picture
+  references and ids (`EditorHost`). Blocks it does not know are kept unchanged,
+  with `lockedBlocks`, `checkChange`, `checkBlocks` and `copyBlocks`.
+- A document of a later schema is never read as if understood. Its text is
+  handed back to the character.
+- `textOf`, `paragraphsOf` and `caretStop`: a text's offsets, its soft breaks
+  and its caret by whole characters.
 - `mathTokens`, with its `MathToken` and `MathPart` types: the fractions,
   powers, indices and roots in a plain text. Extracted from School's exam
   editor (`writingMath.ts` at e0747f37), with the same tokens and offsets.
