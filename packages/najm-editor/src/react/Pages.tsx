@@ -175,30 +175,39 @@ export interface NDocumentPagesHandle {
 const NO_HOST: EditorHost = {};
 const never = () => () => {};
 
+/** What the pages are drawn from. */
+type Drawn = Pick<NDocumentPagesProps, 'value' | 'host' | 'fonts' | 'locale' | 'messages' | 'decoratePage' | 'title' | 'extensions'>;
+
 /**
  * A document on its pages, to read and to print. The same pages as the
  * editor's, and nothing of an editor in them: each word is there once, a
  * table's repeated header apart.
  */
 export const NDocumentPages = forwardRef<NDocumentPagesHandle, NDocumentPagesProps>(function NDocumentPages({
-  value, host = NO_HOST, fonts, locale = 'en', messages: own, zoom = 1, decoratePage, onPages, title, extensions, className, style,
+  value: given, host: givenHost = NO_HOST, fonts: givenFonts, locale: givenLocale = 'en', messages: givenMessages, zoom = 1, decoratePage: givenDecorate, onPages, title: givenTitle, extensions: givenExtensions, className, style,
 }, ref) {
+  // While a print is made, what it was asked with is drawn, whatever comes after: the paper is the
+  // document that was printed, never the one shown since.
+  const asked: Drawn = { value: given, host: givenHost, fonts: givenFonts, locale: givenLocale, messages: givenMessages, decoratePage: givenDecorate, title: givenTitle, extensions: givenExtensions };
+  const [frozen, setFrozen] = useState<Drawn | null>(null);
+  const { value, host = NO_HOST, fonts, locale = 'en', messages: own, decoratePage, extensions } = frozen ?? asked;
   const setup = useMemo(() => setUpExtensions(extensions, host), [extensions, host]);
   const sheets = useRef<HTMLDivElement>(null);
-  const [laid, setLaid] = useState<Laid | null>(null);
-  const waiting = useRef<{ go: () => void; stop: (error: unknown) => void }[]>([]);
+  const [laid, setLaid] = useState<{ of: EditorDocument; laid: Laid } | null>(null);
+  const waiting = useRef<{ of: EditorDocument; go: () => void; stop: (error: unknown) => void }[]>([]);
   const mounted = useSyncExternalStore(never, () => true, () => false);
   const messages = useMemo(() => messagesFor(locale, own), [locale, own]);
   const words = useMemo<BlockWords>(() => ({ picture: messages.picture, pictureMissing: messages.pictureMissing, unknownBlock: messages.unknownBlock }), [messages]);
   const options = useMemo<ContentOptions>(() => ({ fonts, math: host.math }), [fonts, host]);
   const invalid = useMemo(() => checkDocument(value, host)[0], [value, host]);
-  const onLaid = useCallback((next: Laid) => setLaid((now) => (now?.stamp === next.stamp ? now : next)), []);
-  const latest = useRef({ value, title, laid, invalid });
-  useLayoutEffect(() => { latest.current = { value, title, laid, invalid }; });
+  // Each layout knows the document it is of: a print waits for its own.
+  const onLaid = useCallback((next: Laid) => setLaid((now) => (now?.of === value && now.laid.stamp === next.stamp ? now : { of: value, laid: next })), [value]);
+  const latest = useRef({ asked, laid, invalid, printing: false });
+  useLayoutEffect(() => { Object.assign(latest.current, { asked, laid, invalid }); });
   useEffect(() => {
     if (!laid) return;
-    onPages?.({ pages: laid.pages, problems: laid.problems });
-    for (const { go } of waiting.current.splice(0)) go();
+    onPages?.({ pages: laid.laid.pages, problems: laid.laid.problems });
+    waiting.current = waiting.current.filter(({ of, go }) => (of === laid.of ? (go(), false) : true));
   }, [laid, onPages]);
   // A wrong document is never laid out: what waits for it is told so.
   useEffect(() => { if (invalid) for (const { stop } of waiting.current.splice(0)) stop(new DocumentError([invalid])); }, [invalid]);
@@ -214,39 +223,52 @@ export const NDocumentPages = forwardRef<NDocumentPagesHandle, NDocumentPagesPro
 
   useImperativeHandle(ref, () => ({
     print: async ({ anyway = false } = {}) => {
-      const { invalid: wrong } = latest.current;
+      const now = latest.current;
+      if (now.printing) throw new DOMException('A print of these pages is being made', 'InvalidStateError');
+      // What is asked now is what is printed.
+      const { asked: what } = now;
+      const wrong = checkDocument(what.value, what.host ?? NO_HOST)[0];
       if (wrong) throw new DocumentError([wrong]);
-      if (!latest.current.laid) await new Promise<void>((go, stop) => { waiting.current.push({ go, stop }); });
-      const gone = () => new DOMException('The pages were taken away before they were printed', 'AbortError');
-      const element = sheets.current;
-      if (!element) throw gone();
-      await Promise.all([element.ownerDocument.fonts?.ready, ...Array.from(element.querySelectorAll('img'), (image) => image.decode().catch(() => undefined))]);
-      // What just came is drawn, or said to be missing, before it is looked at.
-      await new Promise((done) => { setTimeout(done, 20); });
-      if (!element.isConnected) throw gone();
-      const { value: document, title: name, laid: now } = latest.current;
-      const pages = Array.from(element.children);
-      // What is there only in name: a picture that cannot be shown, a block this host does not draw.
-      const missing = Array.from(element.querySelectorAll<HTMLElement>('.ne-missing, .ne-unknown'), (place): PageProblem => ({
-        kind: place.matches('.ne-unknown') ? 'unknownBlock' : 'missingPicture', blockId: place.closest<HTMLElement>('[data-block]')?.dataset.block ?? '', page: pages.findIndex((page) => page.contains(place)),
-      }));
-      const problems = [...now?.problems ?? [], ...missing];
-      if (problems.length && !anyway) return problems;
-      await printSheets(element, document.page, name);
-      return [];
+      now.printing = true;
+      setFrozen(what);
+      try {
+        if (latest.current.laid?.of !== what.value) await new Promise<void>((go, stop) => { waiting.current.push({ of: what.value, go, stop }); });
+        const gone = () => new DOMException('The pages were taken away before they were printed', 'AbortError');
+        const element = sheets.current;
+        if (!element) throw gone();
+        await Promise.all([element.ownerDocument.fonts?.ready, ...Array.from(element.querySelectorAll('img'), (image) => image.decode().catch(() => undefined))]);
+        // What just came is drawn, or said to be missing, before it is looked at.
+        await new Promise((done) => { setTimeout(done, 20); });
+        if (!element.isConnected) throw gone();
+        const { laid: done } = latest.current;
+        // Drawn from what was asked, since it was frozen: anything else would be another document.
+        if (done?.of !== what.value) throw new DOMException('The pages are not those asked for', 'AbortError');
+        const pages = Array.from(element.children);
+        // What is there only in name: a picture that cannot be shown, a block this host does not draw.
+        const missing = Array.from(element.querySelectorAll<HTMLElement>('.ne-missing, .ne-unknown'), (place): PageProblem => ({
+          kind: place.matches('.ne-unknown') ? 'unknownBlock' : 'missingPicture', blockId: place.closest<HTMLElement>('[data-block]')?.dataset.block ?? '', page: pages.findIndex((page) => page.contains(place)),
+        }));
+        const problems = [...done.laid.problems, ...missing];
+        if (problems.length && !anyway) return problems;
+        await printSheets(element, what.value.page, what.title);
+        return [];
+      } finally {
+        latest.current.printing = false;
+        if (here.current) setFrozen(null);
+      }
     },
   }), []);
 
   const around = { className: className ? `najm-editor ${className}` : 'najm-editor', style, lang: locale, dir: directionOf(locale) };
   if (invalid) return <div {...around}><p className="ne-invalid" role="alert">{messages.invalid} <code dir="ltr">{`${invalid.path} ${invalid.message}`.trim()}</code></p></div>;
   const { width } = pageGeometry(value.page);
-  const room = laid?.room;
+  const room = laid?.laid.room;
   // Until it is measured, the whole document on one sheet.
-  const pages = laid?.pages ?? [null];
+  const pages = laid?.laid.pages ?? [null];
   return (
     <div {...around}>
       <div className="ne-desk">
-      <div className="ne-seen" style={zoom === 1 ? undefined : { width: width * PX_MM * zoom, height: laid ? laid.height * zoom : undefined }}>
+      <div className="ne-seen" style={zoom === 1 ? undefined : { width: width * PX_MM * zoom, height: laid ? laid.laid.height * zoom : undefined }}>
         <div ref={sheets} className="ne-pages" style={zoom === 1 ? undefined : { width: width * PX_MM, transform: `scale(${zoom})` }}>
           {pages.map((slices, index) => {
             const shares = slices && new Map(slices.map((slice) => [slice.blockId, slice]));

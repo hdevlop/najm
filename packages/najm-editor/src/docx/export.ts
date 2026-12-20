@@ -20,16 +20,33 @@ export interface ExportOptions extends WorkOptions {
   title?: string;
   /**
    * Blocks and pictures that cannot be put in the file are left out, and said
-   * in `notices`. Without it they stop the export (`DocxError`, `locked` or
-   * `pictures`): a file with something missing is never written unasked.
+   * in `notices`. Without it they stop the export (`DocxError`, `locked` when
+   * there are blocks, else `pictures`), with every one of them in its
+   * `detail`: a file with something missing is never written unasked.
+   *
+   * Give back the `detail` the person agreed to rather than `true`: only what
+   * it lists is then left out, and anything more (the document changed since)
+   * stops the export again with the whole list.
    */
-  leaveOut?: boolean;
+  leaveOut?: boolean | DocxOmissions;
   /** A picture that is neither a PNG nor a JPEG, or a photograph kept on its side, drawn again as one, `width` millimetres wide at most. Null leaves it out. */
   preparePicture?: (picture: Asset, wanted: { width: number }) => AssetBytes | null | Promise<AssetBytes | null>;
   /** What the application's blocks are written as, by their type: see `DocxExtension`. */
   extensions?: DocxExtensions;
 }
 export interface ExportedDocx { bytes: Uint8Array; notices: DocxNotice[] }
+/** What a Word file would be written without, as a `DocxError` lists it. */
+export interface DocxOmissions { blocks?: readonly UnwrittenBlock[]; pictures?: readonly UnwrittenPicture[] }
+
+const blockMark = ({ blockId, reason }: UnwrittenBlock) => `${blockId}|${reason}`;
+const pictureMark = ({ blockId, reason, near }: UnwrittenPicture) => `${blockId ?? ''}|${reason}|${near}`;
+/** Whether what would be left out was agreed to: all of it, or each one listed. */
+function agreed(leaveOut: ExportOptions['leaveOut'], blocks: readonly UnwrittenBlock[], pictures: readonly UnwrittenPicture[]) {
+  if (leaveOut === true) return true;
+  if (!leaveOut) return !blocks.length && !pictures.length;
+  const [some, shown] = [new Set((leaveOut.blocks ?? []).map(blockMark)), new Set((leaveOut.pictures ?? []).map(pictureMark))];
+  return blocks.every((block) => some.has(blockMark(block))) && pictures.every((picture) => shown.has(pictureMark(picture)));
+}
 
 type Placed = { index: number; /** Width over height, as it is shown. */ ratio: number };
 /** Between a picture and the words beside it, in millimetres. */
@@ -254,8 +271,8 @@ export async function exportDocx(document: EditorDocument, { host = {}, title, l
   const problems = checkDocument(document, host);
   if (problems.length) throw new DocxError('invalid', { problems });
   const written = writtenBlocks(document, host, extensions);
-  const blocks = leaveOut ? [] : unwritten(document, host, written);
-  if (blocks.length) throw new DocxError('locked', { blocks });
+  // Everything that would be missing is found before anything is asked: blocks, then pictures.
+  const blocks = unwritten(document, host, written);
 
   const page = document.page;
   const { textWidth } = pageGeometry(page);
@@ -295,10 +312,8 @@ export async function exportDocx(document: EditorDocument, { host = {}, title, l
 
   await work(body.write(), options, 0.5, 0.95);
   stopIfCancelled(signal);
-  if (!leaveOut) {
-    const lost = body.notes.flatMap(({ kind, blockId, near }): UnwrittenPicture[] => (kind === 'picture' || kind === 'pictureFormat' ? [{ ...(blockId ? { blockId } : {}), near: excerpt(near), reason: kind }] : []));
-    if (lost.length) throw new DocxError('pictures', { pictures: lost });
-  }
+  const lost = body.notes.flatMap(({ kind, blockId, near }): UnwrittenPicture[] => (kind === 'picture' || kind === 'pictureFormat' ? [{ ...(blockId ? { blockId } : {}), near: excerpt(near), reason: kind }] : []));
+  if (!agreed(leaveOut, blocks, lost)) throw new DocxError(blocks.length ? 'locked' : 'pictures', { blocks, pictures: lost });
   const rtl = directionOf(document.language) === 'rtl';
   const bytes = writer.build({ page, language: document.language, rtl, headerRtl: wayOf(page.header ?? '', false) === 'rtl', ...(title ? { title } : {}), firstHeader: host.firstPageHeader !== false });
   onProgress?.(1);

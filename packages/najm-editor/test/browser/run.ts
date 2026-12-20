@@ -965,6 +965,42 @@ await check('an edit is saved with its own document, never with the one shown af
   }
 });
 
+await check('a document left and come back to keeps its saves in order: the last one sent is the last one kept', async () => {
+  const set = (next: { doc?: 'A' | 'B'; value?: string }) => page.evaluate((change) => window.page.saver.set(change), next);
+  const saver = () => page.evaluate(() => ({ saves: window.page.saver.saves.map(({ doc, value }) => `${doc}:${value}`), done: [...window.page.saver.done], status: window.page.saver.autosave!.status }));
+  await page.evaluate(() => window.page.showSaver({ doc: 'A', value: 'a0', enabled: true, keyed: true }, { hold: true }));
+  await set({ value: 'a1' });
+  await page.waitForFunction(() => window.page.saver.saves.length === 1);
+  // To B and straight back to A, written in again while A's first save is on its way.
+  await set({ doc: 'B', value: 'b0' });
+  await set({ doc: 'A', value: 'a1' });
+  await set({ value: 'a2' });
+  await page.waitForTimeout(200);
+  assert.deepEqual((await saver()).saves, ['A:a1'], 'the second waits for the first');
+  await page.evaluate(() => window.page.saver.waiting.shift()!());
+  await page.waitForFunction(() => window.page.saver.saves.length === 2);
+  await page.evaluate(() => window.page.saver.waiting.shift()!());
+  await page.waitForFunction(() => window.page.saver.done.length === 2);
+  await settled();
+  assert.deepEqual(await saver(), { saves: ['A:a1', 'A:a2'], done: ['A:a1', 'A:a2'], status: 'saved' });
+});
+
+await check('a change that brings a block the host does not know can be undone, and one it keeps is not replaced by it', async () => {
+  const box = (label: string, version = 1) => ({ id: 'box', kind: 'extension' as const, type: 'sample.box', version, data: { label } });
+  const first = doc([text('p', ['Avant']), box('libre')]);
+  await show({ a: { value: first } });
+  const replace = (next: EditorDocument) => page.evaluate((other) => window.page.places.a.editor.run({ type: 'replaceDocument', document: JSON.parse(other) }), JSON.stringify(next));
+  assert.equal(await replace(doc([text('p', ['Après']), box('libre', 2)])), true);
+  assert.equal((await stateOf()).canUndo, true);
+  await page.evaluate(() => window.page.places.a.editor.undo());
+  assert.deepEqual(await valueOf(), first, 'undone');
+  // A box its host keeps is not replaced by one of a version it does not know.
+  const kept = doc([text('p', ['Avant']), box('fixed')]);
+  await show({ a: { value: kept } });
+  assert.equal(await replace(doc([text('p', ['Avant']), box('fixed', 2)])), false);
+  assert.deepEqual([await valueOf(), (await asked()).saves, await page.evaluate(() => window.page.places.a.refused)], [kept, 0, ['kept']]);
+});
+
 await check('a host that changes its rules has the same document read again', async () => {
   await show({ a: { value: doc([text('p', ['Six mots ici'])]) } });
   await focus('p', 3);
@@ -1703,6 +1739,39 @@ await check('what does not fit a page is said, not cut, and asked about before p
   await page.evaluate(() => { (window as unknown as { answer?: boolean }).answer = undefined; void window.page.places.a.editor.print().then((value) => { (window as unknown as { answer?: boolean }).answer = value; }); });
   await dialog.getByRole('button', { name: 'Cancel' }).click();
   await page.waitForFunction(() => (window as unknown as { answer?: boolean }).answer === false);
+});
+
+await check('what is printed is what was asked, whatever is shown while it is made', async () => {
+  const pupil = doc([text('p', ['Copie de l’élève'])]);
+  const key = doc([text('p', ['Corrigé : la réponse est 42'])]);
+  const answer = () => page.waitForFunction(() => (window as unknown as { answer?: unknown }).answer !== undefined).then(() => page.evaluate(() => (window as unknown as { answer?: unknown }).answer));
+  const ask = (run: string) => page.evaluate((how) => { const own = window as unknown as { answer?: unknown }; own.answer = undefined; const printing = how === 'pages' ? window.page.preview!.print() : window.page.places.a.editor.print(); void printing.then((value) => { own.answer = value; }, (error: Error) => { own.answer = error.name; }); }, run);
+  // The pages: asked for the pupil's copy, then shown the key at once.
+  await showPages(pupil);
+  await ask('pages');
+  await page.evaluate((other) => window.page.setPreview(JSON.parse(other)), JSON.stringify(key));
+  assert.deepEqual(await answer(), []);
+  let sent = await printed();
+  assert.ok(sent.includes('Copie de l’élève') && !sent.includes('42'), 'the pupil’s copy, not the key');
+  await settled();
+  assert.match(await page.locator('#preview').innerText(), /Corrigé/u, 'the key is shown once it is printed');
+  // The editor: the same, asked and then given the key.
+  await show({ a: { value: pupil } });
+  await ask('editor');
+  await page.evaluate((other) => window.page.places.a.set(JSON.parse(other)), JSON.stringify(key));
+  assert.equal(await answer(), true);
+  sent = await printed();
+  assert.ok(sent.includes('Copie de l’élève') && !sent.includes('42'), 'the pupil’s copy, not the key');
+});
+
+await check('an editor closed while it asks about printing answers that nothing was printed', async () => {
+  const rows = [['Court', 'a'], [Array.from({ length: 60 }, (_, index) => `ligne ${index}`).join('\n'), 'b']];
+  await show({ a: { value: doc([text('p', ['Avant']), { id: 'big', kind: 'table', header: false, align: ['left', 'left'], rows }]) } });
+  await paged();
+  await page.evaluate(() => { const own = window as unknown as { answer?: boolean }; own.answer = undefined; void window.page.places.a.editor.print().then((value) => { own.answer = value; }); });
+  await page.getByRole('alertdialog').or(page.getByRole('dialog')).waitFor();
+  await page.evaluate(() => window.page.clear());
+  await page.waitForFunction(() => (window as unknown as { answer?: boolean }).answer === false, null, { timeout: 5000 });
 });
 
 await check('what is printed has the host’s name and marks, and nothing of the editor', async () => {

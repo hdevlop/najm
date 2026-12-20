@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.3.0 - unreleased
+
+Fixes found in a second review, of 0.2.0.
+
+- **Saving:** the saves of one document go in the order they were sent, also
+  when it was left for another and come back to: an older save can no longer
+  arrive after a newer one.
+- **Printing:** what is printed is what was shown when `print` was called. The
+  pages draw what was asked until it has gone, so another document shown
+  meanwhile (a key after a pupil's copy) is never what is printed. An editor
+  closed while it asks about printing answers `false`, and a second print of the
+  same pages while one is made fails with an `InvalidStateError`.
+- **Blocks the host keeps:** one cannot be replaced by a version its host does
+  not know. Undo and redo go back to any state the editor took, even when a
+  block its host does not know came or went with it: every change can be undone.
+- **Word files:** `exportDocx` says everything it would leave out at once,
+  blocks and pictures, in one `DocxError`. `leaveOut` takes that error's
+  `detail` (`DocxOmissions`): only what it lists is left out.
+
 ## 0.2.0 - 2026-12-20
 
 Fixes found in a review of 0.1.0. Two of them change what a call does: see

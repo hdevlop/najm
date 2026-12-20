@@ -115,6 +115,22 @@ describe('what the file says', () => {
     expect(kinds(lost)).toEqual(['picture']);
   });
 
+  it('asks about everything it would leave out at once, and leaves out only what was agreed to', async () => {
+    const picture = (id: string) => ({ id, kind: 'image' as const, src: 'asset:gone', width: 30, ratio: 2, align: 'left' as const });
+    const unknown = { id: 'other', kind: 'extension' as const, type: 'other.app', version: 1, data: {} };
+    const asked = { host: { resolveAsset: (of: string) => of } };
+    const base = french(text(['mot']));
+    const both: EditorDocument = { ...base, blocks: [...base.blocks, unknown, picture('a')] };
+    const refused = await exportDocx(both, asked).catch((error: DocxError) => error);
+    expect(refused).toMatchObject({ reason: 'locked', detail: { blocks: [{ blockId: 'other', reason: 'unknown' }], pictures: [{ blockId: 'a', reason: 'picture' }] } });
+    const { detail } = refused as DocxError;
+    // What was agreed to, and only that.
+    expect(kinds(await exportDocx(both, { ...asked, leaveOut: detail })).sort()).toEqual(['leftOut', 'picture']);
+    await expect(exportDocx(both, { ...asked, leaveOut: { blocks: detail.blocks } })).rejects.toMatchObject({ reason: 'locked', detail: { pictures: [{ blockId: 'a' }] } });
+    // Changed since: one more picture lost is asked about again.
+    await expect(exportDocx({ ...both, blocks: [...both.blocks, picture('b')] }, { ...asked, leaveOut: detail })).rejects.toMatchObject({ detail: { pictures: [{ blockId: 'a' }, { blockId: 'b' }] } });
+  });
+
   it('turns a photograph kept on its side as it shows, and back', async () => {
     for (let orientation = 2; orientation <= 8; orientation++) {
       const photo = encodeAsset({ mediaType: 'image/jpeg', bytes: jpeg(80, 40, { orientation }) });

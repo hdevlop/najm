@@ -1,7 +1,7 @@
 'use client';
 
 import type { EditorDocument, EditorHost } from 'najm-editor';
-import type { DocxExtensions, DocxNotice, ImportedDocx } from 'najm-editor/docx';
+import type { DocxExtensions, DocxNotice, DocxOmissions, ImportedDocx } from 'najm-editor/docx';
 import { NDocumentPages, redrawPicture, type EditorExtension, type NDocumentEditorHandle } from 'najm-editor/react';
 import { useEffect, useRef, useState, type RefObject } from 'react';
 
@@ -26,8 +26,8 @@ export function WordFiles({ name, locale, value, editor, readOnly, host, extensi
   const [done, setDone] = useState(0);
   const [note, setNote] = useState('');
   const [written, setWritten] = useState<readonly DocxNotice[]>([]);
-  /** What the file would be written without: it is only written once that is agreed to. */
-  const [incomplete, setIncomplete] = useState<string | null>(null);
+  /** What the file would be written without, and of which document: it is only written once that is agreed to, for that one. */
+  const [incomplete, setIncomplete] = useState<{ said: string; of: EditorDocument; omissions: DocxOmissions } | null>(null);
   const running = useRef<AbortController | null>(null);
   useEffect(() => () => running.current?.abort(), []);
 
@@ -52,16 +52,17 @@ export function WordFiles({ name, locale, value, editor, readOnly, host, extensi
     setProposal({ file, into, read });
   });
 
-  const save = (leaveOut = false) => run('Writing', async (options) => {
+  const save = (leaveOut?: DocxOmissions) => run('Writing', async (options) => {
     const [{ exportDocx, DocxError }, own] = await Promise.all([word(), handlers?.()]);
     let written;
     try {
-      written = await exportDocx(value, { ...options, host, extensions: own, title: name, preparePicture: redrawPicture, leaveOut });
+      written = await exportDocx(value, { ...options, host, extensions: own, title: name, preparePicture: redrawPicture, ...(leaveOut ? { leaveOut } : {}) });
     } catch (error) {
       if (!(error instanceof DocxError) || (error.reason !== 'pictures' && error.reason !== 'locked')) throw error;
       const pictures = error.detail.pictures?.length ?? 0;
       const blocks = error.detail.blocks?.length ?? 0;
-      setIncomplete([pictures && `${pictures} picture${pictures > 1 ? 's' : ''}`, blocks && `${blocks} block${blocks > 1 ? 's' : ''}`].filter(Boolean).join(' and '));
+      // Everything it would be without, said at once, and agreed to for this document only.
+      setIncomplete({ said: [blocks && `${blocks} block${blocks > 1 ? 's' : ''}`, pictures && `${pictures} picture${pictures > 1 ? 's' : ''}`].filter(Boolean).join(' and '), of: value, omissions: error.detail });
       return;
     }
     const { bytes, notices } = written;
@@ -87,8 +88,9 @@ export function WordFiles({ name, locale, value, editor, readOnly, host, extensi
         </label>
         <button type="button" className="underline" onClick={() => void save()}>Save Word</button>
         {incomplete && <span role="alert">
-          The Word file would be without {incomplete} that cannot be put in it.{' '}
-          <button type="button" className="underline" onClick={() => void save(true)}>Save without them</button>{' '}
+          The Word file would be without {incomplete.said} that cannot be put in it.{' '}
+          {/* Changed since it was said: asked again, about the document as it is now. */}
+          <button type="button" className="underline" onClick={() => void save(incomplete.of === value ? incomplete.omissions : undefined)}>Save without them</button>{' '}
           <button type="button" className="underline" onClick={() => setIncomplete(null)}>Cancel</button>
         </span>}
         {work && <>

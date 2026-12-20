@@ -304,6 +304,8 @@ describe('a block of the host’s', () => {
     const other = (block: Block) => ({ ...before, blocks: [text('p', ['a']), block] });
     const replace = (next: EditorDocument) => reason(applyCommand(before, null, { type: 'replaceDocument', document: next }, kept));
     expect(replace(other(text('total', ['Total : 0'])))).toBe('kept');
+    // The same type, of a version its host does not know: nothing could change it again.
+    expect(replace(other({ ...totalBlock, version: 9 }))).toBe('kept');
     expect(replace(other({ ...totalBlock, data: { currency: 'MAD', rows: [] } }))).toBe('done');
   });
 });

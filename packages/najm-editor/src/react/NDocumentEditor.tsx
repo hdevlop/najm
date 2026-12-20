@@ -22,7 +22,7 @@ import { Handles } from './Handles';
 import { straighten, type Laid, type PageProblem, type Shift } from './measure';
 import { messagesFor, type EditorMessages } from './messages';
 import { PageDialog } from './PageDialog';
-import { NDocumentPages, PageBands, PageMeasure, sheetSizes, typeOf, type BlockWords, type NDocumentPagesHandle, type PageDecoration, type PageLayout } from './Pages';
+import { NDocumentPages, PageBands, PageMeasure, sheetSizes, typeOf, type BlockWords, type NDocumentPagesHandle, type NDocumentPagesProps, type PageDecoration, type PageLayout } from './Pages';
 import { PasteDialog } from './PasteDialog';
 import { PrintDialog } from './PrintDialog';
 import { usePointerSelection } from './range';
@@ -146,7 +146,23 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const paged = view === 'pages' || (view === 'auto' && (zoom ?? fit) >= LEGIBLE);
   const scale = paged ? zoom ?? fit : 1;
   const [laid, setLaid] = useState<Laid | null>(null);
-  const [printing, setPrinting] = useState<{ answer: (printed: boolean) => void; problems: readonly PageProblem[] | null } | null>(null);
+  // What `print()` was asked with: it is what is printed, whatever is shown after.
+  type Printed = Pick<NDocumentPagesProps, 'value' | 'host' | 'fonts' | 'locale' | 'messages' | 'decoratePage' | 'title' | 'extensions'>;
+  const [printing, setPrinting] = useState<{ answer: (printed: boolean) => void; problems: readonly PageProblem[] | null; drawn: Printed } | null>(null);
+  const toPrint = useRef<Printed>({ value, host, fonts, locale, messages: own, decoratePage, title, extensions });
+  useLayoutEffect(() => { toPrint.current = { value, host, fonts, locale, messages: own, decoratePage, title, extensions }; });
+  // Gone with a print asked for, as with its dialog open: it was not printed. Not when only taken
+  // away and put back at once, as React's strict mode does.
+  const asked = useRef(printing);
+  useLayoutEffect(() => { asked.current = printing; });
+  const here = useRef(false);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+      setTimeout(() => { if (!here.current) asked.current?.answer(false); }, 0);
+    };
+  }, []);
   const options = { onChange, onRefused, host, readOnly, history };
   const [session] = useState(() => new EditorSession(value, options, render));
   const [paster] = useState(() => new Paster(session, {}, render));
@@ -207,7 +223,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
         else if (what === 'page') { if (!session.options.readOnly) setAsking(what); }
         else if (what === 'table' ? !table : picture && !picture.cell) setAsking(what);
       }),
-      print: () => new Promise((answer) => { setPrinting((now) => { if (now) { answer(false); return now; } return { answer, problems: null }; }); }),
+      print: () => new Promise((answer) => { const drawn = toPrint.current; setPrinting((now) => { if (now) { answer(false); return now; } return { answer, problems: null, drawn }; }); }),
       find: ({ replace = false } = {}) => { look(); setFinding((was) => ({ replace: replace || Boolean(was?.replace), asked: (was?.asked ?? 0) + 1 })); },
       focus: (at) => session.focus(at), getState: () => now(() => session.state()), getHistory: () => session.getHistory(),
     };
@@ -526,7 +542,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       )}
       {printing && (
         <div className="ne-away" aria-hidden="true">
-          <NDocumentPages ref={printer} value={value} host={host} fonts={fonts} locale={locale} messages={own} decoratePage={decoratePage} title={title} extensions={extensions} />
+          <NDocumentPages ref={printer} {...printing.drawn} />
         </div>
       )}
       {printing?.problems && (

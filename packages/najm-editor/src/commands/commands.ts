@@ -111,8 +111,9 @@ function kept(before: readonly Block[], after: readonly Block[], host: EditorHos
   const now = new Map(after.map((block) => [block.id, block]));
   return before.findIndex((block) => {
     const same = now.get(block.id);
-    // Gone, or another block in its place under its id.
-    return (!same || same.kind !== block.kind || (block.kind === 'extension' && (same.kind !== 'extension' || same.type !== block.type))) && !removable(block, host);
+    // Gone, or another block in its place under its id: of another type, or of a version the host
+    // does not know, which nothing could change again.
+    return (!same || same.kind !== block.kind || (block.kind === 'extension' && (same.kind !== 'extension' || same.type !== block.type || !extensionOf(same, host)))) && !removable(block, host);
   });
 }
 

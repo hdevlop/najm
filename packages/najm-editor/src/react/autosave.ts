@@ -50,6 +50,12 @@ type Session<T> = {
  * `save` gives the document to the server and fails when it is not kept. What
  * the first value is, is taken as saved. An edit goes with the `save` given
  * with it, and with `key`, to its own document only.
+ *
+ * The saves of one document go one after the other, in the order they were
+ * sent, even across a visit to another one: the last one sent is the last one
+ * to arrive. That holds within this hook only. Another tab, or another
+ * component saving the same document, is ordered by the server, as by a
+ * revision it checks.
  */
 export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, { delay = 500, maxWait = 3000, enabled = true, key }: AutosaveOptions = {}): Autosave {
   const [shown, setShown] = useState<{ key: unknown; status: SaveStatus; error: unknown }>({ key, status: 'saved', error: undefined });
@@ -57,6 +63,8 @@ export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, {
   const start = (): Session<T> => ({ key, value, saved: value, save, enabled, delay, maxWait, since: 0, all: false, asked: false, gone: false, running: null, timer: undefined });
   const current = useRef<Session<T> | null>(null);
   current.current ??= start();
+  /** By document: the save sent last, which the next one waits for, whichever session sent it. */
+  const queue = useRef(new Map<unknown, Promise<void>>());
   const tell = useCallback((session: Session<T>, status: SaveStatus, error?: unknown) => {
     if (live.current && session === current.current) setShown((was) => (was.key === session.key && was.status === status && was.error === error ? was : { key: session.key, status, error }));
   }, []);
@@ -81,7 +89,13 @@ export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, {
           const { value: sent, save: send } = session;
           session.since = 0;
           tell(session, 'saving');
-          try { await send(sent); } catch (error) { tell(session, 'failed', error); return false; }
+          const before = queue.current.get(session.key) ?? Promise.resolve();
+          const sending = before.then(() => send(sent));
+          const after = sending.then(() => {}, () => {});
+          queue.current.set(session.key, after);
+          try { await sending; } catch (error) { tell(session, 'failed', error); return false; } finally {
+            if (queue.current.get(session.key) === after) queue.current.delete(session.key);
+          }
           session.saved = sent;
           if (session.value !== sent && (!session.all || (!session.enabled && !session.asked))) { plan(session); return false; }
         }

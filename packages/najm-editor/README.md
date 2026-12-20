@@ -159,9 +159,16 @@ const problems = await pages.current.print(); // [] once it has gone to the prin
 if (problems.length && agreed) await pages.current.print({ anyway: true });
 ```
 
+What is printed is what was shown when `print` was called: its document, host,
+title, marks, extensions, fonts and language. Shown something else while the
+print is made, the pages keep drawing what was asked until it has gone, so a
+pupil's copy asked for never becomes the key shown after it.
+
 A document that is not right is never printed: `print` fails at once with a
 `DocumentError`, and the editor's `print()` gives `false`. Pages taken away
-while a print waits for them fail it with an `AbortError`.
+while a print waits for them fail it with an `AbortError`, and an editor closed
+while it asks about printing answers `false`. One print of the same pages at a
+time: another fails with an `InvalidStateError`.
 
 - The editor, the preview and the paper share one layout. A text is cut between
   two lines, a table between two rows with its header repeated, and rows joined
@@ -224,6 +231,12 @@ document's id. What the last one had not saved is then sent with that one's own
 ```tsx
 const autosave = useAutosave(value, (document) => save(id, document), { key: id });
 ```
+
+The saves of one document go one after the other, in the order they were sent,
+even when it was left and come back to: the last one sent is the last one to
+arrive. That holds within the hook. Two tabs, or two components saving the same
+document, are ordered by the server only: send a revision and refuse an older
+one there.
 
 To undo after the document is opened again, keep the steps beside it. Take them
 when the save begins:
@@ -347,8 +360,10 @@ const { bytes, notices: changed } = await exportDocx(letter, { host, title: 'Let
   none, or that the host does not know, stops the export (`locked`) unless
   `leaveOut` is set. So does a picture that cannot be read, or that is of a kind
   Word does not show and `preparePicture` does not redraw (`pictures`, with
-  each one's block in `detail.pictures`). Ask the person before exporting again
-  with `leaveOut`. `extensions`, keyed by type, does more for each:
+  each one's block in `detail.pictures`). The error lists everything at once,
+  blocks and pictures. Ask the person, then export again with `leaveOut` set to
+  that `detail`: only what it lists is left out, and a document changed since
+  stops again with the new list. `extensions`, keyed by type, does more for each:
   `write` gives the text, tables and pictures it is in Word; `keep: true` puts
   its data in the file as well, unseen in Word, so that it comes back whole
   when its words were not changed there; `read` rebuilds the data from what

@@ -6,7 +6,7 @@
 export { importDocx } from './import';
 export type { ImportOptions, ImportedAsset, ImportedDocx, PictureWanted, PreparedPicture } from './import';
 export { exportDocx } from './export';
-export type { ExportOptions, ExportedDocx } from './export';
+export type { DocxOmissions, ExportOptions, ExportedDocx } from './export';
 export { DEFAULT_DOCX_LIMITS, DocxError } from './common';
 export type { CancelSignal, DocxAction, DocxLimits, DocxNotice, DocxNoticeKind, DocxPlace, DocxReason, DocxSeverity, UnwrittenBlock, UnwrittenPicture, WorkOptions } from './common';
 export type { GapKind } from './reader';

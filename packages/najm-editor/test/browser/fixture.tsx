@@ -124,15 +124,23 @@ function Saver({ first }: { first: Saving }) {
   const [now, setNow] = useState(first);
   page.saver.set = (next) => flushSync(() => setNow((was) => ({ ...was, ...next })));
   const { doc } = now;
-  page.saver.autosave = useAutosave(now.value, async (value) => { page.saver.saves.push({ doc, value }); }, { delay: 30, enabled: now.enabled, ...(now.keyed ? { key: doc } : {}) });
+  page.saver.autosave = useAutosave(now.value, (value) => {
+    page.saver.saves.push({ doc, value });
+    if (!page.saver.hold) { page.saver.done.push(`${doc}:${value}`); return Promise.resolve(); }
+    return new Promise<void>((answer) => { page.saver.waiting.push(() => { page.saver.done.push(`${doc}:${value}`); answer(); }); });
+  }, { delay: 30, enabled: now.enabled, ...(now.keyed ? { key: doc } : {}) });
   return <p id="saver">{now.doc}: {now.value}</p>;
 }
 
 const page = {
-  saver: { saves: [] as { doc: string; value: string }[], set: (() => {}) as (next: Partial<Saving>) => void, autosave: null as Autosave | null },
-  showSaver(first: Saving, { strict = false } = {}) {
+  saver: {
+    saves: [] as { doc: string; value: string }[], set: (() => {}) as (next: Partial<Saving>) => void, autosave: null as Autosave | null,
+    /** Saves wait for an answer, given in `waiting` by the test; `done` is the order they were kept in. */
+    hold: false, waiting: [] as (() => void)[], done: [] as string[],
+  },
+  showSaver(first: Saving, { strict = false, hold = false } = {}) {
     page.clear();
-    page.saver.saves = [];
+    Object.assign(page.saver, { saves: [], waiting: [], done: [], hold });
     root = createRoot(document.getElementById('root')!);
     flushSync(() => root!.render(strict ? <StrictMode><Saver first={first} /></StrictMode> : <Saver first={first} />));
   },

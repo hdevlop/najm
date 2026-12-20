@@ -1,6 +1,6 @@
 import { applyCommand, countSelection, selectionState, type CommandResult, type DocumentOperation, type EditorCommand, type Refusal } from '../commands/commands';
 import { pictureState, tableState, type PictureState, type TableState } from '../commands/objects';
-import { checkChange } from '../document/check';
+import { checkDocument } from '../document/check';
 import { defined, randomId, sameJson, type EditorHost } from '../document/host';
 import type { Block, EditorDocument, Json, TableBlock, TextStyle } from '../document/model';
 import {
@@ -430,7 +430,9 @@ export class EditorSession {
     const found = (operation === 'undo' ? undoStep : redoStep)(this.history, { document: this.document, selection: this.selection });
     if (!found) return false;
     const { step, history } = found;
-    const problems = checkChange(this.document, step.document, host);
+    // A step is a document this editor took: it is read whole again, and gone back to even when
+    // a block its host does not know came or went with it, so that every change can be undone.
+    const problems = checkDocument(step.document, host);
     if (problems.length) { this.refuse({ reason: 'invalid', problems }); return false; }
     if (!this.apply(step.document, { operation, selection: step.selection }, () => history)) return false;
     this.pending = undefined;
