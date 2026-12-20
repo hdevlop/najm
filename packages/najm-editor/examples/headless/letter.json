@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "language": "fr",
+  "page": { "size": "A4", "orientation": "portrait", "margins": { "top": 20, "right": 18, "bottom": 20, "left": 22 }, "header": "Société Exemple — شركة المثال", "numbers": "total" },
+  "blocks": [
+    {
+      "id": "intro",
+      "kind": "text",
+      "paragraphs": ["Commande de fournitures", "Merci de livrer le papier avant vendredi.", "Remise : 3/4 du prix, soit x^2 + 1 pour le calcul."],
+      "runs": [{ "start": 0, "end": 23, "bold": true }],
+      "layout": [{ "index": 0, "title": true, "align": "center" }, { "index": 1, "list": "number" }]
+    },
+    {
+      "id": "arabic",
+      "kind": "text",
+      "paragraphs": ["المرجو تسليم الطلب بعناية.", "شكرا لكم"],
+      "layout": [{ "index": 0, "direction": "rtl", "align": "right" }, { "index": 1, "direction": "rtl", "align": "right" }]
+    },
+    {
+      "id": "items",
+      "kind": "table",
+      "rows": [["Article", "الكمية", "Prix"], ["Papier A4", "2", "120,50"], ["Encre", "1", "90,00"]],
+      "align": ["left", "center", "right"],
+      "header": true,
+      "shading": [{ "row": 0, "column": 0, "color": "d9eaf7" }]
+    },
+    { "id": "end", "kind": "text", "paragraphs": ["Cordialement,", "Le service des achats"] }
+  ]
+}

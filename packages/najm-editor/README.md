@@ -1,13 +1,46 @@
 # najm-editor
 
-A Word-style document editor for any application. It is being extracted step by
-step from the exam editor of School, where it is in use.
+A Word-style document editor for any application: a portable document format,
+a React editor with pages and printing, and Word files both ways. Right-to-left
+languages and the mathematics of a school text (fractions, powers, roots) are
+part of it, not added on. It comes from an exam editor in use.
 
-**Not published yet.** The package is private until its first release is
-decided. Today its React editor writes and formats texts, makes and changes
-tables and pictures, moves what is on the page, selects, copies, pastes and
-replaces across blocks, looks for words, shows and prints its pages, and opens
-and saves Word files.
+**A release candidate, not published.** The package is private until its first
+release is decided.
+
+## Install
+
+```sh
+bun add najm-editor            # or: npm install najm-editor
+bun add react react-dom        # for the editor only: 18.2 or 19
+```
+
+| Import | Runs in | Holds |
+| --- | --- | --- |
+| `najm-editor` | anywhere | The portable core: documents, checks, commands, history, pages and mathematics. No DOM, no React, no dependency |
+| `najm-editor/docx` | anywhere | `importDocx` and `exportDocx`, with `fflate` for the archive. Load it when a Word file is first asked for |
+| `najm-editor/react` | a client component, drawn on the server too | `NDocumentEditor` and `NDocumentPages`. React and React DOM are optional peers: a script that only reads, checks or converts documents needs neither |
+| `najm-editor/styles.css` | the browser | Its styles, once. Every rule is inside `.najm-editor`: nothing else on the page is changed |
+
+No other file of the package can be imported. It needs no provider, framework
+or server, and sends nothing anywhere.
+
+| | Checked with |
+| --- | --- |
+| Runtimes | Bun 1.4 and Node 26 for the core and Word files, checked from an installed archive. The repository's CI runs the same check on Bun 1.3 and Node 20, on Linux and Windows |
+| React | 18.2 and 19.2, with their types |
+| TypeScript | 5.9, with `moduleResolution` `bundler` and `nodenext`, strict |
+| Browsers | Chromium on a desktop and at a phone's width. Firefox, Safari and real phones are not checked yet |
+| Bundlers | Bun's, for production (the Word code split off, one React). Next.js 15 (App Router) in development, drawn on the server first |
+
+**Its own words** — buttons, dialogs and notices — are in English, French,
+Arabic and Spanish (`locale`), and a host may give its own (`messages`). The
+document's language is apart: one in Arabic may be edited with French buttons.
+
+Two examples run with the package alone, from an archive of it, in the
+repository's `packages/najm-editor/examples`: a script that checks a letter and
+takes it to Word and back with no browser, and a React app with an invoice block
+of its own, saved, opened again, printed and saved for Word.
 
 ## The editor
 
@@ -25,8 +58,8 @@ export function LetterEditor() {
 }
 ```
 
-It needs React 18.2 or 19, and no provider. `apps/playground` shows it at
-`/editor`.
+It needs React 18.2 or 19, and no provider. In the repository,
+`apps/playground` shows it at `/editor`.
 
 **The document is the host's**, as a controlled field's value is. `onChange`
 receives the next one with what was done (`operation`, `base`, `selection`).
@@ -145,6 +178,11 @@ if (problems.length && agreed) await pages.current.print({ anyway: true });
   drawing and no words shows a placeholder, and printing asks first.
 - Printing opens the browser's own window, where « Save as PDF » is. Choose no
   margins and a scale of 100 % there if the browser was set otherwise.
+- **What prints** is the sheets as drawn, copied into a frame of their own with
+  the page's stylesheets, so a host's block prints with its own CSS. One page of
+  paper is one sheet, its size and margins the document's: the host's own
+  `@media print` rules still apply inside the sheets, but cannot change the
+  paper, hide the sheets or add the page around them.
 - `dealPages`, `pageRoom` and `pageNumber` are the same rules without a browser.
 
 ### The ribbon
@@ -238,7 +276,7 @@ const totals: EditorExtension = {
 <NDocumentEditor value={value} onChange={setValue} host={host} extensions={[totals]} ribbon />;
 ```
 
-`apps/playground` shows an invoice at `/editor/invoice`.
+In the repository, `apps/playground` shows an invoice at `/editor/invoice`.
 
 - **`render`** draws it in three modes: `edit`, `read` and `print` (a preview,
   paper, and where pages are measured; each should take the same room).
@@ -329,7 +367,7 @@ without the 1.5 mm between them. A block's id is a new one.
 
 ### In Word itself
 
-Seen in desktop Word on Windows, with the letters of `test/word-letters.ts`,
+Seen in desktop Word on Windows, with the letters of the repository's `test/word-letters.ts`,
 apart from the automated tests: the files open with no complaint, and can be
 edited, saved and printed. Titles, lists, joined and shaded tables, cropped and
 turned pictures, equations (in Arabic lines too), running lines and « 1 / 2 »
@@ -468,18 +506,6 @@ mathTokens('3/4 + x^2');
 - Dates, school years, units and file names (`2021/06/12`, `2025 - 2026`,
   `km/h`, `fichier_2`) are not mathematics.
 
-## Entries
-
-| Import | Runs in | Holds |
-| --- | --- | --- |
-| `najm-editor` | anywhere | The portable core, document and mathematics: no DOM, no React, no dependency |
-| `najm-editor/docx` | anywhere | `importDocx` and `exportDocx`, with `fflate` for the archive |
-| `najm-editor/react` | a client component, drawn on the server too | `NDocumentEditor` and `NDocumentPages`. React and React DOM are optional peers |
-| `najm-editor/styles.css` | the browser | Its styles, needed once |
-
-Importing the core never loads the others, and neither it nor the React entry
-loads the Word conversion.
-
 ## Develop
 
 Run from the repository root.
@@ -489,9 +515,29 @@ bun run --cwd packages/najm-editor typecheck
 bun run --cwd packages/najm-editor build
 bun run --cwd packages/najm-editor test
 bun run --cwd packages/najm-editor test:browser
+bun run --cwd packages/najm-editor test:consumers
 ```
 
 The tests install the built package in a folder of its own, so build first.
 `test:browser` drives the built editor in Chromium, as a person does. With
 `REACT_ROOT` set to a folder that has another `react` and `react-dom`, it checks
-that version.
+that version. `test:consumers` installs an archive of the package outside the
+repository, for the examples (`examples/README.md`).
+`integration/playground/run.ts --url <address>` checks the editor's pages of a
+running playground under Next.
+
+### A release candidate
+
+From a clean, committed checkout, after the version and the changelog are
+reviewed together:
+
+```sh
+bun scripts/publish-package.ts najm-editor --pack-only --skip-whoami
+bun run --cwd packages/najm-editor test:consumers --tarball <the archive> --results <the archive>.results.json
+```
+
+The first builds and tests the package, checks the public API, packs it, and
+writes the commit beside the archive (`.commit`). Keep the archive, its commit
+and its results together: a release publishes that archive, and no other. The
+package stays `private` until its first release is decided, so `publish:all`
+passes over it and `npm publish` refuses it.

@@ -1,0 +1,8 @@
+/* The page's own look, and the total's: the editor styles only what is inside it. */
+body { margin: 0; font: 15px/1.4 system-ui, sans-serif; background: #f3f4f6; }
+nav { display: flex; gap: 8px; align-items: center; padding: 8px; }
+nav button { padding: 4px 10px; }
+.shop-total { width: 100%; border-collapse: collapse; margin: 3mm 0; }
+.shop-total td, .shop-total th { padding: 1mm 2mm; border-bottom: 1px solid #ccc; text-align: start; }
+.shop-total .shop-money { text-align: end; }
+.shop-total .shop-sum { font-weight: 700; }

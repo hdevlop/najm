@@ -2,6 +2,11 @@
 
 ## 0.1.0 - unreleased
 
+- The package carries its licence (MIT), a guide to install it and the
+  versions it was checked with. Two examples, a script with no React or
+  browser and a React app with a block of its own, are installed from an
+  archive of the package outside the repository and checked
+  (`test:consumers`), and so are the editor's pages under Next.js.
 - A word processor's ribbon (`ribbon`): tabs over two rows of named groups, a
   tab for the table, picture or host's block selected, folding (Ctrl+F1),
   groups put away for want of room, one row on a phone, and keys to go through
@@ -81,7 +86,7 @@
 - `textOf`, `paragraphsOf` and `caretStop`: a text's offsets, its soft breaks
   and its caret by whole characters.
 - `mathTokens`, with its `MathToken` and `MathPart` types: the fractions,
-  powers, indices and roots in a plain text. Extracted from School's exam
-  editor (`writingMath.ts` at e0747f37), with the same tokens and offsets.
+  powers, indices and roots in a plain text. Extracted from an exam editor in
+  use, with the same tokens and offsets.
 - Nested brackets are read once each. In the original, every level doubled the
   time: twenty took a quarter of a second, thirty would take minutes.

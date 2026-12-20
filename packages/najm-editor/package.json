@@ -8,7 +8,8 @@
   "files": [
     "dist",
     "README.md",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "LICENSE"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -44,6 +45,7 @@
     "lint": "bun run typecheck",
     "test": "bun test ./test",
     "test:browser": "bun test/browser/run.ts",
+    "test:consumers": "bun integration/consumers/run.ts",
     "clean": "rimraf dist"
   },
   "keywords": [

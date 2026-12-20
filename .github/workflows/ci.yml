@@ -33,6 +33,36 @@ jobs:
       - run: bun packages/najm-next/integration/app-server/run.ts
       - run: bun packages/najm-auth/integration/next16-proxy/run.ts
 
+  editor:
+    name: Editor ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 20
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.14
+      - run: bun install --frozen-lockfile
+      - run: bunx playwright-core install --with-deps chromium
+      - run: bun run --cwd packages/najm-editor build
+      - run: bun run --cwd packages/najm-editor test:browser
+      # One archive, installed outside the repository by a script and by React 19 and 18 apps.
+      - run: bun run --cwd packages/najm-editor test:consumers --results ../../editor-consumers.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: editor-consumers-${{ matrix.os }}
+          path: editor-consumers.json
+          if-no-files-found: ignore
+
   node-runtime:
     name: Node ${{ matrix.node }}
     runs-on: ubuntu-latest

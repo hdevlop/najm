@@ -4,6 +4,6 @@
     "types": ["bun", "react", "react-dom"],
     "resolveJsonModule": true
   },
-  "include": ["test/**/*"],
+  "include": ["test/**/*", "integration/**/*"],
   "exclude": ["node_modules", "dist"]
 }
