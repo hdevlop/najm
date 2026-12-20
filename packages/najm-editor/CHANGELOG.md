@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 - unreleased
+## 0.1.0 - 2026-12-20
 
 - The package carries its licence (MIT), a guide to install it and the
   versions it was checked with. Two examples, a script with no React or

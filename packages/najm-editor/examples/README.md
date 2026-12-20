@@ -10,11 +10,10 @@ provider or server of Najm. Each names `najm-editor` as an ordinary dependency.
 
 ## Run one
 
-Copy the folder anywhere. Once the package is published, `bun install` there is
-all it needs. Before that, use an archive of it (`npm pack` in
-`packages/najm-editor`, after its build, or a release candidate's archive):
-the example names version 0.1.0, which the registry does not have yet, so take
-that name away and add the archive in its place.
+Copy the folder anywhere and run `bun install` there: it takes the published
+package. To try an archive instead (`npm pack` in `packages/najm-editor`, after
+its build, or a release candidate's archive), take the version away and add the
+archive in its place:
 
 ```sh
 bun remove najm-editor

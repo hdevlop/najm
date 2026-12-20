@@ -5,9 +5,6 @@ a React editor with pages and printing, and Word files both ways. Right-to-left
 languages and the mathematics of a school text (fractions, powers, roots) are
 part of it, not added on. It comes from an exam editor in use.
 
-**A release candidate, not published.** The package is private until its first
-release is decided.
-
 ## Install
 
 ```sh
@@ -526,7 +523,7 @@ repository, for the examples (`examples/README.md`).
 `integration/playground/run.ts --url <address>` checks the editor's pages of a
 running playground under Next.
 
-### A release candidate
+### A release
 
 From a clean, committed checkout, after the version and the changelog are
 reviewed together:
@@ -538,6 +535,9 @@ bun run --cwd packages/najm-editor test:consumers --tarball <the archive> --resu
 
 The first builds and tests the package, checks the public API, packs it, and
 writes the commit beside the archive (`.commit`). Keep the archive, its commit
-and its results together: a release publishes that archive, and no other. The
-package stays `private` until its first release is decided, so `publish:all`
-passes over it and `npm publish` refuses it.
+and its results together: a release publishes that archive, and no other:
+
+```sh
+bun scripts/publish-package.ts najm-editor --publish-tarball <the archive>
+bun scripts/publish-package.ts najm-editor --verify-published <version>
+```
