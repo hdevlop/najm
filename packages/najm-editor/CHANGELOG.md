@@ -2,6 +2,15 @@
 
 ## 0.1.0 - unreleased
 
+- `najm-editor/react`: `NDocumentEditor` writes and formats a document's texts,
+  with undo, redo, input methods and a read-only view. It draws tables and
+  pictures without editing them yet. Its document is the host's, which can
+  refuse any change. `najm-editor/styles.css` is its look.
+- Several editors on a page share nothing: caret, history and listeners belong
+  to each one.
+- A document's `defaults`: its font and size.
+- `mathExpressions` and `leftToRight`: whole expressions, and those an Arabic
+  line keeps from left to right.
 - The document, schema version 1: `text`, `table`, `image` and `extension`
   blocks, on a page in millimetres. `createDocument`, `serializeDocument` and
   `openDocument` write and read it. `checkDocument` says what is wrong and where.

@@ -1,5 +1,9 @@
 export { mathTokens } from './math/tokens';
 export type { MathPart, MathToken } from './math/tokens';
+export { leftToRight, mathExpressions } from './math/expressions';
+export type { MathExpression } from './math/expressions';
+export type { TextCommand, TextRange, TextState } from './text/edit';
+export type { TextSelection } from './history/history';
 
 export { DEFAULT_MARGINS, HIGHLIGHTS, SCHEMA_VERSION, TEXT_SIZES, pageGeometry } from './document/model';
 export type {

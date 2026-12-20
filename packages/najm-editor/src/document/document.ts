@@ -17,8 +17,8 @@ function right(document: EditorDocument, host?: EditorHost) {
 }
 
 /** A new document, A4 upright and empty unless told otherwise. Throws a `DocumentError` when it would not be one. */
-export const createDocument = ({ language, page, blocks = [] }: { language: string; page?: Partial<DocumentPage>; blocks?: Block[] }, host?: EditorHost): EditorDocument =>
-  right({ schemaVersion: SCHEMA_VERSION, language, page: { size: 'A4', orientation: 'portrait', ...page }, blocks }, host);
+export const createDocument = ({ language, page, defaults, blocks = [] }: Pick<EditorDocument, 'language' | 'defaults'> & { page?: Partial<DocumentPage>; blocks?: Block[] }, host?: EditorHost): EditorDocument =>
+  right({ schemaVersion: SCHEMA_VERSION, language, page: { size: 'A4', orientation: 'portrait', ...page }, ...(defaults ? { defaults } : {}), blocks }, host);
 
 /** The document as text to keep. Throws a `DocumentError` rather than write what could not be opened again. */
 export const serializeDocument = (document: EditorDocument, host?: EditorHost): string => JSON.stringify(right(document, host));

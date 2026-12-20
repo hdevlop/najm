@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import { mathTokens, type MathPart, type MathToken } from '../src';
+import { leftToRight, mathExpressions, mathTokens, type MathPart, type MathToken } from '../src';
 import recorded from './fixtures/math.json';
 
 /** What each token stands for, in the text's own characters. */
@@ -15,9 +15,11 @@ const partsOf = (token: MathToken): MathPart[] => {
 
 describe('the mathematics in a text', () => {
   // Recorded from the exam editor this was extracted from, before it moved.
-  for (const { text, tokens } of recorded) {
+  for (const { text, tokens, expressions, leftToRight: lines } of recorded) {
     it(`reads ${JSON.stringify(text)} as the editor it comes from`, () => {
       expect(mathTokens(text)).toEqual(tokens as MathToken[]);
+      expect(mathExpressions(text)).toEqual(expressions);
+      expect(leftToRight(text)).toEqual(lines);
     });
   }
 

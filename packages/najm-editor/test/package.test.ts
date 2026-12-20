@@ -34,10 +34,41 @@ describe('the built package', () => {
     for (const file of named) expect(existsSync(join(consumer, 'node_modules/najm-editor', file)) ? 'there' : file).toBe('there');
   });
 
-  it('is one module that imports nothing and is no client entry', () => {
-    const code = readFileSync(join(root, 'dist/index.js'), 'utf8');
-    expect(new Bun.Transpiler({ loader: 'js' }).scanImports(code)).toEqual([]);
-    expect(code).not.toContain('use client');
+  /** Every file an entry loads, and what they ask of other packages. */
+  function graph(entry: string) {
+    const files = new Set<string>();
+    const packages = new Set<string>();
+    const read = (file: string) => {
+      if (files.has(file)) return;
+      files.add(file);
+      for (const { path } of new Bun.Transpiler({ loader: 'js' }).scanImports(readFileSync(join(root, 'dist', file), 'utf8'))) {
+        if (path.startsWith('./')) read(path.slice(2));
+        else packages.add(path);
+      }
+    };
+    read(entry);
+    return { files: [...files], packages: [...packages].sort() };
+  }
+  const client = (file: string) => readFileSync(join(root, 'dist', file), 'utf8').includes('use client');
+
+  it('keeps React out of the root, which asks for no package and is no client entry', () => {
+    const { files, packages } = graph('index.js');
+    expect(packages).toEqual([]);
+    expect(files.filter(client)).toEqual([]);
+    expect(files).not.toContain('react.js');
+  });
+
+  it('gives React a client entry over the same core', () => {
+    const { files, packages } = graph('react.js');
+    expect(packages).toEqual(['react', 'react/jsx-runtime']);
+    expect(files.filter(client)).toEqual(['react.js']);
+    expect(readFileSync(join(root, 'dist/react.js'), 'utf8')).toStartWith("'use client';");
+    expect(files.some((file) => file !== 'react.js' && graph('index.js').files.includes(file))).toBe(true);
+  });
+
+  it('has its styles, kept when a bundler drops what nothing uses', () => {
+    expect(readFileSync(join(root, 'dist/styles.css'), 'utf8')).toBe(readFileSync(join(root, 'src/styles.css'), 'utf8'));
+    expect(manifest.sideEffects).toEqual(['./dist/styles.css']);
   });
 
   it('works by its name in a script with no browser', () => {
@@ -56,7 +87,7 @@ describe('the built package', () => {
     expect(output).toBe(JSON.stringify({
       names: [
         'DEFAULT_LIMITS', 'DEFAULT_MARGINS', 'DocumentError', 'HIGHLIGHTS', 'SCHEMA_VERSION', 'TEXT_SIZES', 'caretStop', 'checkBlocks', 'checkChange', 'checkDocument',
-        'copyBlocks', 'createDocument', 'lockedBlocks', 'mathTokens', 'openDocument', 'pageGeometry', 'paragraphsOf', 'resolveAsset', 'serializeDocument', 'textOf',
+        'copyBlocks', 'createDocument', 'leftToRight', 'lockedBlocks', 'mathExpressions', 'mathTokens', 'openDocument', 'pageGeometry', 'paragraphsOf', 'resolveAsset', 'serializeDocument', 'textOf',
       ],
       browser: 'undefined undefined', tokens: [['power', 1, 3], ['fraction', 6, 9]],
       same: true, locked: [{ blockId: 'sum', type: 'invoice.total', reason: 'unknown' }],
@@ -93,4 +124,36 @@ describe('the built package', () => {
       expect(run(tsc, '-p', 'tsconfig.json')).toEqual({ exitCode: 0, output: '' });
     }, 30_000);
   }
+
+  it('draws a document on a server, its types known to a React app', () => {
+    for (const name of ['react', 'react-dom', 'scheduler', 'csstype', '@types/react', '@types/react-dom']) {
+      cpSync(resolve(root, '../../node_modules', name), join(consumer, 'node_modules', name), { recursive: true, dereference: true });
+    }
+    writeFileSync(join(consumer, 'letter.tsx'), `
+      import { createDocument, type EditorDocument } from 'najm-editor';
+      import { NDocumentEditor, type DocumentChange, type NDocumentEditorHandle } from 'najm-editor/react';
+      import 'najm-editor/styles.css';
+      import { useRef, useState } from 'react';
+      export function Letter() {
+        const [value, setValue] = useState(() => createDocument({ language: 'fr', blocks: [{ id: 'p1', kind: 'text', paragraphs: ['Objet : 3/4'] }] }));
+        const editor = useRef<NDocumentEditorHandle>(null);
+        const change = (next: EditorDocument, { base, operation }: DocumentChange) => (operation === 'paste' && base.blocks.length > 9 ? false : setValue(next));
+        return <><NDocumentEditor ref={editor} value={value} onChange={change} locale="ar" /><NDocumentEditor value={value} onChange={setValue} readOnly /></>;
+      }
+      // @ts-expect-error A document is needed.
+      export const none = <NDocumentEditor />;`);
+    writeFileSync(join(consumer, 'tsconfig.json'), JSON.stringify({
+      compilerOptions: { target: 'ES2022', lib: ['ES2022', 'DOM'], types: [], jsx: 'react-jsx', strict: true, noEmit: true, skipLibCheck: false, module: 'ESNext', moduleResolution: 'bundler' }, files: ['letter.tsx'],
+    }));
+    expect(run(tsc, '-p', 'tsconfig.json')).toEqual({ exitCode: 0, output: '' });
+    writeFileSync(join(consumer, 'server.mjs'), `
+      import { createElement } from 'react';
+      import { renderToString } from 'react-dom/server';
+      import { createDocument } from 'najm-editor';
+      import { NDocumentEditor } from 'najm-editor/react';
+      const value = createDocument({ language: 'ar', blocks: [{ id: 'p1', kind: 'text', paragraphs: ['مرحبا 3/4'] }] });
+      const html = [false, true].map((readOnly) => renderToString(createElement(NDocumentEditor, { value, readOnly, locale: 'fr' })));
+      console.log(JSON.stringify([typeof window, ...html.map((text) => [text.includes('مرحبا'), text.includes('contentEditable') || text.includes('contenteditable'), text.includes('Gras'), text.includes('ne-frac')])]));`);
+    expect(run('server.mjs')).toEqual({ exitCode: 0, output: JSON.stringify(['undefined', [true, true, true, true], [true, false, false, true]]) });
+  }, 60_000);
 });

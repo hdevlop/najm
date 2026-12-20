@@ -9,18 +9,25 @@ import manifest from '../package.json';
  * their types); this refuses what would still reach outside it.
  */
 const source = resolve(import.meta.dir, '../src');
-const files = readdirSync(source, { recursive: true, encoding: 'utf8' }).filter((file) => /\.tsx?$/u.test(file)).map((file) => join(source, file));
-const transpiler = new Bun.Transpiler({ loader: 'ts' });
+const all = readdirSync(source, { recursive: true, encoding: 'utf8' }).filter((file) => /\.tsx?$/u.test(file)).map((file) => join(source, file));
+const view = resolve(source, 'react');
+const isView = (file: string) => !relative(view, file).startsWith('..');
+const files = all.filter((file) => !isView(file));
+const transpilers = { ts: new Bun.Transpiler({ loader: 'ts' }), tsx: new Bun.Transpiler({ loader: 'tsx' }) };
+/** What a file asks for. The transpiler drops type imports and adds its own JSX one: the first are read from the text. */
+function asked(file: string) {
+  const text = readFileSync(file, 'utf8');
+  return [...transpilers[file.endsWith('.tsx') ? 'tsx' : 'ts'].scanImports(text).map((item) => item.path).filter((path) => !path.startsWith('react/jsx')),
+    ...[...text.matchAll(/\bfrom\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]/gu)].map((match) => match[1] ?? match[2])];
+}
 
 describe('the portable core', () => {
   it('imports its own files only', () => {
     expect(files.length).toBeGreaterThan(1);
     for (const file of files) {
-      const text = readFileSync(file, 'utf8');
-      // The transpiler drops type imports: those are read from the text.
-      const asked = [...transpiler.scanImports(text).map((item) => item.path), ...[...text.matchAll(/\bfrom\s*['"]([^'"]+)['"]|\bimport\(\s*['"]([^'"]+)['"]/gu)].map((match) => match[1] ?? match[2])];
-      for (const path of asked) {
-        const own = path.startsWith('.') && !relative(source, resolve(dirname(file), path)).startsWith('..');
+      for (const path of asked(file)) {
+        const target = resolve(dirname(file), path);
+        const own = path.startsWith('.') && !relative(source, target).startsWith('..') && !isView(target);
         expect(own ? 'its own' : `${relative(source, file)} imports ${path}`).toBe('its own');
       }
     }
@@ -30,8 +37,28 @@ describe('the portable core', () => {
     for (const file of files) expect(readFileSync(file, 'utf8')).not.toMatch(/\/\/\/\s*<reference|@ts-(?:ignore|nocheck|expect-error)/u);
   });
 
-  it('depends on no package', () => {
-    const { dependencies = {}, peerDependencies = {} } = manifest as { dependencies?: object; peerDependencies?: object };
-    expect({ ...dependencies, ...peerDependencies }).toEqual({});
+  it('depends on no package: React is for the view alone, and optional', () => {
+    expect(manifest).not.toHaveProperty('dependencies');
+    expect(Object.keys(manifest.peerDependencies)).toEqual(['react', 'react-dom']);
+    expect(manifest.peerDependenciesMeta).toEqual({ react: { optional: true }, 'react-dom': { optional: true } });
+  });
+});
+
+describe('the React view', () => {
+  it('imports React and the package’s own files', () => {
+    const others = all.filter(isView).flatMap((file) => asked(file).filter((path) => path !== 'react' && (!path.startsWith('.') || relative(source, resolve(dirname(file), path)).startsWith('..'))));
+    expect(others).toEqual([]);
+  });
+
+  it('keeps nothing of an editor outside it', () => {
+    // A `let` of a module would be shared by every editor on the page.
+    for (const file of all.filter(isView)) expect(readFileSync(file, 'utf8')).not.toMatch(/^(?:export )?(?:let|var) /mu);
+  });
+
+  it('styles nothing outside an editor', () => {
+    const css = readFileSync(join(source, 'styles.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//gu, '');
+    const selectors = [...css.matchAll(/(?:^|[{}])\s*([^{}@]+)\{/gu)].map((match) => match[1].trim());
+    expect(selectors.length).toBeGreaterThan(40);
+    expect(selectors.filter((selector) => !/^\.najm-editor\b/u.test(selector))).toEqual([]);
   });
 });

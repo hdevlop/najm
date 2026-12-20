@@ -169,6 +169,8 @@ describe('what is wrong, and where', () => {
     ['a payload its host refuses', ['blocks', 4, 'data', 'rows', 1, 'cents'], 1.5, ['payload blocks[4].data.rows[1].cents']],
     ['a payload its host cannot read', ['blocks', 4, 'data'], null, ['payload blocks[4].data']],
     ['an extension with no namespace', ['blocks', 4, 'type'], 'total', ['value blocks[4].type']],
+    ['a default size of none', ['defaults'], { pt: 0 }, ['value defaults.pt']],
+    ['a default font that is a style sheet', ['defaults'], { font: 'a"}' }, ['value defaults.font']],
     ['margins that meet', ['page', 'margins', 'left'], 185, ['value page.margins']],
     ['a header of two lines', ['page', 'header'], 'a\nb', ['value page.header']],
     ['an unknown sheet', ['page', 'size'], 'Letter', ['type page.size']],
@@ -198,6 +200,32 @@ describe('what is wrong, and where', () => {
     expect(checkBlocks([...many.blocks, stubTable()], host)).toHaveLength(50);
   });
   const stubTable = () => ({ id: 'last', kind: 'table', rows: [['a']], align: ['left'], header: false, formats: [{ row: 0, column: 0, runs: [{}] }], merges: [{}] });
+});
+
+describe('a change of a long document', () => {
+  it('reads again only what is new, and counts all of it', () => {
+    let reads = 0;
+    const counting: EditorHost = { ...host, resolveAsset: (src) => { reads++; return src; } };
+    const before = letter();
+    const blocks = before.blocks.map((block) => (block.id === 'p2' ? { ...block, paragraphs: ['جديد', ''] } as Block : block));
+    expect(checkChange(before, { ...before, blocks }, counting)).toEqual([]);
+    expect(reads).toBe(0);
+    // Wherever a limit falls that the document kept to, it is found where a whole reading finds it.
+    const places = (problems: { code: string; path: string }[]) => problems.map(({ code, path }) => `${code} ${/^blocks(?:\[\d+\])?/u.exec(path)}`);
+    const longer = { ...before, blocks: [...blocks, ...blocks.flatMap((block) => (block.kind === 'extension' ? [] : [{ ...block, id: `${block.id}-2` }]))] };
+    for (const name of ['blocks', 'paragraphs', 'characters', 'runs', 'pictures'] as const) {
+      let passed = 0;
+      for (let most = 1; most < 400; most++) {
+        const limited = { ...host, limits: { [name]: most } };
+        if (checkDocument(before, limited).length) continue;
+        const whole = places(checkDocument(longer, limited));
+        expect(places(checkChange(before, longer, limited))).toEqual(whole);
+        passed += whole.length;
+      }
+      expect([name, passed > 0]).toEqual([name, true]);
+    }
+    expect(checkChange(before, { ...before, blocks: [...blocks, { id: 'bad', kind: 'text', paragraphs: [] }] }, host)).toHaveLength(1);
+  });
 });
 
 describe('what a host decides', () => {

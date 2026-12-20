@@ -45,11 +45,14 @@ class Check {
   private readonly used = { paragraphs: 0, characters: 0, runs: 0, pictures: 0 };
   private blockId?: string;
 
-  constructor(private readonly host: EditorHost) { this.limits = { ...DEFAULT_LIMITS, ...host.limits }; }
+  /** `known`: blocks already found right for this host. They are counted, not read again. */
+  constructor(private readonly host: EditorHost, private readonly known: ReadonlySet<unknown> = new Set()) { this.limits = { ...DEFAULT_LIMITS, ...host.limits }; }
 
   document(value: unknown) {
     this.object(value, '', {
       schemaVersion: this.one([SCHEMA_VERSION]), language: this.text(LANGUAGE, 'a language, as fr or ar-MA'), page: this.page, blocks: this.blocks,
+    }, {
+      defaults: (defaults, path) => { this.object(defaults, path, {}, { font: this.font, pt: this.points }); },
     });
     return this.problems;
   }
@@ -61,7 +64,8 @@ class Check {
       this.blockId = id;
       if (id !== undefined && seen.has(id)) this.say(`${at}.id`, 'duplicate', `is the id of ${path}[${seen.get(id)}] too`);
       else if (id !== undefined) seen.set(id, index);
-      this.block(block, at);
+      if (this.known.has(block)) this.counted(block as Block, at);
+      else this.block(block, at);
     });
     this.blockId = undefined;
   };
@@ -119,6 +123,8 @@ class Check {
   private readonly on = this.one([true]);
   private readonly side = this.one(['left', 'center', 'right']);
   private readonly color = this.text(COLOR, 'six hexadecimal digits in lower case');
+  private readonly font = this.text(FONT, 'a font name');
+  private readonly points = this.number(1, 400, 0.5);
   private readonly line = this.text(/^[^\r\n\u0000\u2028\u2029]{0,200}$/u, 'one line, 200 characters at most');
 
   private count(what: keyof Check['used'], amount: number, path: string) {
@@ -188,8 +194,8 @@ class Check {
     let end = 0;
     if (!this.list(value, path, this.limits.runs, (item, at) => {
       if (!this.object(item, at, { start: this.index, end: this.index }, {
-        bold: this.on, italic: this.on, underline: this.on, size: this.one(TEXT_SIZES), pt: this.number(1, 400, 0.5),
-        font: this.text(FONT, 'a font name'), color: this.color, highlight: this.one(HIGHLIGHTS),
+        bold: this.on, italic: this.on, underline: this.on, size: this.one(TEXT_SIZES), pt: this.points,
+        font: this.font, color: this.color, highlight: this.one(HIGHLIGHTS),
       })) return;
       const run = item as { start: number; end: number };
       if (run.end <= run.start) this.say(`${at}.end`, 'range', 'must be after the start');
@@ -214,6 +220,21 @@ class Check {
       else if (index < next) this.say(`${at}.index`, 'overlap', 'must come after the paragraph before it');
       next = Math.max(next, index + 1);
     });
+  }
+
+  /** What a block known to be right takes of the limits. */
+  private counted(block: Block, path: string) {
+    if (block.kind === 'image') this.count('pictures', 1, path);
+    const texts = block.kind === 'text' ? block.paragraphs : block.kind === 'table' ? block.rows.flat() : [];
+    this.count('characters', texts.reduce((sum, text) => sum + text.length, 0), path);
+    if (block.kind === 'text') {
+      this.count('paragraphs', texts.length, path);
+      this.count('runs', block.runs?.length ?? 0, path);
+    } else if (block.kind === 'table') {
+      this.count('paragraphs', texts.reduce((sum, text) => sum + text.split('\n').length, 0), path);
+      this.count('runs', block.formats?.reduce((sum, format) => sum + (format.runs?.length ?? 0), 0) ?? 0, path);
+      this.count('pictures', block.pictures?.length ?? 0, path);
+    }
   }
 
   // ---- Blocks ---------------------------------------------------------------
@@ -384,10 +405,11 @@ export function checkBlocks(value: unknown, host: EditorHost = {}): Problem[] {
 /**
  * What keeps a command's result from taking the document's place: it is no
  * document, or a block the host does not know is gone or changed in it. Such a
- * block may move.
+ * block may move. `before` is taken as right: what the two share is not read
+ * again, so a letter typed in a long document costs that letter's block.
  */
 export function checkChange(before: EditorDocument, after: unknown, host: EditorHost = {}): Problem[] {
-  const problems = checkDocument(after, host);
+  const problems = new Check(host, new Set(before.blocks)).document(after);
   if (problems.length) return problems;
   const { blocks } = after as EditorDocument;
   return lockedBlocks(before, host).flatMap(({ blockId, type }) => {

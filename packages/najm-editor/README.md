@@ -4,8 +4,62 @@ A Word-style document editor for any application. It is being extracted step by
 step from the exam editor of School, where it is in use.
 
 **Not published yet.** The package is private until its first release is
-decided. Today it holds the document itself and the mathematics found in plain
-text. The editor comes next.
+decided. Today its React editor writes and formats texts. Tables and pictures
+are drawn and kept, not edited yet. Rich copy and paste, selections across
+blocks, pages, printing and Word files are still to come.
+
+## The editor
+
+```tsx
+'use client';
+
+import { createDocument } from 'najm-editor';
+import { NDocumentEditor } from 'najm-editor/react';
+import 'najm-editor/styles.css';
+import { useState } from 'react';
+
+export function LetterEditor() {
+  const [value, setValue] = useState(() => createDocument({ language: 'fr' }));
+  return <NDocumentEditor value={value} onChange={setValue} locale="fr" />;
+}
+```
+
+It needs React 18.2 or 19, and no provider. `apps/playground` shows it at
+`/editor`.
+
+**The document is the host's**, as a controlled field's value is. `onChange`
+receives the next one with what was done (`operation`, `base`, `blockId`,
+`selection`).
+
+- Give it back as `value` in the same turn, and save it in your own time. One
+  that does not come back is undone on the page too.
+- Return `false` to refuse it: the text, the caret and the history stay as they
+  were. A change the document's own rules refuse goes to `onRefused` instead.
+- Another document given from outside starts a new history. The same content in
+  new objects does not.
+
+| Prop | What it does |
+| --- | --- |
+| `host` | What the application brings (`EditorHost`, below). Keep the same object between renders. |
+| `readOnly` | The same drawing, to read, select and copy. Nothing writes, commands included. |
+| `permissions` | `{ copy: false }` refuses copying, cutting and dragging out. |
+| `locale`, `messages` | The editor's own words: `en`, `fr`, `ar` or `es`, and your own for any of them. Apart from the document's `language` and each paragraph's direction. |
+| `toolbar` | `false` for none, or a function of `(state, commands)` drawing yours. |
+| `fonts` | The CSS of each font name your documents use. |
+| `history` | `steps` kept (100), and the `pause` that parts two stretches of typing (1000 ms). |
+
+A `ref` gives `focus`, `undo`, `redo`, `format`, `insertText` and `getState`,
+the same commands as the bar and the keys.
+
+**Keys** are Word's: Ctrl+B, I and U, Ctrl+Z and Y, Ctrl+[ and ] for the size,
+Ctrl+M for the indent, Ctrl+Space for plain words, Ctrl+Enter for a new page,
+Shift+Enter for a soft break. They work with the Arabic layout on.
+
+**Looks** are CSS variables on the editor or above it: `--ne-font`, `--ne-size`,
+`--ne-line-height` and `--ne-gap` for the words, `--ne-ink` and `--ne-paper`
+for the sheet, `--ne-surface`, `--ne-text`, `--ne-border`, `--ne-accent` and
+`--ne-desk` around it. Every rule is under `.najm-editor`. A document with
+`defaults: { font, pt }` sets its own font and size over them.
 
 ## The document
 
@@ -33,6 +87,7 @@ const opened = openDocument(text); // { status: 'ready', document, locked, upgra
   with its diacritics or an emoji.
 - The page is in millimetres and type in points. `pageGeometry` gives the sheet
   as it is held, with the room to write in.
+- `defaults` is the font and the size of what names none.
 - No revision, selection or history is in a document. They belong to the editor
   or to the host's own record around it.
 
@@ -115,6 +170,8 @@ mathTokens('3/4 + x^2');
 - `grouped` marks an operand in brackets that only group it, as in
   `(x+1)/(2)`: they are kept in the text and need not be drawn. `inner` is the
   mathematics inside them.
+- `mathExpressions` gives the whole expressions the notation belongs to, and
+  `leftToRight` those an Arabic line must keep from left to right.
 - Dates, school years, units and file names (`2021/06/12`, `2025 - 2026`,
   `km/h`, `fichier_2`) are not mathematics.
 
@@ -123,9 +180,11 @@ mathTokens('3/4 + x^2');
 | Import | Runs in | Holds |
 | --- | --- | --- |
 | `najm-editor` | anywhere | The portable core, document and mathematics: no DOM, no React, no dependency |
+| `najm-editor/react` | a client component, drawn on the server too | `NDocumentEditor`. React and React DOM are optional peers |
+| `najm-editor/styles.css` | the browser | Its styles, needed once |
 
-The React editor, its styles and the Word conversion will be entries of their
-own, so that importing the core never loads them.
+Importing the core never loads the others. The Word conversion will be an entry
+of its own.
 
 ## Develop
 
@@ -135,6 +194,10 @@ Run from the repository root.
 bun run --cwd packages/najm-editor typecheck
 bun run --cwd packages/najm-editor build
 bun run --cwd packages/najm-editor test
+bun run --cwd packages/najm-editor test:browser
 ```
 
 The tests install the built package in a folder of its own, so build first.
+`test:browser` drives the built editor in Chromium, as a person does. With
+`REACT_ROOT` set to a folder that has another `react` and `react-dom`, it checks
+that version.

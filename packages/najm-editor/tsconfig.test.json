@@ -1,8 +1,9 @@
 {
-  "extends": "./tsconfig.json",
+  "extends": "./tsconfig.react.json",
   "compilerOptions": {
-    "types": ["bun"],
+    "types": ["bun", "react", "react-dom"],
     "resolveJsonModule": true
   },
-  "include": ["test/**/*"]
+  "include": ["test/**/*"],
+  "exclude": ["node_modules", "dist"]
 }

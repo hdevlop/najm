@@ -16,6 +16,8 @@ export interface EditorDocument {
   /** Its main language, as a web page names it: `fr`, `ar-MA`. */
   language: string;
   page: DocumentPage;
+  /** What its words are written in where nothing else is said: a font, as a run's, and a size in points. */
+  defaults?: { font?: string; pt?: number };
   blocks: Block[];
 }
 

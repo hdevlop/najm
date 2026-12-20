@@ -20,10 +20,10 @@ export type MathToken =
   | { kind: 'root'; start: number; end: number; radicand: MathPart };
 
 /** The digits of both scripts; « ٫ » is the decimal mark of the Arabic ones. */
-const NUMBER = String.raw`\p{Nd}+(?:[.,٫]\p{Nd}+)?`;
-const LETTER = 'A-Za-zΑ-Ωα-ωء-غف-ي';
-const DIGIT = /\p{Nd}/u;
-const NUMBER_AT = new RegExp(NUMBER, 'uy');
+export const NUMBER = String.raw`\p{Nd}+(?:[.,٫]\p{Nd}+)?`;
+export const LETTER = 'A-Za-zΑ-Ωα-ωء-غف-ي';
+export const DIGIT = /\p{Nd}/u;
+export const NUMBER_AT = new RegExp(NUMBER, 'uy');
 const ONE_LETTER = new RegExp(`^[${LETTER}]$`, 'u');
 /** The most a pair of brackets groups: past it, they are words in brackets. */
 const GROUP_MOST = 200;

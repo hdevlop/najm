@@ -1,0 +1,11 @@
+{
+  // The React entry: the browser is there, a server, Next or Node is not.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["react"]
+  },
+  "include": ["src/react/**/*"],
+  "exclude": ["node_modules", "dist"]
+}

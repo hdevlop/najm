@@ -19,7 +19,15 @@
      "inner": []
     }
    }
-  ]
+  ],
+  "expressions": [
+   {
+    "start": 0,
+    "end": 3,
+    "drawn": true
+   }
+  ],
+  "leftToRight": []
  },
  {
   "text": "(x+1)/2",
@@ -41,7 +49,15 @@
      "inner": []
     }
    }
-  ]
+  ],
+  "expressions": [
+   {
+    "start": 0,
+    "end": 7,
+    "drawn": true
+   }
+  ],
+  "leftToRight": []
  },
  {
   "text": "س^2 + 5",
@@ -57,11 +73,33 @@
      "inner": []
     }
    }
+  ],
+  "expressions": [
+   {
+    "start": 0,
+    "end": 7,
+    "drawn": true
+   }
+  ],
+  "leftToRight": [
+   {
+    "start": 0,
+    "end": 7,
+    "drawn": true
+   }
   ]
  },
  {
   "text": "12 - 5",
-  "tokens": []
+  "tokens": [],
+  "expressions": [
+   {
+    "start": 0,
+    "end": 6,
+    "drawn": false
+   }
+  ],
+  "leftToRight": []
  },
  {
   "text": "١/٢",
@@ -83,11 +121,21 @@
      "inner": []
     }
    }
-  ]
+  ],
+  "expressions": [
+   {
+    "start": 0,
+    "end": 3,
+    "drawn": true
+   }
+  ],
+  "leftToRight": []
  },
  {
   "text": "2025 - 2026",
-  "tokens": []
+  "tokens": [],
+  "expressions": [],
+  "leftToRight": []
  },
  {
   "text": "Calcule 3/4 + (x+1)/(x−1) = ?",
@@ -126,7 +174,15 @@
      "inner": []
     }
    }
-  ]
+  ],
+  "expressions": [
+   {
+    "start": 8,
+    "end": 29,
+    "drawn": true
+   }
+  ],
+  "leftToRight": []
  },
  {
   "text": "√((x^2+1)/(2)) + ∛8",
@@ -183,7 +239,15 @@
      "inner": []
     }
    }
-  ]
+  ],
+  "expressions": [
+   {
+    "start": 0,
+    "end": 19,
+    "drawn": true
+   }
+  ],
+  "leftToRight": []
  },
  {
   "text": "u_n + u_(n+1) = CO_2",
@@ -221,7 +285,15 @@
      "inner": []
     }
    }
-  ]
+  ],
+  "expressions": [
+   {
+    "start": 0,
+    "end": 20,
+    "drawn": true
+   }
+  ],
+  "leftToRight": []
  },
  {
   "text": "10^(−3) + 10^-3 + a^n",
@@ -259,7 +331,15 @@
      "inner": []
     }
    }
-  ]
+  ],
+  "expressions": [
+   {
+    "start": 0,
+    "end": 21,
+    "drawn": true
+   }
+  ],
+  "leftToRight": []
  },
  {
   "text": "احسب 3/4 − 1/2 = ؟",
@@ -297,6 +377,20 @@
      "grouped": false,
      "inner": []
     }
+   }
+  ],
+  "expressions": [
+   {
+    "start": 5,
+    "end": 16,
+    "drawn": true
+   }
+  ],
+  "leftToRight": [
+   {
+    "start": 5,
+    "end": 16,
+    "drawn": true
    }
   ]
  },
@@ -342,6 +436,30 @@
      "inner": []
     }
    }
+  ],
+  "expressions": [
+   {
+    "start": 5,
+    "end": 12,
+    "drawn": true
+   },
+   {
+    "start": 16,
+    "end": 25,
+    "drawn": true
+   }
+  ],
+  "leftToRight": [
+   {
+    "start": 5,
+    "end": 12,
+    "drawn": true
+   },
+   {
+    "start": 16,
+    "end": 25,
+    "drawn": true
+   }
   ]
  },
  {
@@ -381,11 +499,32 @@
      "inner": []
     }
    }
-  ]
+  ],
+  "expressions": [
+   {
+    "start": 5,
+    "end": 8,
+    "drawn": true
+   },
+   {
+    "start": 13,
+    "end": 16,
+    "drawn": true
+   }
+  ],
+  "leftToRight": []
  },
  {
   "text": "من 2025 - 2026 ثم ٣ + ٤",
-  "tokens": []
+  "tokens": [],
+  "expressions": [
+   {
+    "start": 18,
+    "end": 23,
+    "drawn": false
+   }
+  ],
+  "leftToRight": []
  },
  {
   "text": "التمرين 1: 3/4 kg + 1/2 kg",
@@ -423,6 +562,25 @@
      "grouped": false,
      "inner": []
     }
+   }
+  ],
+  "expressions": [
+   {
+    "start": 11,
+    "end": 14,
+    "drawn": true
+   },
+   {
+    "start": 15,
+    "end": 23,
+    "drawn": true
+   }
+  ],
+  "leftToRight": [
+   {
+    "start": 11,
+    "end": 26,
+    "drawn": true
    }
   ]
  },
@@ -463,7 +621,15 @@
      "inner": []
     }
    }
-  ]
+  ],
+  "expressions": [
+   {
+    "start": 3,
+    "end": 19,
+    "drawn": true
+   }
+  ],
+  "leftToRight": []
  },
  {
   "text": "le 2021/06/12, 3,4/5 et 1/ 345",
@@ -485,15 +651,27 @@
      "inner": []
     }
    }
-  ]
+  ],
+  "expressions": [
+   {
+    "start": 15,
+    "end": 20,
+    "drawn": true
+   }
+  ],
+  "leftToRight": []
  },
  {
   "text": "fichier_2, nom_de, ____ et ____(a)",
-  "tokens": []
+  "tokens": [],
+  "expressions": [],
+  "leftToRight": []
  },
  {
   "text": "90 km/h et m/s",
-  "tokens": []
+  "tokens": [],
+  "expressions": [],
+  "leftToRight": []
  },
  {
   "text": "sin 30° = 1/2",
@@ -515,7 +693,15 @@
      "inner": []
     }
    }
-  ]
+  ],
+  "expressions": [
+   {
+    "start": 0,
+    "end": 13,
+    "drawn": true
+   }
+  ],
+  "leftToRight": []
  },
  {
   "text": "75 000 + 2 1/3 = ……",
@@ -537,15 +723,27 @@
      "inner": []
     }
    }
-  ]
+  ],
+  "expressions": [
+   {
+    "start": 0,
+    "end": 19,
+    "drawn": true
+   }
+  ],
+  "leftToRight": []
  },
  {
   "text": "(a",
-  "tokens": []
+  "tokens": [],
+  "expressions": [],
+  "leftToRight": []
  },
  {
   "text": "3/",
-  "tokens": []
+  "tokens": [],
+  "expressions": [],
+  "leftToRight": []
  },
  {
   "text": "^2",
@@ -561,10 +759,14 @@
      "inner": []
     }
    }
-  ]
+  ],
+  "expressions": [],
+  "leftToRight": []
  },
  {
   "text": "",
-  "tokens": []
+  "tokens": [],
+  "expressions": [],
+  "leftToRight": []
  }
 ]

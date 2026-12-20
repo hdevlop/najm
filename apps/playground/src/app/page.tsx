@@ -71,6 +71,9 @@ export default function Home() {
             <Button variant="outline" className="mt-2 w-full" asChild>
               <Link href="/location-picker">Location picker manual test</Link>
             </Button>
+            <Button variant="outline" className="mt-2 w-full" asChild>
+              <Link href="/editor">Document editor</Link>
+            </Button>
           </div>
         </div>
       </div>

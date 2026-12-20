@@ -1,0 +1,15 @@
+{
+  "schemaVersion": 1,
+  "language": "fr",
+  "page": { "size": "A4", "orientation": "portrait" },
+  "blocks": [
+    {
+      "id": "subject", "kind": "text",
+      "paragraphs": ["Réunion du comité", "Madame, Monsieur,", "Nous vous invitons à la réunion de mardi. Au programme :", "le budget, dont 3/4 est déjà engagé ;", "le nouveau local.", "السيدات والسادة،", "ندعوكم إلى حضور اجتماع يوم الثلاثاء."],
+      "runs": [{ "start": 71, "end": 76, "bold": true }],
+      "layout": [{ "index": 0, "title": true, "align": "center", "after": 12 }, { "index": 3, "list": "number" }, { "index": 4, "list": "number" }, { "index": 5, "before": 12, "direction": "rtl" }, { "index": 6, "direction": "rtl" }]
+    },
+    { "id": "agenda", "kind": "table", "rows": [["Heure", "Sujet", "الموضوع"], ["9 h", "Budget", "الميزانية"], ["10 h", "Local", "المقر"]], "align": ["left", "left", "right"], "header": true, "widths": [20, 40, 40] },
+    { "id": "closing", "kind": "text", "paragraphs": ["Cordialement,", "Le secrétariat"], "layout": [{ "index": 1, "align": "right" }] }
+  ]
+}

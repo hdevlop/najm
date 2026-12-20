@@ -36,6 +36,7 @@
     "najm-core": "workspace:*",
     "najm-cors": "workspace:*",
     "najm-database": "workspace:*",
+    "najm-editor": "workspace:*",
     "najm-event": "workspace:*",
     "najm-i18n": "workspace:*",
     "najm-kit": "workspace:*",

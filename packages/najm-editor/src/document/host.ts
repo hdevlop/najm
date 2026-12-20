@@ -77,7 +77,7 @@ function lockOf(block: Block, host: EditorHost): LockedBlock | null {
 }
 export const lockedBlocks = ({ blocks }: Pick<EditorDocument, 'blocks'>, host: EditorHost = {}) => blocks.flatMap((block) => lockOf(block, host) ?? []);
 
-const randomId = () => `b${[0, 1].map(() => Math.random().toString(36).slice(2, 10)).join('')}`;
+export const randomId = () => `b${[0, 1].map(() => Math.random().toString(36).slice(2, 10)).join('')}`;
 
 /**
  * Copies to put beside the originals, with ids of their own. `left`: the
