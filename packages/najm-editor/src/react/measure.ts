@@ -13,7 +13,7 @@ export type Shift = { push?: number; turns?: readonly Turn[] };
 /** What a page shows of a block: a text from an offset up to another, a table from a row up to another; to the end when `to` is null. */
 export type PageSlice = { blockId: string; from: number; to: number | null };
 /** Something that will not be on paper as it should. `page` is from 0; `row`, the row of a table that alone is taller than a page. */
-export type PageProblem = { kind: 'tooTall' | 'missingPicture'; blockId: string; row?: number; page: number };
+export type PageProblem = { kind: 'tooTall' | 'missingPicture' | 'unknownBlock'; blockId: string; row?: number; page: number };
 
 /** One sheet, from the top of the first one, in CSS pixels: where it is, and where its writing begins. */
 export type SheetPlace = {

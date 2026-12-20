@@ -202,8 +202,9 @@ export const NDocumentPages = forwardRef<NDocumentPagesHandle, NDocumentPagesPro
       await new Promise((done) => { setTimeout(done, 20); });
       const { value: document, title: name, laid: now } = latest.current;
       const pages = Array.from(element.children);
-      const missing = Array.from(element.querySelectorAll<HTMLElement>('.ne-missing'), (picture): PageProblem => ({
-        kind: 'missingPicture', blockId: picture.closest<HTMLElement>('[data-block]')?.dataset.block ?? '', page: pages.findIndex((page) => page.contains(picture)),
+      // What is there only in name: a picture that cannot be shown, a block this host does not draw.
+      const missing = Array.from(element.querySelectorAll<HTMLElement>('.ne-missing, .ne-unknown'), (place): PageProblem => ({
+        kind: place.matches('.ne-unknown') ? 'unknownBlock' : 'missingPicture', blockId: place.closest<HTMLElement>('[data-block]')?.dataset.block ?? '', page: pages.findIndex((page) => page.contains(place)),
       }));
       const problems = [...now?.problems ?? [], ...missing];
       if (problems.length && !anyway) return problems;

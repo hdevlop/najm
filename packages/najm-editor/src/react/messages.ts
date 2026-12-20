@@ -46,7 +46,7 @@ export interface EditorMessages {
   pageNumbers: string; numbersAuto: string; numbersTotal: string; numbersOnly: string; numbersNone: string; pageNoRoom: string; apply: string;
   /** Something does not fit one page; `{page}` is the number of the page it is on, here and in what is said before printing. */
   tooTall: string; show: string;
-  printTitle: string; printAnyway: string; printTooTall: string; printMissing: string;
+  printTitle: string; printAnyway: string; printTooTall: string; printMissing: string; printUnknown: string;
   /** The colours of cells, in the order of `SHADES`, none first, between bars. */
   shades: string;
 }
@@ -75,7 +75,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     marginRight: 'Right', marginBottom: 'Bottom', marginLeft: 'Left', margins: 'Margins, in millimetres', paperSize: 'Paper', pageHeader: 'Line at the top',
     pageFooter: 'Line at the foot', pageNumbers: 'Page numbers', numbersAuto: 'When there are several', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'None',
     pageNoRoom: 'These margins leave no room to write.', apply: 'Apply', tooTall: 'Something on page {page} is taller than a page. Make it smaller or split it.', show: 'Show it', printTitle: 'Some of this will not print as it should:', printAnyway: 'Print anyway',
-    printTooTall: 'Taller than its page (page {page}).', printMissing: 'A picture cannot be shown (page {page}).',
+    printTooTall: 'Taller than its page (page {page}).', printMissing: 'A picture cannot be shown (page {page}).', printUnknown: 'Content this application cannot show (page {page}).',
   },
   fr: {
     toolbar: 'Mise en forme', undo: 'Annuler', redo: 'Rétablir', title: 'Titre', smaller: 'Texte plus petit', larger: 'Texte plus grand', bold: 'Gras', italic: 'Italique', underline: 'Souligné',
@@ -100,7 +100,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     marginRight: 'Droite', marginBottom: 'Bas', marginLeft: 'Gauche', margins: 'Marges, en millimètres', paperSize: 'Papier', pageHeader: 'Ligne en haut',
     pageFooter: 'Ligne en bas', pageNumbers: 'Numéros de page', numbersAuto: 'S’il y en a plusieurs', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'Aucun',
     pageNoRoom: 'Ces marges ne laissent pas de place pour écrire.', apply: 'Appliquer', tooTall: 'Un élément de la page {page} est plus haut qu’une page. Réduisez-le ou divisez-le.', show: 'Le montrer', printTitle: 'Une partie ne s’imprimera pas comme il faut :', printAnyway: 'Imprimer quand même',
-    printTooTall: 'Plus haut que sa page (page {page}).', printMissing: 'Une image ne peut pas être affichée (page {page}).',
+    printTooTall: 'Plus haut que sa page (page {page}).', printMissing: 'Une image ne peut pas être affichée (page {page}).', printUnknown: 'Un contenu que cette application ne peut pas afficher (page {page}).',
   },
   ar: {
     toolbar: 'التنسيق', undo: 'تراجع', redo: 'إعادة', title: 'عنوان', smaller: 'نص أصغر', larger: 'نص أكبر', bold: 'غامق', italic: 'مائل', underline: 'تسطير',
@@ -125,7 +125,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     marginRight: 'يمين', marginBottom: 'أسفل', marginLeft: 'يسار', margins: 'الهوامش بالمليمتر', paperSize: 'الورق', pageHeader: 'سطر في الأعلى',
     pageFooter: 'سطر في الأسفل', pageNumbers: 'أرقام الصفحات', numbersAuto: 'عند وجود عدة صفحات', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'بدون',
     pageNoRoom: 'لا تترك هذه الهوامش مكانًا للكتابة.', apply: 'تطبيق', tooTall: 'عنصر في الصفحة {page} أطول من صفحة. صغّره أو قسّمه.', show: 'إظهاره', printTitle: 'جزء من هذا لن يُطبع كما ينبغي:', printAnyway: 'طباعة على أي حال',
-    printTooTall: 'أطول من صفحته (الصفحة {page}).', printMissing: 'لا يمكن عرض صورة (الصفحة {page}).',
+    printTooTall: 'أطول من صفحته (الصفحة {page}).', printMissing: 'لا يمكن عرض صورة (الصفحة {page}).', printUnknown: 'محتوى لا يستطيع هذا التطبيق عرضه (الصفحة {page}).',
   },
   es: {
     toolbar: 'Formato', undo: 'Deshacer', redo: 'Rehacer', title: 'Título', smaller: 'Texto más pequeño', larger: 'Texto más grande', bold: 'Negrita', italic: 'Cursiva', underline: 'Subrayado',
@@ -150,7 +150,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     marginRight: 'Derecha', marginBottom: 'Abajo', marginLeft: 'Izquierda', margins: 'Márgenes, en milímetros', paperSize: 'Papel', pageHeader: 'Línea superior',
     pageFooter: 'Línea inferior', pageNumbers: 'Números de página', numbersAuto: 'Si hay varias', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'Ninguno',
     pageNoRoom: 'Estos márgenes no dejan espacio para escribir.', apply: 'Aplicar', tooTall: 'Un elemento de la página {page} es más alto que una página. Redúzcalo o divídalo.', show: 'Mostrarlo', printTitle: 'Una parte no se imprimirá como debe:', printAnyway: 'Imprimir de todos modos',
-    printTooTall: 'Más alto que su página (página {page}).', printMissing: 'Una imagen no se puede mostrar (página {page}).',
+    printTooTall: 'Más alto que su página (página {page}).', printMissing: 'Una imagen no se puede mostrar (página {page}).', printUnknown: 'Contenido que esta aplicación no puede mostrar (página {page}).',
   },
 };
 

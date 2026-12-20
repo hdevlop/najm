@@ -7,8 +7,8 @@
   print them. The three share one layout, which is never in the document.
 - Page setup: size, orientation, margins, running lines and page numbers, by a
   dialog or the command `page`.
-- What is taller than a page, or a picture that cannot be shown, is said and
-  asked about before printing. Nothing is cut off in silence.
+- What is taller than a page, a picture that cannot be shown and a block the
+  host does not draw are said and asked about before printing. Nothing is cut off in silence.
 - `dealPages`, `pageRoom` and `pageNumber` in the portable core;
   `firstPageHeader`, an extension's `layout`, `decoratePage`, `onPages` and
   `permissions.print` for the host.

@@ -133,12 +133,14 @@ if (problems.length && agreed) await pages.current.print({ anyway: true });
 - Pages are never part of the document, and laying them out again is no step to
   undo. They follow the words, the sheet, the fonts and the pictures.
 - What is taller than a page is never cut off in silence: the editor says so,
-  and printing first asks. So does a picture that cannot be shown.
+  and printing first asks. So does a picture that cannot be
+  shown, or a block this host does not draw.
 - The sheet, its margins, its running lines and its page numbers are the
   document's `page`, changed by the `page` command or the bar's « Page setup ».
 - `EditorHost.firstPageHeader: false` leaves the running header off the first
   page. An extension's `layout` says it begins a page or stays with the next
-  block. Until a host can draw its own blocks, they print as the placeholder.
+  block. A host cannot draw its own blocks yet: each shows a placeholder, and
+  printing asks first.
 - Printing opens the browser's own window, where « Save as PDF » is. Choose no
   margins and a scale of 100 % there if the browser was set otherwise.
 - `dealPages`, `pageRoom` and `pageNumber` are the same rules without a browser.

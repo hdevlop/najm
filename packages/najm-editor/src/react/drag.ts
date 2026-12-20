@@ -41,12 +41,15 @@ export function followPointer(event: PointerEvent, sheet: HTMLElement, { begin, 
     const past = y < top + EDGE_PX ? y - top - EDGE_PX : y > bottom - EDGE_PX ? y - bottom + EDGE_PX : 0;
     if (past) { scroller.scrollBy({ top: past / 2 }); frame = view.requestAnimationFrame(step); }
   };
-  const stop = (kept: boolean) => {
+  /** `held`: given up with the pointer still down, whose click comes only once it is let go. */
+  const stop = (kept: boolean, held = false) => {
     for (const [name, run] of listeners) view.removeEventListener(name, run as EventListener, true);
     if (frame) { view.cancelAnimationFrame(frame); if (kept) move(x, y); }
     if (!started) return;
     view.addEventListener('click', swallow, true);
-    view.setTimeout(() => view.removeEventListener('click', swallow, true));
+    const over = () => { for (const name of ['pointerup', 'pointercancel']) view.removeEventListener(name, later, true); view.removeEventListener('pointerdown', over, true); view.removeEventListener('click', swallow, true); };
+    const later = () => { view.setTimeout(over); };
+    if (held) { for (const name of ['pointerup', 'pointercancel']) view.addEventListener(name, later, true); view.addEventListener('pointerdown', over, true); } else later();
     end(kept);
   };
   const moved = (now: PointerEvent) => {
@@ -65,7 +68,7 @@ export function followPointer(event: PointerEvent, sheet: HTMLElement, { begin, 
     ['pointerup', (now: PointerEvent) => { if (now.pointerId === event.pointerId) stop(started); }],
     ['pointercancel', (now: PointerEvent) => { if (now.pointerId === event.pointerId) stop(false); }],
     ['pointerdown', (now: PointerEvent) => { if (now.pointerId !== event.pointerId) stop(false); }],
-    ['keydown', (now: KeyboardEvent) => { if (started && now.key === 'Escape') { swallow(now); stop(false); } }],
+    ['keydown', (now: KeyboardEvent) => { if (started && now.key === 'Escape') { swallow(now); stop(false, true); } }],
   ];
   for (const [name, run] of listeners) view.addEventListener(name, run as EventListener, true);
 }

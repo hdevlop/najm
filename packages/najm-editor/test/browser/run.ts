@@ -1119,7 +1119,10 @@ await check('the lines of a table are dragged, shown as they go, and given up wi
     await carry(line, to, 'held');
     assert.deepEqual([await page.locator('#a .ne-sheet col').first().getAttribute('style'), (await grid()).widths], ['width: 60%;', undefined]);
     await page.keyboard.press('Escape');
+    // Let go a while later: that click is still the drag's.
+    await settled();
     await page.mouse.up();
+    assert.deepEqual(await at(), ['p', 1, 1]);
     assert.deepEqual([await page.locator('#a .ne-sheet col').first().getAttribute('style'), await valueOf()], ['width: 50%;', value]);
     await carry(line, to);
     assert.deepEqual((await grid()).widths, [60, 40]);
@@ -1622,7 +1625,7 @@ await check('a page break, a heading of the host and a picture stand where the p
 
 await check('what does not fit a page is said, not cut, and asked about before printing', async () => {
   const rows = [['Court', 'a'], [Array.from({ length: 60 }, (_, index) => `ligne ${index}`).join('\n'), 'b']];
-  const value = doc([text('p', ['Avant']), { id: 'big', kind: 'table', header: false, align: ['left', 'left'], rows }, { id: 'lost', kind: 'image', src: 'data:image/png;base64,AAAA', width: 20, ratio: 1, align: 'left' }]);
+  const value = doc([text('p', ['Avant']), { id: 'big', kind: 'table', header: false, align: ['left', 'left'], rows }, { id: 'lost', kind: 'image', src: 'data:image/png;base64,AAAA', width: 20, ratio: 1, align: 'left' }, { id: 'other', kind: 'extension', type: 'other.app', version: 1, data: { secret: 'never said' } }]);
   await show({ a: { value } });
   await paged();
   assert.match(await page.locator('#a .ne-notice').innerText(), /Something on page 2 is taller than a page/u);
@@ -1631,11 +1634,11 @@ await check('what does not fit a page is said, not cut, and asked about before p
   await page.keyboard.press('Control+p');
   const dialog = page.getByRole('alertdialog').or(page.getByRole('dialog'));
   await dialog.waitFor();
-  assert.deepEqual(await dialog.getByRole('listitem').allInnerTexts(), ['Taller than its page (page 2).', 'A picture cannot be shown (page 3).']);
+  assert.deepEqual(await dialog.getByRole('listitem').allInnerTexts(), ['Taller than its page (page 2).', 'A picture cannot be shown (page 3).', 'Content this application cannot show (page 3).']);
   assert.equal(await page.evaluate(() => (window as unknown as { sent?: string }).sent), undefined);
   await dialog.getByRole('button', { name: 'Print anyway' }).click();
   const sent = await printed();
-  assert.ok(sent.includes('ligne 59') && !/contenteditable|ne-toolbar|ne-gap/u.test(sent.slice(sent.indexOf('<body'))));
+  assert.ok(sent.includes('ligne 59') && !sent.includes('never said') && !/contenteditable|ne-toolbar|ne-gap/u.test(sent.slice(sent.indexOf('<body'))));
   assert.equal(await dialog.count(), 0);
   assert.equal(await page.locator('#a .ne-away').count(), 0);
   // The answer to a host that asks: nothing was printed.

@@ -6,7 +6,7 @@ import type { EditorMessages } from './messages';
 export function PrintDialog({ problems, onPrint, onShow, onCancel, messages: m }: { problems: readonly PageProblem[]; onPrint: () => void; onShow: () => void; onCancel: () => void; messages: EditorMessages }) {
   return (
     <Dialog title={m.printTitle} alert onCancel={onCancel}>
-      <ul>{problems.map(({ kind, page }, index) => <li key={index}>{(kind === 'tooTall' ? m.printTooTall : m.printMissing).replace('{page}', String(page + 1))}</li>)}</ul>
+      <ul>{problems.map(({ kind, page }, index) => <li key={index}>{{ tooTall: m.printTooTall, missingPicture: m.printMissing, unknownBlock: m.printUnknown }[kind].replace('{page}', String(page + 1))}</li>)}</ul>
       <div>
         <button type="button" onClick={onCancel}>{m.cancel}</button>
         <button type="button" onClick={onPrint}>{m.printAnyway}</button>
