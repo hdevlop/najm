@@ -55,6 +55,7 @@ export class Writer {
   private readonly lists: { kind: number; start: number }[] = [];
   private drawings = 0;
   private body = '';
+  private readonly variables: [string, string][] = [];
   private readonly halves: ReturnType<typeof halfPoints>;
 
   constructor(private readonly usual: { font: string; pt: number }) { this.halves = halfPoints(usual.pt); }
@@ -114,6 +115,15 @@ export class Writer {
   }
 
   paragraph(paragraph: WordParagraph) { this.body += this.paragraphXml(paragraph); }
+  /** What `write` puts in the file, as one content control named and tagged; its value kept unseen, under `variable`. */
+  kept({ name, tag, variable, value }: { name: string; tag: string; variable: string; value: string }, write: () => void) {
+    this.body += `<w:sdt><w:sdtPr><w:alias w:val="${xmlText(name)}"/><w:tag w:val="${xmlText(tag)}"/></w:sdtPr><w:sdtContent>`;
+    const at = this.body.length;
+    write();
+    if (this.body.length === at) this.body += '<w:p/>';
+    this.body += '</w:sdtContent></w:sdt>';
+    this.variables.push([variable, value]);
+  }
   /** The empty line Word needs between two tables, and after a last one: as low as can be. */
   gap() { this.body += `<w:p><w:pPr><w:pStyle w:val="${OWN.gap}"/></w:pPr></w:p>`; }
 
@@ -196,7 +206,8 @@ export class Writer {
       + this.levels.map(({ left, hanging }, kind) => `<w:abstractNum w:abstractNumId="${kind}"><w:multiLevelType w:val="singleLevel"/><w:lvl w:ilvl="0"><w:start w:val="1"/><w:numFmt w:val="${kind % 2 ? 'bullet' : 'decimal'}"/>`
         + `<w:lvlText w:val="${kind % 2 ? '•' : '%1.'}"/><w:lvlJc w:val="left"/><w:pPr><w:ind w:left="${left}" w:hanging="${hanging}"/></w:pPr></w:lvl></w:abstractNum>`).join('')
       + this.lists.map(({ kind, start }, index) => `<w:num w:numId="${index + 1}"><w:abstractNumId w:val="${kind}"/>${kind % 2 ? '' : `<w:lvlOverride w:ilvl="0"><w:startOverride w:val="${start}"/></w:lvlOverride>`}</w:num>`).join('') + '</w:numbering>';
-    const settings = `${HEAD}<w:settings xmlns:w="${MAIN}"><w:defaultTabStop w:val="709"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`;
+    const settings = `${HEAD}<w:settings xmlns:w="${MAIN}"><w:defaultTabStop w:val="709"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat>`
+      + (this.variables.length ? `<w:docVars>${this.variables.map(([name, value]) => `<w:docVar w:name="${xmlText(name)}" w:val="${xmlText(value)}"/>`).join('')}</w:docVars>` : '') + '</w:settings>';
 
     const media = this.pictures.map(({ bytes, type }, index) => ({ name: `media/image${index + 1}.${type}`, bytes }));
     const parts = [{ id: 'rIdStyles', kind: 'styles' }, { id: 'rIdNumbering', kind: 'numbering' }, { id: 'rIdSettings', kind: 'settings' }];

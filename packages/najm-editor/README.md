@@ -46,6 +46,8 @@ receives the next one with what was done (`operation`, `base`, `selection`).
 | `permissions` | `{ copy: false }` refuses copying, cutting and dragging out. `{ print: false }` takes the print button away and leaves Ctrl+P to the browser. |
 | `locale`, `messages` | The editor's own words: `en`, `fr`, `ar` or `es`, and your own for any of them. Apart from the document's `language` and each paragraph's direction. |
 | `toolbar` | `false` for none, or a function of `(state, commands)` drawing yours. |
+| `ribbon` | A word processor's ribbon in place of the small bar, `{ folded: true }` to start with its tabs only. |
+| `extensions` | How the host's own blocks are drawn and the tools they add (below). Keep the same list between renders. |
 | `fonts` | The CSS of each font name your documents use. |
 | `find` | `false` leaves Ctrl+F and Ctrl+H to the browser. |
 | `history` | `steps` kept (100), the `pause` that parts two stretches of typing (1000 ms) and the steps to `start` from. Or `{ undo, redo, canUndo, canRedo }` of a host that keeps the steps itself. |
@@ -139,11 +141,32 @@ if (problems.length && agreed) await pages.current.print({ anyway: true });
   document's `page`, changed by the `page` command or the bar's « Page setup ».
 - `EditorHost.firstPageHeader: false` leaves the running header off the first
   page. An extension's `layout` says it begins a page or stays with the next
-  block. A host cannot draw its own blocks yet: each shows a placeholder, and
-  printing asks first.
+  block. A host's block is printed as its extension draws it; one with no
+  drawing and no words shows a placeholder, and printing asks first.
 - Printing opens the browser's own window, where « Save as PDF » is. Choose no
   margins and a scale of 100 % there if the browser was set otherwise.
 - `dealPages`, `pageRoom` and `pageNumber` are the same rules without a browser.
+
+### The ribbon
+
+```tsx
+<NDocumentEditor value={value} onChange={setValue} ribbon />
+<NDocumentEditor value={value} onChange={setValue} ribbon={{ folded: true }} />
+```
+
+A word processor's ribbon in place of the small bar: Home, Insert and Layout
+tabs over two rows of tools in named groups, and a tab of its own while a table,
+a picture or a block of the host's is selected. The small bar stays the default.
+
+- **Keys**: Alt+F10 goes to the tabs, the arrows along them (the other way in
+  right-to-left), Home and End to the ends, Arrow Down into the tools, Escape
+  back to the words. Ctrl+F1 folds it to its tabs; a tab then shows its tools
+  over the page until one is used.
+- **Narrower**, groups are put away in a menu each, the least used first. Under
+  600 pixels it is one row of tools, taken sideways, under a list of its tabs.
+- **Without a ribbon or a bar** (`toolbar={false}`), or with one of the host's
+  (`toolbar={(state, commands) => …}`), the same state and commands draw any
+  controls: `getState()` and `run()` on the handle.
 
 ### Saving
 
@@ -191,6 +214,57 @@ if (result.status === 'done') save(result.document);
   `stepSelection` and `recordStep`, `undoStep`, `redoStep` are what the editor
   itself uses.
 
+## Blocks of the application
+
+A host adds blocks of its own: an invoice's totals, a question, a signature. The
+document holds their data and their place; everything else is the host's code,
+given to each editor, never taken from a document.
+
+```tsx
+import type { EditorHost } from 'najm-editor';
+import type { EditorExtension } from 'najm-editor/react';
+
+// What it is: anywhere, with no React (also for Word files and the server).
+const host: EditorHost = { extensions: { 'invoice.total': { version: 1, check, copy, text: totalWords } } };
+
+// How it is drawn, and the tools it adds: for the editor only.
+const totals: EditorExtension = {
+  type: 'invoice.total',
+  label: 'Invoice',
+  render: ({ data, mode, selected, update, language }) => <Totals {...{ data, mode, selected, update, language }} />,
+  tools: [{ id: 'insert', label: 'Invoice total', tab: 'insert', shortcut: 'Alt+Shift+T', run: (editor) => editor.run({ type: 'insertContent', content: { blocks: [newTotals()] } }) }],
+};
+
+<NDocumentEditor value={value} onChange={setValue} host={host} extensions={[totals]} ribbon />;
+```
+
+`apps/playground` shows an invoice at `/editor/invoice`.
+
+- **`render`** draws it in three modes: `edit`, `read` and `print` (a preview,
+  paper, and where pages are measured; each should take the same room).
+  `selected` says it is selected alone. `update(data, typing?)` changes its data
+  as one step to undo, checked by its definition's `check`; changes with the
+  same `typing` name soon after one another are one step. A field of the host's
+  inside it keeps its keys and its focus.
+- **`tools`** are on the ribbon's Insert tab unless `tab` says Home, Layout, or
+  `selected`: on a tab of its own while one is selected. With the small bar they
+  are at its end, and those of `selected` at the bottom. `enabled` and `pressed`
+  read the editor's state; `state.extension` is the block selected, if any.
+- **Keys** need Ctrl or Alt. A type given twice, a type with no definition in
+  `host.extensions`, a tool given twice, and keys already the editor's or
+  another tool's throw an `ExtensionSetupError` that lists them all, before
+  anything is drawn. `checkExtensions(list, host)` says the same without
+  throwing.
+- **Nothing is lost.** A drawing that throws shows the placeholder. Without its
+  extension, a block is drawn as its definition's `text`, else as the
+  placeholder; without its definition it is kept as it was written, and no edit
+  may drop or change it. A document can say it holds a type; it can never
+  bring the code for it.
+- **The same without React**: the command
+  `{ type: 'extension', blockId, data, typing? }`, and a definition's `place`
+  (whether the block may stand at an index once put or moved there, such as a
+  total that is always last).
+
 ## Word files
 
 `najm-editor/docx` reads and writes `.docx`, in a browser or a script. Bytes go
@@ -224,7 +298,14 @@ const { bytes, notices: changed } = await exportDocx(letter, { host, title: 'Let
   how deep it goes. Each is checked before the work it bounds.
 - **A host's own blocks** are written as their `text`, and said. One that has
   none, or that the host does not know, stops the export (`locked`) unless
-  `leaveOut` is set.
+  `leaveOut` is set. `extensions`, keyed by type, does more for each:
+  `write` gives the text, tables and pictures it is in Word; `keep: true` puts
+  its data in the file as well, unseen in Word, so that it comes back whole
+  when its words were not changed there; `read` rebuilds the data from what
+  Word has when they were. Without `read`, or when it gives nothing valid, the
+  words are kept as text and said (`extensionChanged`). Keep is off unless
+  asked: what is kept goes wherever the file goes, and anyone who unpacks it
+  can read it, an answer key as well as a total.
 - **`preparePicture`** makes a picture ready to keep, or stores it. Without it,
   PNG, JPEG and WebP pictures are kept as they are and the others left out.
   `redrawPicture` is the browser's: it converts what the browser can read, cuts
@@ -341,7 +422,8 @@ const host: EditorHost = {
 - **Blocks from outside**, as a clipboard's, go through `checkBlocks`, which
   refuses unknown ones. `copyBlocks` gives copies ids of their own.
 - **An extension** may say whether it can be deleted (`removable`), what a style
-  does to it (`format`) and its words in a copy (`text`).
+  does to it (`format`), its words in a copy (`text`) and where it may stand
+  (`place`). Its look and tools are its `EditorExtension`, in React.
 - **`math: false`** leaves « 3/4 » and « x^2 » as typed, for ordinary prose.
 - **Pictures** are `data:` URLs of PNG, JPEG or WebP unless `resolveAsset` says
   otherwise. A `blob:` or `file:` address is always refused: it would mean

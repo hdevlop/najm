@@ -1,0 +1,248 @@
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react';
+import type { DocumentPage } from '../document/model';
+import { ICONS } from './icons';
+import { pictureTools, tableTools, ToolControl, writingTools, type ToolItem } from './items';
+import type { EditorMessages } from './messages';
+import type { EditorState } from './session';
+import type { EditorCommands } from './Toolbar';
+
+/** A group of the ribbon: two rows of tools over its name. `fold`: put away in a menu of its own when there is no room, the first at 1. */
+export type RibbonGroup = { key: string; label: string; rows: readonly [readonly (ToolItem | null | false)[], readonly (ToolItem | null | false)[]]; fold?: number };
+type Tab = { key: string; label: string; contextual?: boolean; groups: RibbonGroup[] };
+/** The host's blocks' tools: for each regular tab, and those of the block selected. */
+export interface OwnTools { tabs: (tab: 'home' | 'insert' | 'layout') => RibbonGroup[]; selected: { type: string; label: string; items: ToolItem[] } | null }
+export interface RibbonHandle { fold: () => void; focusTab: () => void }
+
+/** Narrower than this, it is one row of tools taken sideways, under a list of its tabs. */
+const COMPACT_PX = 600;
+const wide = (item: ToolItem): ToolItem => (item.kind === 'button' ? { ...item, wide: true } : item);
+export const halves = (items: readonly ToolItem[]): RibbonGroup['rows'] => [items.slice(0, Math.ceil(items.length / 2)), items.slice(Math.ceil(items.length / 2))];
+const present = (items: readonly (ToolItem | null | false)[]) => items.filter((item): item is ToolItem => Boolean(item));
+const FOCUSABLE = 'button:enabled, select:enabled';
+
+/**
+ * The ribbon's width, and how many of its groups must be put away for its
+ * panel to fit: 0 with all shown, one more each time it is still too wide, up
+ * to `steps`. Measured before it is painted, when its room or what it holds
+ * (`key`) change; never while a tool is used, so that nothing moves under the pointer.
+ */
+function useFit(key: string, steps: number) {
+  const [element, ref] = useState<HTMLElement | null>(null);
+  const [width, setWidth] = useState(0);
+  const [fit, setFit] = useState({ for: '', level: 0 });
+  useLayoutEffect(() => {
+    if (!element || typeof ResizeObserver === 'undefined') return;
+    const update = () => setWidth(element.clientWidth);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [element]);
+  const now = `${key}|${width}`;
+  const level = fit.for === now ? fit.level : 0;
+  useLayoutEffect(() => {
+    const panel = element?.querySelector<HTMLElement>(':scope > .ne-panel:not([data-compact])');
+    if (panel && width && level < steps && panel.scrollWidth > panel.clientWidth + 1) setFit({ for: now, level: level + 1 });
+  }, [element, width, now, level, steps]);
+  return { ref, level, width };
+}
+
+/** A group put away: a button, and its two rows under it until a tool is used, Escape, or a press elsewhere. */
+function FoldedGroup({ group, rows }: { group: RibbonGroup; rows: ReactNode }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const [place, setPlace] = useState<CSSProperties | null>(null);
+  const [keyed, setKeyed] = useState(false);
+  useEffect(() => { if (place && keyed) popup.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus(); }, [place, keyed]);
+  useEffect(() => {
+    if (!place) return;
+    const away = (event: PointerEvent) => { if (!(event.target instanceof Node && (popup.current?.contains(event.target) || button.current?.contains(event.target)))) setPlace(null); };
+    // Escape closes it wherever the focus is: in it, the focus goes back to its button.
+    const escape = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (popup.current?.contains(event.target as Node)) button.current?.focus();
+      setPlace(null);
+    };
+    const doc = button.current?.ownerDocument;
+    doc?.addEventListener('pointerdown', away, true);
+    doc?.addEventListener('keydown', escape, true);
+    return () => { doc?.removeEventListener('pointerdown', away, true); doc?.removeEventListener('keydown', escape, true); };
+  }, [place]);
+  const open = (byKeys: boolean) => {
+    setKeyed(byKeys);
+    const box = button.current!.getBoundingClientRect();
+    const rightToLeft = getComputedStyle(button.current!).direction === 'rtl';
+    const view = button.current!.ownerDocument.documentElement.clientWidth;
+    setPlace(rightToLeft ? { top: box.bottom + 2, right: Math.max(4, view - box.right) } : { top: box.bottom + 2, left: Math.max(4, box.left) });
+  };
+  return (
+    <div className="ne-group" data-folded="">
+      <button ref={button} type="button" aria-haspopup="true" aria-expanded={Boolean(place)} onMouseDown={(event) => event.preventDefault()} onClick={(event) => (place ? setPlace(null) : open(event.detail === 0))}>
+        <span>{group.label}</span>{ICONS.down}
+      </button>
+      {place && (
+        <div ref={popup} className="ne-popup ne-toolbar" role="group" aria-label={group.label} style={place}
+          onClick={(event) => { if (event.target instanceof Element && event.target.closest('button')) setPlace(null); }}>
+          {rows}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The editor's ribbon, as a word processor's: tabs over two rows of tools in
+ * named groups. What is selected (a table, a picture, a block of the host's)
+ * brings a tab of its own, gone with it. Folded, only the tabs are left, and
+ * one opens its tools over the page for a moment. On a narrow screen it is
+ * one row of tools, taken sideways.
+ */
+export function Ribbon({ state, commands, messages: m, page, find, print, own, folded: startFolded = false, handle }: {
+  state: EditorState; commands: EditorCommands; messages: EditorMessages; page: DocumentPage; find: boolean; print: boolean; own: OwnTools;
+  folded?: boolean; handle?: Ref<RibbonHandle>;
+}) {
+  const id = useId();
+  const root = useRef<HTMLDivElement>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const t = writingTools(state, commands, m, page);
+  const table = tableTools(state, commands, m);
+  const picture = pictureTools(state, commands, m);
+  const writing = !state.readOnly;
+  const history: RibbonGroup = { key: 'history', label: m.history, rows: [[t.undo], [t.redo]] };
+  const regular: Tab[] = [
+    {
+      key: 'home', label: m.home, groups: [
+        history,
+        { key: 'font', label: m.font, rows: [[t.title, t.smaller, t.larger], [t.bold, t.italic, t.underline]] },
+        { key: 'paragraph', label: m.paragraph, fold: 2, rows: [[t.bullets, t.numbers, t.outdent, t.indent, t.spacing], [t.alignLeft, t.alignCenter, t.alignRight, t.justify, t.leftToRight, t.rightToLeft]] },
+        { key: 'editing', label: m.editing, fold: 1, rows: [[find && wide(t.find), find && writing && wide(t.replace)], [wide(t.selectMore)]] },
+        ...own.tabs('home'),
+      ],
+    },
+    { key: 'insert', label: m.insert, groups: [history, { key: 'insert', label: m.insert, rows: [[wide(t.insertTable), wide(t.insertPicture)], [wide(t.pageBreak)]] }, ...own.tabs('insert')] },
+    { key: 'layout', label: m.layout, groups: [history, { key: 'page', label: m.page, rows: [[wide(t.pageSetup), print && wide(t.print)], [t.portrait, t.landscape]] }, ...own.tabs('layout')] },
+  ];
+  const context: Tab | null = picture ? {
+    key: 'picture', label: m.picture, contextual: true, groups: [
+      history,
+      { key: 'size', label: m.size, rows: [[picture.smaller, picture.width, picture.larger], []] },
+      { key: 'position', label: m.position, rows: [[picture.left, picture.center, picture.right], [picture.below, picture.wrap, picture.crop]] },
+      { key: 'arrange', label: m.arrange, fold: 1, rows: [[picture.moveUp, picture.moveDown], [wide(picture.remove)]] },
+    ],
+  } : table ? {
+    key: 'table', label: m.table, contextual: true, groups: [
+      history,
+      { key: 'rows', label: m.rowsColumns, rows: [[table.rowAbove, table.rowBelow], [table.columnBefore, table.columnAfter]] },
+      { key: 'remove', label: m.remove, fold: 3, rows: [[table.deleteRow, table.deleteColumn], [table.deleteTable]] },
+      { key: 'merge', label: m.merge, fold: 2, rows: [[table.merge], [table.split]] },
+      { key: 'size', label: m.size, rows: [[table.narrower, table.wider, table.evenColumns], [table.shorter, table.taller, table.autoHeight]] },
+      { key: 'look', label: m.look, fold: 1, rows: [[table.header, table.shading], [table.borders]] },
+      { key: 'arrange', label: m.arrange, fold: 4, rows: [[wide(table.insertPicture)], [table.moveUp, table.moveDown]] },
+    ],
+  } : own.selected?.items.length ? {
+    key: `own:${own.selected.type}`, label: own.selected.label, contextual: true,
+    groups: [history, { key: 'own', label: own.selected.label, rows: halves(own.selected.items.map(wide)) }],
+  } : null;
+  const tabs = context ? [...regular, context] : regular;
+
+  // A new kind of thing selected opens its tab; the same kind again leaves the tab where it is.
+  const [chosen, setChosen] = useState('home');
+  const [seen, setSeen] = useState<string | null>(null);
+  const kind = context?.key ?? null;
+  if (seen !== kind) { setSeen(kind); if (kind) setChosen(kind); else if (!regular.some((tab) => tab.key === chosen)) setChosen('home'); }
+  const tab = tabs.find((item) => item.key === chosen) ?? regular[0];
+
+  const [folded, setFolded] = useState(startFolded);
+  const [peek, setPeek] = useState(false);
+  const fits = useFit(`${tab.key}|${m.home}|${folded}|${peek}`, Math.max(0, ...tab.groups.map((group) => group.fold ?? 0)));
+  const { ref: measure } = fits;
+  const setRoot = useCallback((element: HTMLDivElement | null) => { root.current = element; measure(element); }, [measure]);
+  const compact = fits.width > 0 && fits.width < COMPACT_PX;
+  const shown = compact || !folded || peek;
+  useImperativeHandle(handle, () => ({
+    fold: () => { setFolded((now) => !now); setPeek(false); },
+    focusTab: () => root.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true], .ne-tab-list')?.focus(),
+  }), []);
+  useEffect(() => {
+    if (!peek) return;
+    const away = (event: PointerEvent) => { if (!(event.target instanceof Node && root.current?.contains(event.target))) setPeek(false); };
+    const doc = root.current?.ownerDocument;
+    doc?.addEventListener('pointerdown', away, true);
+    return () => doc?.removeEventListener('pointerdown', away, true);
+  }, [peek]);
+
+  const choose = (key: string) => { setChosen(key); if (folded) setPeek(key !== tab.key || !peek); };
+  const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const index = tabs.indexOf(tab);
+    const forward = getComputedStyle(event.currentTarget).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+      : event.key === forward ? (index + 1) % tabs.length : event.key === 'ArrowLeft' || event.key === 'ArrowRight' ? (index - 1 + tabs.length) % tabs.length : null;
+    if (event.key === 'ArrowDown' && shown) {
+      event.preventDefault();
+      root.current?.querySelector<HTMLElement>(`.ne-panel :is(${FOCUSABLE})`)?.focus();
+      return;
+    }
+    if (next === null) return;
+    event.preventDefault();
+    setChosen(tabs[next].key);
+    strip.current?.querySelector<HTMLElement>(`[data-tab="${tabs[next].key}"]`)?.focus();
+  };
+  // Along the tools of the panel by the arrows, as along the tabs.
+  const onPanelKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight' || event.target instanceof HTMLSelectElement || event.altKey || event.ctrlKey || event.metaKey) return;
+    const all = Array.from(event.currentTarget.querySelectorAll<HTMLElement>(FOCUSABLE)).filter((item) => !item.closest('.ne-popup'));
+    const at = all.indexOf(event.target as HTMLElement);
+    if (at < 0) return;
+    const forward = (event.key === 'ArrowRight') === (getComputedStyle(event.currentTarget).direction !== 'rtl');
+    event.preventDefault();
+    all[(at + (forward ? 1 : -1) + all.length) % all.length]?.focus();
+  };
+
+  const row = (items: RibbonGroup['rows'][number]) => present(items).map((item, index) => <ToolControl key={index} item={item} />);
+  const rows = (group: RibbonGroup) => <div className="ne-rows"><div>{row(group.rows[0])}</div><div>{row(group.rows[1])}</div></div>;
+  const panel = compact ? (
+    <div className="ne-toolbar ne-panel" data-compact="" role="tabpanel" id={`${id}-panel`} aria-label={tab.label}>
+      {tab.groups.map((group) => <span key={group.key} role="group" aria-label={group.label}>{row(group.rows[0])}{row(group.rows[1])}</span>)}
+    </div>
+  ) : (
+    <div className="ne-toolbar ne-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab.key}`} data-peek={folded ? '' : undefined} onKeyDown={onPanelKey}>
+      {tab.groups.map((group) => (group.fold && fits.level >= group.fold ? <FoldedGroup key={group.key} group={group} rows={rows(group)} /> : (
+        <div key={group.key} className="ne-group" role="group" aria-label={group.label}>
+          {rows(group)}
+          <span className="ne-group-name" aria-hidden="true">{group.label}</span>
+        </div>
+      )))}
+    </div>
+  );
+
+  return (
+    <div ref={setRoot} className="ne-ribbon" data-compact={compact ? '' : undefined}>
+      <div ref={strip} className="ne-strip">
+        {compact ? (
+          <select className="ne-tab-list" aria-label={m.ribbon} aria-controls={`${id}-panel`} value={tab.key} onChange={({ target }) => setChosen(target.value)}>
+            {tabs.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
+          </select>
+        ) : (
+          <>
+            <div role="tablist" aria-label={m.ribbon} onKeyDown={onTabKey}>
+              {tabs.map((item) => (
+                <button key={item.key} type="button" role="tab" id={`${id}-${item.key}`} data-tab={item.key} data-contextual={item.contextual ? '' : undefined}
+                  aria-selected={item === tab} aria-controls={shown ? `${id}-panel` : undefined} tabIndex={item === tab ? 0 : -1}
+                  onMouseDown={(event) => event.preventDefault()} onClick={() => choose(item.key)} onDoubleClick={() => { setFolded(!folded); setPeek(false); }}>
+                  {item.label}
+                </button>
+              ))}
+            </div>
+            <button type="button" className="ne-fold" title={folded ? m.unfold : m.fold} aria-label={folded ? m.unfold : m.fold} aria-pressed={!folded}
+              onMouseDown={(event) => event.preventDefault()} onClick={() => { setFolded(!folded); setPeek(false); }}>
+              {folded ? ICONS.unfold : ICONS.fold}
+            </button>
+          </>
+        )}
+      </div>
+      {shown && panel}
+    </div>
+  );
+}

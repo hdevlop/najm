@@ -1,5 +1,5 @@
 import { mathTokens } from '../math/tokens';
-import type { EditorDocument } from './model';
+import type { Block } from './model';
 
 /** The language of a locale, without its region: `fr-MA` is `fr`. */
 export const languageOf = (locale: string) => locale.toLowerCase().split('-')[0];
@@ -22,7 +22,7 @@ export function wayOf(text: string, math = true): 'rtl' | 'ltr' {
 export const naturalWay = (text: string, math: boolean, rtl: boolean): 'rtl' | 'ltr' => (text.trim() ? wayOf(text, math) : rtl ? 'rtl' : 'ltr');
 
 /** For each block, the number of the list item before it: a list goes on from one text to the next, past a table or a picture. */
-export function listStarts(blocks: EditorDocument['blocks']): number[] {
+export function listStarts(blocks: readonly Block[]): number[] {
   let counted = 0;
   return blocks.map((block) => {
     const from = counted;

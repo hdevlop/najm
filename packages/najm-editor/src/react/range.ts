@@ -11,6 +11,8 @@ const EDGE_PX = 36;
 /** What a press acts on by itself. */
 export const CONTROLS = 'button, input, select, textarea, a';
 
+/** A control a block of the host's draws is the host's: a press or a click there does not move the editor's selection. */
+const hostControl = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest(`.ne-extension :is(${CONTROLS}, [contenteditable], label)`));
 const swallow = (event: Event) => { event.preventDefault(); event.stopPropagation(); };
 const before = (a: Place, b: Place) => a.index < b.index || (a.index === b.index && a.offset <= b.offset);
 const collapsed = (point: DocumentPoint): RangeSelection => ({ anchor: point, focus: point });
@@ -155,7 +157,7 @@ export function usePointerSelection(session: EditorSession, sheet: RefObject<HTM
       // The next press may come before what the last one left is cleared.
       stopDrag();
       endPress();
-      const pressed = at(event);
+      const pressed = hostControl(event.target) ? null : at(event);
       if (!pressed || session.composing || (session.touching && event.pointerType !== 'mouse')) return;
       const blocks = flow();
       const { selection } = session;
@@ -185,10 +187,10 @@ export function usePointerSelection(session: EditorSession, sheet: RefObject<HTM
     };
     /** A thing has no place for the keyboard: the press does not take it away, and the click selects it. */
     const down = (event: MouseEvent) => {
-      if (event.target instanceof Element && !event.target.closest(`[data-ne-field], ${CONTROLS}`)) event.preventDefault();
+      if (event.target instanceof Element && !event.target.closest(`[data-ne-field], ${CONTROLS}`) && !hostControl(event.target)) event.preventDefault();
     };
     const click = (event: MouseEvent) => {
-      if (event.button !== 0 || !(event.target instanceof Element)) return;
+      if (event.button !== 0 || !(event.target instanceof Element) || hostControl(event.target)) return;
       const there = at(event);
       if (!there || session.composing) return;
       const blocks = flow();

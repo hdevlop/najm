@@ -5,7 +5,8 @@ import type { EditorHost } from '../document/host';
 import { pageGeometry, type DocumentPage, type EditorDocument, type TableBlock, type TextBlock } from '../document/model';
 import { PX_MM, pageNumber, type PageRoom } from '../page/sheet';
 import { tablePart } from '../text/grid';
-import { ImageView, TableView, UnknownView, type PictureWords } from './blocks';
+import { ImageView, TableView, type PictureWords } from './blocks';
+import { ExtensionView, NO_EXTENSIONS, setUpExtensions, type EditorExtension, type ExtensionSetup } from './extensions';
 import { SHEET_GAP, blocksOn, layPages, type Laid, type Measured, type PageProblem, type PageSlice } from './measure';
 import { messagesFor, type EditorMessages } from './messages';
 import { printSheets } from './print';
@@ -41,7 +42,7 @@ const TableShare = memo(function TableShare({ block, from, to, ...rest }: { bloc
 });
 
 /** A document's blocks as they are read and printed, or a page's share of them: the same drawing as where they are written. */
-function Blocks({ document, host, words, options, share }: { document: EditorDocument; host: EditorHost; words: BlockWords; options: ContentOptions; share: ShareOf }) {
+function Blocks({ document, host, words, options, share, setup }: { document: EditorDocument; host: EditorHost; words: BlockWords; options: ContentOptions; share: ShareOf; setup: ExtensionSetup }) {
   return blocksOn(document, host).map(({ block, locked, listFrom }) => {
     const slice = share(block.id);
     if (!slice) return null;
@@ -49,7 +50,7 @@ function Blocks({ document, host, words, options, share }: { document: EditorDoc
     if (block.kind === 'text') return <TextShare key={block.id} block={block} listFrom={listFrom} from={from} to={to} locked={locked} options={options} />;
     if (block.kind === 'table') return <TableShare key={block.id} block={block} from={from} to={to} host={host} words={words} options={options} />;
     if (block.kind === 'image') return <ImageView key={block.id} block={block} host={host} words={words} />;
-    return <UnknownView key={block.id} id={block.id} type={block.type} messages={words} />;
+    return <ExtensionView key={block.id} block={block} host={host} setup={setup} mode="print" language={document.language} words={words} />;
   });
 }
 
@@ -72,8 +73,8 @@ function Running({ page, index, count, host }: { page: DocumentPage; index: numb
  * pages whenever its words, its sheet or its fonts change. Nothing in it can
  * be typed in or selected: the pages never depend on the editor around them.
  */
-export const PageMeasure = memo(function PageMeasure({ document, host, words, options, onLaid }: {
-  document: EditorDocument; host: EditorHost; words: BlockWords; options: ContentOptions; onLaid: (laid: Laid) => void;
+export const PageMeasure = memo(function PageMeasure({ document, host, words, options, onLaid, setup = NO_EXTENSIONS }: {
+  document: EditorDocument; host: EditorHost; words: BlockWords; options: ContentOptions; onLaid: (laid: Laid) => void; setup?: ExtensionSetup;
 }) {
   const root = useRef<HTMLDivElement>(null);
   const flow = useRef<HTMLDivElement>(null);
@@ -89,7 +90,7 @@ export const PageMeasure = memo(function PageMeasure({ document, host, words, op
     onLaid(layPages(element, document, host, { head: tall('head'), foot: tall('foot') }, kept, look));
   }, [document, host, kept, onLaid]);
   // Before anything is painted; and again when a font arrives, or something in it grows by itself.
-  useLayoutEffect(measure, [measure, words, options]);
+  useLayoutEffect(measure, [measure, words, options, setup]);
   const latest = useRef(measure);
   useLayoutEffect(() => { latest.current = measure; });
   useEffect(() => {
@@ -104,7 +105,7 @@ export const PageMeasure = memo(function PageMeasure({ document, host, words, op
   }, []);
   return (
     <div ref={root} className="ne-measure ne-type" aria-hidden="true" lang={document.language} dir={directionOf(document.language)} style={{ ...typeOf(document, options.fonts), ...sheetSizes(page) }}>
-      <div ref={flow} className="ne-flow"><Blocks document={document} host={host} words={words} options={options} share={everything} /></div>
+      <div ref={flow} className="ne-flow"><Blocks document={document} host={host} words={words} options={options} share={everything} setup={setup} /></div>
       {page.header && <div className="ne-head" data-running="head" dir="auto">{page.header}</div>}
       {page.footer && <RunningFoot text={page.footer} number={page.numbers === 'none' ? null : '99 / 99'} measured />}
     </div>
@@ -153,6 +154,8 @@ export interface NDocumentPagesProps {
   onPages?: (layout: PageLayout) => void;
   /** The name a PDF is saved under. None: the page's own title. */
   title?: string;
+  /** How the host's blocks are drawn, as for the editor. Keep the same list from one render to the next. */
+  extensions?: readonly EditorExtension[];
   className?: string;
   style?: CSSProperties;
 }
@@ -174,8 +177,9 @@ const never = () => () => {};
  * table's repeated header apart.
  */
 export const NDocumentPages = forwardRef<NDocumentPagesHandle, NDocumentPagesProps>(function NDocumentPages({
-  value, host = NO_HOST, fonts, locale = 'en', messages: own, zoom = 1, decoratePage, onPages, title, className, style,
+  value, host = NO_HOST, fonts, locale = 'en', messages: own, zoom = 1, decoratePage, onPages, title, extensions, className, style,
 }, ref) {
+  const setup = useMemo(() => setUpExtensions(extensions, host), [extensions, host]);
   const sheets = useRef<HTMLDivElement>(null);
   const [laid, setLaid] = useState<Laid | null>(null);
   const waiting = useRef<(() => void)[]>([]);
@@ -231,7 +235,7 @@ export const NDocumentPages = forwardRef<NDocumentPagesHandle, NDocumentPagesPro
               <div key={index} className="ne-page ne-type" lang={value.language} dir={directionOf(value.language)} data-page={index + 1}
                 style={{ ...typeOf(value, fonts), ...sheetSizes(value.page, room), ...(room && index ? { paddingTop: `${room.top}mm` } : {}) }}>
                 {decoratePage?.(index, pages.length)}
-                <div className="ne-flow"><Blocks document={value} host={host} words={words} options={options} share={shares ? (id) => shares.get(id) ?? null : everything} /></div>
+                <div className="ne-flow"><Blocks document={value} host={host} words={words} options={options} share={shares ? (id) => shares.get(id) ?? null : everything} setup={setup} /></div>
                 <Running page={value.page} index={index} count={pages.length} host={host} />
               </div>
             );
@@ -239,7 +243,7 @@ export const NDocumentPages = forwardRef<NDocumentPagesHandle, NDocumentPagesPro
         </div>
       </div>
       </div>
-      {mounted && <PageMeasure document={value} host={host} words={words} options={options} onLaid={onLaid} />}
+      {mounted && <PageMeasure document={value} host={host} words={words} options={options} onLaid={onLaid} setup={setup} />}
     </div>
   );
 });

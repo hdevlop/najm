@@ -1,0 +1,14 @@
+/* The invoice's own look: the editor gives its block a place and nothing else. */
+.invoice-total{margin:4mm 0;font-variant-numeric:tabular-nums}
+.invoice-total table{width:100%;border-collapse:collapse}
+.invoice-total :is(td,th){padding:1.2mm 2mm;border-bottom:1px solid #d1d5db;text-align:start;font-weight:400}
+.invoice-total .invoice-money{text-align:end;white-space:nowrap}
+.invoice-total tfoot th{text-align:end}
+.invoice-total .invoice-sum :is(th,td){font-weight:700;border-bottom:2px solid currentColor}
+.invoice-total input{width:100%;padding:1px 4px;border:1px solid #9ca3af;border-radius:4px;font:inherit;background:#fff}
+.invoice-total input[aria-invalid]{border-color:#dc2626}
+.invoice-total .invoice-amount{width:9em;text-align:end}
+.invoice-total input[type=number]{width:4.5em}
+.invoice-total button,.invoice-total select{padding:1px 8px;border:1px solid #9ca3af;border-radius:4px;background:#fff;font:inherit;cursor:pointer}
+.invoice-actions{display:flex;gap:8px;margin-top:2mm}
+.ne-extension[data-type="invoice.total"]{border-radius:4px}

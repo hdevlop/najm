@@ -398,7 +398,7 @@ await check('a reader reads: no key, paste, drop or command writes', async () =>
     sheet.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
     return [editor.format({ toggle: 'bold' }), editor.insertText('x'), editor.undo(), editor.redo(), editor.getState()];
   });
-  assert.deepEqual(answers, [false, false, false, false, { readOnly: true, canUndo: false, canRedo: false, selection: null, text: null, selected: null, table: null, picture: null, pages: 1 }]);
+  assert.deepEqual(answers, [false, false, false, false, { readOnly: true, canUndo: false, canRedo: false, selection: null, text: null, selected: null, table: null, picture: null, pages: 1, extension: null }]);
   assert.deepEqual([await valueOf('b'), (await placeOf('b')).operations], [sample(), []]);
 });
 
@@ -1691,6 +1691,164 @@ await check('zoom and narrow screens change what is seen, not the pages', async 
   await show({ a: { value, view: 'pages', zoom: 1 } });
   await paged(6);
   assert.deepEqual([(await layoutOf()).pages, await page.evaluate(() => document.documentElement.scrollWidth)], [wide, 375]);
+});
+
+// ---- The ribbon, and blocks of the host's ------------------------------------------
+
+const ribbon = (name = 'a') => page.locator(`#${name} .ne-ribbon`);
+const tool = (label: string, name = 'a') => ribbon(name).locator('.ne-panel').getByRole('button', { name: label, exact: true });
+const tabs = async (name = 'a') => (await settled(), ribbon(name)).getByRole('tab').evaluateAll((all) => all.map((tab) => `${tab.textContent}${tab.getAttribute('aria-selected') === 'true' ? '*' : ''}`));
+const active = () => page.evaluate(() => { const item = document.activeElement!; return item.getAttribute('aria-label') ?? item.getAttribute('role') ?? item.textContent; });
+
+await check('the ribbon: tabs, two rows of groups, keys, and a tab for what is selected', async () => {
+  await show({ a: { value: sample(), ribbon: true } });
+  assert.deepEqual(await tabs(), ['Home*', 'Insert', 'Layout']);
+  assert.equal(await page.locator('#a .ne-tools').count(), 0, 'the bottom bar is the contextual tabs');
+  assert.deepEqual(await ribbon().locator('.ne-group-name').allInnerTexts(), ['History', 'Font', 'Paragraph', 'Editing']);
+  await focus('p2', 0, 4);
+  await tool('Bold').click();
+  assert.deepEqual([(await block('p2')).runs, await focused(), await selected()], [[{ start: 0, end: 4, bold: true }], 'a', 'Cord']);
+  // From the words to the tabs, along them, into the tools and back to the words.
+  await page.keyboard.press('Alt+F10');
+  assert.equal(await active(), 'tab');
+  await page.keyboard.press('ArrowRight');
+  assert.deepEqual([await tabs(), await page.evaluate(() => document.activeElement!.textContent)], [['Home', 'Insert*', 'Layout'], 'Insert']);
+  await page.keyboard.press('End');
+  await page.keyboard.press('ArrowRight');
+  assert.deepEqual(await tabs(), ['Home*', 'Insert', 'Layout'], 'round to the first');
+  await page.keyboard.press('ArrowDown');
+  assert.equal(await active(), 'Undo');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await active(), 'Title');
+  await page.keyboard.press('Escape');
+  assert.deepEqual([await focused(), await at()], ['a', ['p2', 0, 4]]);
+  // What is selected brings its tab, and takes it away.
+  await select({ blockId: 'grid', cells: { row: 1, column: 0, rows: 1, columns: 2 } });
+  assert.deepEqual(await tabs(), ['Home', 'Insert', 'Layout', 'Table*']);
+  await tool('Add a row below').click();
+  assert.equal((await block<TableBlock>('grid')).rows.length, 3);
+  await select({ anchor: { blockId: 'logo', whole: true }, focus: { blockId: 'logo', whole: true } });
+  assert.deepEqual(await tabs(), ['Home', 'Insert', 'Layout', 'Picture*']);
+  await focus('p2', 1);
+  assert.deepEqual(await tabs(), ['Home*', 'Insert', 'Layout']);
+  // Folded, a tab shows its tools over the page for a moment.
+  await page.keyboard.press('Control+F1');
+  assert.equal(await ribbon().locator('.ne-panel').count(), 0);
+  await ribbon().getByRole('tab', { name: 'Insert' }).click();
+  assert.equal(await ribbon().locator('.ne-panel[data-peek]').count(), 1);
+  await tool('New page').click();
+  assert.equal((await stateOf()).canUndo, true);
+  await page.locator('#a .ne-sheet [data-block=p1]').click();
+  assert.equal(await ribbon().locator('.ne-panel').count(), 0);
+  await page.keyboard.press('Control+F1');
+  assert.equal(await ribbon().locator('.ne-panel:not([data-peek])').count(), 1);
+  assert.equal(await ribbon().getByRole('button', { name: 'Collapse the ribbon' }).getAttribute('aria-pressed'), 'true');
+});
+
+await check('the ribbon puts away groups for want of room, and is one row on a phone', async () => {
+  await show({ a: { value: sample(), ribbon: true }, b: { value: sample(), ribbon: true, readOnly: true } });
+  assert.equal(await ribbon('b').count(), 0, 'nothing to write, no ribbon');
+  await show({ a: { value: sample(), ribbon: true, locale: 'ar' } });
+  assert.deepEqual(await tabs(), ['الرئيسية*', 'إدراج', 'تخطيط']);
+  await focus('p2', 1);
+  await select({ blockId: 'grid', cells: { row: 1, column: 0, rows: 1, columns: 1 } });
+  await page.setViewportSize({ width: 640, height: 900 });
+  await page.waitForFunction(() => document.querySelectorAll('#a .ne-group[data-folded]').length > 0);
+  const folded = ribbon().locator('.ne-group[data-folded] > button').first();
+  const name = await folded.innerText();
+  assert.ok(name.length > 1, name);
+  await folded.click();
+  const popup = ribbon().locator('.ne-popup');
+  assert.ok(await popup.getByRole('button').count() > 0);
+  await page.keyboard.press('Escape');
+  assert.deepEqual([await popup.count(), await focused(), await at()], [0, 'a', ['grid', 1, 0, 1, 1]], 'closed, the cells still selected');
+  // By the keys, its first tool takes the focus, and Escape gives it back to the button.
+  await folded.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await popup.locator(':focus').count(), 1);
+  await page.keyboard.press('Escape');
+  assert.deepEqual([await popup.count(), await folded.evaluate((item) => item === document.activeElement)], [0, true]);
+  await page.setViewportSize({ width: 375, height: 700 });
+  await ribbon().locator('select.ne-tab-list').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 375);
+  await ribbon().locator('select.ne-tab-list').selectOption('insert');
+  const rows = await ribbon().locator('.ne-panel').evaluate((panel) => new Set(Array.from(panel.querySelectorAll('button'), (item) => Math.round(item.getBoundingClientRect().top))).size);
+  assert.deepEqual([rows, await page.evaluate(() => document.documentElement.scrollWidth)], [1, 375], 'one row, taken sideways inside the ribbon');
+  // Wide again, it is the ribbon again.
+  await page.setViewportSize({ width: 1300, height: 900 });
+  await ribbon().getByRole('tab').first().waitFor();
+  assert.equal(await ribbon().locator('.ne-group[data-folded]').count(), 0);
+});
+
+const boxes = (label = 'total') => doc([text('p', ['Avant']), { id: 'box', kind: 'extension', type: 'sample.box', version: 1, data: { label } }, text('q', ['Après'])]);
+await check('a block of the host’s: drawn by it, changed as one step, with its tools, keys and tab', async () => {
+  await show({ a: { value: boxes(), ribbon: true, extended: true } });
+  const box = page.locator('#a .ne-sheet .box-view');
+  assert.deepEqual([await box.innerText(), await box.getAttribute('data-mode')], ['total', 'edit']);
+  // Its group on the Insert tab, its key anywhere in the words.
+  await ribbon().getByRole('tab', { name: 'Insert' }).click();
+  assert.ok((await ribbon().locator('.ne-group').allInnerTexts()).some((group) => group.includes('Insert a box') && group.endsWith('Box')));
+  await focus('q', 5);
+  await page.keyboard.press('Alt+Shift+B');
+  let blocks = (await valueOf()).blocks;
+  assert.deepEqual(blocks.map((item) => item.kind), ['text', 'extension', 'text', 'extension']);
+  assert.ok(blocks[3].id !== 'new' && blocks[3].id !== 'box');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await valueOf(), boxes());
+  // Selected, it shows its own field and tab: what is written there is one step.
+  await box.click({ position: { x: 2, y: 2 } });
+  assert.deepEqual([(await stateOf()).extension, await tabs()], [{ blockId: 'box', type: 'sample.box', data: { label: 'total' } }, ['Home', 'Insert', 'Layout', 'Box*']]);
+  const input = page.locator('#a .ne-sheet').getByLabel('Box label');
+  await input.click();
+  await page.keyboard.press('End');
+  await page.keyboard.type('s HT');
+  assert.equal(await active(), 'Box label', 'the field keeps the keys');
+  assert.deepEqual([(await block('box')).kind, ((await block('box')) as unknown as { data: Box }).data], ['extension', { label: 'totals HT' }]);
+  assert.deepEqual((await placeOf()).operations.slice(-4), ['extension', 'extension', 'extension', 'extension']);
+  await tool('Undo').click();
+  assert.deepEqual(await valueOf(), boxes());
+  await tool('Shout').click();
+  assert.deepEqual(((await block('box')) as unknown as { data: Box }).data, { label: 'TOTAL' });
+  await tool('Undo').click();
+  // Copied with the rest and pasted, it is a box of its own.
+  await select(range(['p', 0], ['q', 5]));
+  await page.keyboard.press('Control+c');
+  await focus('q', 5);
+  await page.keyboard.press('Control+v');
+  blocks = (await valueOf()).blocks;
+  assert.equal(blocks.filter((item) => item.kind === 'extension').length, 2);
+  assert.equal(new Set(blocks.map((item) => item.id)).size, blocks.length);
+});
+
+type Box = { label: string };
+await check('a block of the host’s is read, printed and previewed as drawn, and kept when it cannot be', async () => {
+  await show({ a: { value: boxes(), extended: true, readOnly: true }, b: { value: boxes(), extended: true } });
+  assert.deepEqual(await page.locator('#a .ne-sheet .box-view').evaluate((item) => [item.getAttribute('data-mode'), item.querySelectorAll('input').length]), ['read', 0]);
+  // The small bar has its tool too, and the tools of the box while it is selected.
+  assert.equal(await button('Insert a box', 'b').count(), 1);
+  await page.locator('#b .ne-sheet .box-view').click({ position: { x: 2, y: 2 } });
+  assert.equal(await page.locator('#b .ne-tools').getByRole('button', { name: 'Shout' }).count(), 1);
+  await page.evaluate(() => void window.page.places.b.editor.print());
+  const sent = await printed();
+  assert.match(sent, /class="box-view" data-mode="print"[^>]*><b>total<\/b><\/div>/u);
+  assert.ok(!sent.includes('ne-unknown'));
+  await showPages(boxes(), { extended: true });
+  assert.equal(await page.locator('#preview .ne-page .box-view[data-mode=print]').innerText(), 'total');
+  // Without its view, the words its definition gives; one that fails to draw leaves its data as it is.
+  await show({ a: { value: boxes() }, b: { value: boxes('boom'), extended: true } });
+  assert.equal(await page.locator('#a .ne-sheet .ne-extension-text').innerText(), '[total]');
+  assert.equal(await page.locator('#b .ne-sheet .ne-extension .ne-unknown').count(), 1);
+  noise.length = 0;
+  await focus('q', 5, 5, 'b');
+  await page.keyboard.type('!');
+  assert.deepEqual((await block('box', 'b')), boxes('boom').blocks[1]);
+  // A type the host does not know is kept, not drawn.
+  const other = doc([text('p', ['Avant']), { id: 'x', kind: 'extension', type: 'other.thing', version: 1, data: { secret: 1 } }]);
+  await show({ a: { value: other, extended: true } });
+  assert.equal(await page.locator('#a .ne-sheet .ne-unknown').count(), 1);
+  await focus('p', 5);
+  await page.keyboard.type('!');
+  assert.deepEqual((await valueOf()).blocks[1], other.blocks[1]);
 });
 
 const react = await page.evaluate(() => window.page.react);

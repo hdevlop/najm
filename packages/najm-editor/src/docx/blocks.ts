@@ -196,21 +196,26 @@ export class BlockWriter {
 }
 
 /** The entries as blocks: paragraphs one after the other are one text. `ready` gives each picture. */
-export function* toBlocks(entries: readonly Entry[], writer: BlockWriter, ready: (use: PictureUse, near: string) => Ready): Steps<Block[]> {
+/** `kept`: the mark of the entries a control of the editor held, and the same of the blocks made of them; a text never runs across one's edge. */
+export function* toBlocks(entries: readonly Entry[], writer: BlockWriter, ready: (use: PictureUse, near: string) => Ready, kept?: { of: ReadonlyMap<Entry, string>; blocks: Map<Block, string> }): Steps<Block[]> {
   const blocks: Block[] = [];
   let group: Paragraph[] = [];
-  const close = () => { if (group.length) blocks.push(writer.text(group)); group = []; };
+  let mark: string | undefined;
+  const marked = (block: Block) => { if (mark !== undefined) kept?.blocks.set(block, mark); return block; };
+  const close = () => { if (group.length) blocks.push(marked(writer.text(group))); group = []; };
   let done = 0;
   for (const entry of entries) {
     yield done++ / entries.length;
+    const now = kept?.of.get(entry);
+    if (now !== mark) { close(); mark = now; }
     if (entry.type === 'paragraph') { group.push(entry); continue; }
     close();
     if (entry.type === 'table') {
       const near = entry.cells.flat(2).find(worded);
-      blocks.push(writer.table(entry, (use) => ready(use, near ? wordsOf(near) : '')));
+      blocks.push(marked(writer.table(entry, (use) => ready(use, near ? wordsOf(near) : ''))));
     } else {
       const block = writer.image(entry, (use) => ready(use, entry.near));
-      if (block) blocks.push(block);
+      if (block) blocks.push(marked(block));
     }
   }
   close();

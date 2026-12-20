@@ -20,6 +20,11 @@ export interface ExtensionDefinition {
   format?: (data: Json, command: TextCommand) => Json;
   /** What other programs are given of it in a copy. None: nothing. */
   text?: (data: Json) => string;
+  /**
+   * Whether it can stand at `index` of the document, once put or moved there:
+   * one total at the end of an invoice. None: anywhere.
+   */
+  place?: (document: EditorDocument, index: number) => boolean;
   /** How it goes on pages. `keepNext`: never the last thing of one, as a heading; `breakBefore`: it begins one. None: where it fits, in one piece. */
   layout?: (data: Json) => { keepNext?: boolean; breakBefore?: boolean };
 }

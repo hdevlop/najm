@@ -1,13 +1,14 @@
 import { INDENT_MM, LINE_HEIGHT } from '../clipboard/look';
 import { assetsIn, loadAsset, pictureSize, type Asset, type AssetBytes } from '../document/assets';
-import { checkDocument } from '../document/check';
+import { checkBlocks, checkDocument } from '../document/check';
 import { directionOf, listStarts, naturalWay, wayOf } from '../document/direction';
-import { defined, lockedBlocks, type EditorHost } from '../document/host';
-import { pageGeometry, type Block, type EditorDocument, type ImageBlock, type ParagraphLayout, type TableBlock, type TextBlock, type TextRun } from '../document/model';
+import { copyJson, defined, lockedBlocks, type EditorHost } from '../document/host';
+import { pageGeometry, type Block, type EditorDocument, type ExtensionBlock, type ImageBlock, type ParagraphLayout, type TableBlock, type TextBlock, type TextRun } from '../document/model';
 import { cellText } from '../text/cells';
 import { textPieces } from '../text/edit';
 import { DocxError, excerpt, groupNotices, stopIfCancelled, work, type DocxNotice, type DocxNoticeKind, type Steps, type UnwrittenBlock, type WorkOptions } from './common';
 import { Writer, type WordParagraph } from './package';
+import { KEPT_TAG, KEPT_VARIABLE, blockWords, keptValue, type DocxExtensions } from './extensions';
 import { plainPicture, type Turn } from '../document/plain';
 import { paragraphRuns, type PictureRun, type Run, type RunStyle } from './runs';
 import { CELL_MM, HEADER_SHADE, OWN, POINT_MM, USUAL, halfPoints, stepped, twips } from './styles';
@@ -25,6 +26,8 @@ export interface ExportOptions extends WorkOptions {
   leaveOut?: boolean;
   /** A picture that is neither a PNG nor a JPEG, or a photograph kept on its side, drawn again as one, `width` millimetres wide at most. Null leaves it out. */
   preparePicture?: (picture: Asset, wanted: { width: number }) => AssetBytes | null | Promise<AssetBytes | null>;
+  /** What the application's blocks are written as, by their type: see `DocxExtension`. */
+  extensions?: DocxExtensions;
 }
 export interface ExportedDocx { bytes: Uint8Array; notices: DocxNotice[] }
 
@@ -40,7 +43,11 @@ class DocumentWriter {
   private readonly sizes: ReturnType<typeof halfPoints>;
   private bullets: Record<'text' | 'cell', { id: number; left: number } | null> = { text: null, cell: null };
 
-  constructor(private readonly document: EditorDocument, private readonly host: EditorHost, private readonly writer: Writer, private readonly pictures: ReadonlyMap<string, Placed>) {
+  constructor(
+    private readonly document: EditorDocument, private readonly host: EditorHost, private readonly writer: Writer, private readonly pictures: ReadonlyMap<string, Placed>,
+    /** What the application gave for its blocks, by their id, and which of them it keeps. */
+    private readonly written: ReadonlyMap<string, readonly Block[]>, private readonly keeping: ReadonlySet<string>,
+  ) {
     this.rtl = directionOf(document.language) === 'rtl';
     this.math = host.math !== false;
     this.room = pageGeometry(document.page);
@@ -52,21 +59,27 @@ class DocumentWriter {
     const starts = listStarts(blocks);
     for (let index = 0; index < blocks.length; index++) {
       yield index / blocks.length;
-      const block = blocks[index];
-      if (block.kind === 'text') this.text(block, starts[index]);
-      else if (block.kind === 'table') {
-        this.table(block);
-        // Word joins two tables that touch, and ends a file with a paragraph.
-        if (!blocks[index + 1] || blocks[index + 1].kind === 'table') this.writer.gap();
-      } else if (block.kind === 'extension') this.extension(block);
-      else {
-        // The words that run beside a picture are the next text's: it is anchored in their first paragraph.
-        const next = blocks[index + 1];
-        const beside = block.wrap && next?.kind === 'text' && !next.layout?.some((layout) => layout.index === 0 && layout.pageBreak) ? next : undefined;
-        const picture = this.picture(block);
-        if (beside && picture) { this.text(beside, starts[++index], picture); this.notes.push({ kind: 'wrappedPicture', near: beside.paragraphs.join(' '), blockId: block.id }); } else if (picture) this.writer.paragraph({ runs: [picture], rtl: false, align: block.align, line: 'single', after: CELL_MM / POINT_MM });
-      }
+      index = this.block(blocks, starts, index);
     }
+  }
+
+  /** The block at `index`, and the next when it runs beside it: the index of the last one written. */
+  private block(blocks: readonly Block[], starts: ReturnType<typeof listStarts>, index: number): number {
+    const block = blocks[index];
+    if (block.kind === 'text') this.text(block, starts[index]);
+    else if (block.kind === 'table') {
+      this.table(block);
+      // Word joins two tables that touch, and ends a file with a paragraph.
+      if (!blocks[index + 1] || blocks[index + 1].kind === 'table') this.writer.gap();
+    } else if (block.kind === 'extension') this.extension(block);
+    else {
+      // The words that run beside a picture are the next text's: it is anchored in their first paragraph.
+      const next = blocks[index + 1];
+      const beside = block.wrap && next?.kind === 'text' && !next.layout?.some((layout) => layout.index === 0 && layout.pageBreak) ? next : undefined;
+      const picture = this.picture(block);
+      if (beside && picture) { this.text(beside, starts[++index], picture); this.notes.push({ kind: 'wrappedPicture', near: beside.paragraphs.join(' '), blockId: block.id }); } else if (picture) this.writer.paragraph({ runs: [picture], rtl: false, align: block.align, line: 'single', after: CELL_MM / POINT_MM });
+    }
+    return index;
   }
 
   private near(block: Block): string {
@@ -177,24 +190,55 @@ class DocumentWriter {
     this.writer.table({ rows, widths, heights: table.heights, borders: table.borders ?? 'all', header: table.header, rtl: this.rtl });
   }
 
-  /** A block of the application, as the words it gives. */
-  private extension(block: Extract<Block, { kind: 'extension' }>) {
+  /** A block of the application, as the content it gives for Word, or else as its words; kept whole in the file when it asks. */
+  private extension(block: ExtensionBlock) {
     const known = defined(this.host.extensions, block.type);
-    const words = known?.version === block.version ? known.text?.(block.data) : undefined;
-    if (words === undefined) { this.notes.push({ kind: 'leftOut', near: block.type, blockId: block.id }); return; }
-    this.notes.push({ kind: 'extension', near: words || block.type, blockId: block.id });
-    if (!words) return;
-    const { breakBefore, keepNext } = known?.layout?.(block.data) ?? {};
-    const paragraphs = this.paragraphs({ paragraphs: words.replace(/\r\n?|[\u2028\u2029]/gu, '\n').split('\n') }, 0);
-    paragraphs.forEach((paragraph, index) => this.writer.paragraph({ ...paragraph, ...(breakBefore && !index ? { pageBreakBefore: true } : {}), ...(keepNext ? { keepNext: true } : {}) }));
+    const given = this.written.get(block.id);
+    const words = given || known?.version !== block.version ? undefined : known.text?.(block.data);
+    if (!given && words === undefined) { this.notes.push({ kind: 'leftOut', near: block.type, blockId: block.id }); return; }
+    const content: readonly Block[] = given ?? (words ? [{ id: block.id, kind: 'text', paragraphs: words.replace(/\r\n?|[\u2028\u2029]/gu, '\n').split('\n') }] : []);
+    const near = blockWords(content);
+    this.notes.push({ kind: given ? 'extensionWritten' : 'extension', near: near || block.type, blockId: block.id });
+    const write = () => {
+      if (given) {
+        const starts = listStarts(given);
+        for (let index = 0; index < given.length; index++) index = this.block(given, starts, index);
+        return;
+      }
+      const { breakBefore, keepNext } = known?.layout?.(block.data) ?? {};
+      const paragraphs = content.length ? this.paragraphs(content[0] as TextBlock, 0) : [];
+      paragraphs.forEach((paragraph, index) => this.writer.paragraph({ ...paragraph, ...(breakBefore && !index ? { pageBreakBefore: true } : {}), ...(keepNext ? { keepNext: true } : {}) }));
+    };
+    if (!this.keeping.has(block.id)) { write(); return; }
+    this.notes.push({ kind: 'kept', near: near || block.type, blockId: block.id });
+    this.writer.kept({ name: block.type, tag: `${KEPT_TAG}${block.id}`, variable: `${KEPT_VARIABLE}${block.id}`, value: keptValue(block, near) }, write);
   }
 }
 
-/** The blocks no file can hold: unknown to the host, of another version, or with no words to give. */
-function unwritten({ blocks }: EditorDocument, host: EditorHost): UnwrittenBlock[] {
+/** The blocks no file can hold: unknown to the host, of another version, or with neither content nor words to give. */
+function unwritten({ blocks }: EditorDocument, host: EditorHost, written: ReadonlyMap<string, readonly Block[]>): UnwrittenBlock[] {
   const locked = lockedBlocks({ blocks }, host);
   const known = new Set(locked.map((item) => item.blockId));
-  return [...locked, ...blocks.flatMap((block): UnwrittenBlock[] => (block.kind === 'extension' && !known.has(block.id) && !defined(host.extensions, block.type)?.text ? [{ blockId: block.id, type: block.type, reason: 'unwritten' }] : []))];
+  return [...locked, ...blocks.flatMap((block): UnwrittenBlock[] => (block.kind === 'extension' && !known.has(block.id) && !written.has(block.id) && !defined(host.extensions, block.type)?.text ? [{ blockId: block.id, type: block.type, reason: 'unwritten' }] : []))];
+}
+
+/**
+ * What the application gives for each of its blocks it knows, when it is text,
+ * tables and pictures a document may hold. What fails, or is not that, is
+ * left to the block's words.
+ */
+function writtenBlocks({ blocks }: EditorDocument, host: EditorHost, extensions: DocxExtensions): Map<string, readonly Block[]> {
+  const written = new Map<string, readonly Block[]>();
+  const locked = new Set(lockedBlocks({ blocks }, host).map((item) => item.blockId));
+  for (const block of blocks) {
+    const write = block.kind === 'extension' && !locked.has(block.id) ? Object.hasOwn(extensions, block.type) && extensions[block.type].write : undefined;
+    if (!write || block.kind !== 'extension') continue;
+    let given: unknown;
+    try { given = write(copyJson(block.data), copyJson(block)); } catch { continue; }
+    if (!Array.isArray(given) || !given.length || given.some((item: Block) => item?.kind === 'extension') || checkBlocks(given, host).length) continue;
+    written.set(block.id, copyJson(given as Block[]));
+  }
+  return written;
 }
 
 /**
@@ -204,23 +248,25 @@ function unwritten({ blocks }: EditorDocument, host: EditorHost): UnwrittenBlock
  * has otherwise. Fails with a `DocxError`, or with the signal's reason once
  * cancelled.
  */
-export async function exportDocx(document: EditorDocument, { host = {}, title, leaveOut, preparePicture, ...options }: ExportOptions = {}): Promise<ExportedDocx> {
+export async function exportDocx(document: EditorDocument, { host = {}, title, leaveOut, preparePicture, extensions = {}, ...options }: ExportOptions = {}): Promise<ExportedDocx> {
   const { signal, onProgress } = options;
   stopIfCancelled(signal);
   const problems = checkDocument(document, host);
   if (problems.length) throw new DocxError('invalid', { problems });
-  const blocks = leaveOut ? [] : unwritten(document, host);
+  const written = writtenBlocks(document, host, extensions);
+  const blocks = leaveOut ? [] : unwritten(document, host, written);
   if (blocks.length) throw new DocxError('locked', { blocks });
 
   const page = document.page;
   const { textWidth } = pageGeometry(page);
   const writer = new Writer({ font: document.defaults?.font ?? USUAL.font, pt: document.defaults?.pt ?? USUAL.pt });
   const pictures = new Map<string, Placed>();
-  const body = new DocumentWriter(document, host, writer, pictures);
+  const keeping = new Set(document.blocks.flatMap((block) => (block.kind === 'extension' && Object.hasOwn(extensions, block.type) && extensions[block.type].keep && !lockedBlocks({ blocks: [block] }, host).length ? [block.id] : [])));
+  const body = new DocumentWriter(document, host, writer, pictures, written, keeping);
   // Each picture once, at the widest it is shown.
   const wanted = new Map<string, number>();
   const want = (src: string, width: number) => wanted.set(src, Math.max(width, wanted.get(src) ?? 0));
-  for (const block of document.blocks) {
+  for (const block of [...document.blocks, ...Array.from(written.values()).flat()]) {
     if (block.kind === 'image') want(block.src, ((block.width / 100) * textWidth * 100) / (100 - (block.crop ? block.crop.left + block.crop.right : 0)));
     else if (block.kind === 'table') for (const picture of block.pictures ?? []) want(picture.src, picture.width);
     else for (const src of assetsIn(block)) want(src, textWidth);

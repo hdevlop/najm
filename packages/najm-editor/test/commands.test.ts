@@ -255,6 +255,39 @@ describe('a document in the place of another', () => {
   });
 });
 
+describe('a block of the host’s', () => {
+  const rows = (cents: number) => ({ currency: 'MAD', rows: [{ id: 'r1', label: 'Papier', cents }] });
+  const placed = { ...known.extensions!['invoice.total'], place: (document: EditorDocument, index: number) => index === document.blocks.length - 1 };
+  const placing: EditorHost = { ...host, extensions: { 'invoice.total': placed } };
+
+  it('takes other data as one change, checked, and typed changes as one step', () => {
+    const before = doc(text('p', ['a']), totalBlock);
+    const result = done(before, caret('p', 0), { type: 'extension', blockId: 'total', data: rows(100), typing: 'cents' });
+    expect(result).toMatchObject({ operation: 'extension', typing: 'extension:total:cents', selection: caret('p', 0) });
+    expect(result.document.blocks[1]).toEqual({ ...totalBlock, data: rows(100) });
+    // Nothing selected: the block is.
+    expect(done(before, null as never, { type: 'extension', blockId: 'total', data: rows(5) }).selection).toEqual(whole('total'));
+    const refusal = (blockId: string, data: unknown, by = host) => reason(applyCommand(before, null, { type: 'extension', blockId, data: data as never }, by));
+    expect(refusal('total', { currency: 'dirham', rows: [] })).toBe('invalid');
+    expect(refusal('p', rows(1))).toBe('selection');
+    expect(refusal('total', rows(1), {})).toBe('locked');
+    expect(refusal('total', totalBlock.data)).toBe('unchanged');
+  });
+
+  it('stands only where its host lets it, put or moved there', () => {
+    const before = doc(text('p', ['a']), text('q', ['b']));
+    const put = (at: DocumentSelection) => applyCommand(before, at, { type: 'insertContent', content: { blocks: [totalBlock] } }, placing);
+    expect(reason(put(caret('p', 1)))).toBe('place');
+    expect(reason(put(caret('q', 1)))).toBe('done');
+    const end = doc(text('p', ['a']), text('q', ['b']), totalBlock);
+    expect(reason(applyCommand(end, whole('total'), { type: 'move', to: -1 }, placing))).toBe('place');
+    // Words written before it move it nowhere.
+    expect(reason(applyCommand(end, caret('p', 1), { type: 'breakParagraph' }, placing))).toBe('done');
+    expect(reason(applyCommand(end, caret('p', 1), { type: 'insertText', text: 'x' }, { ...placing, extensions: { 'invoice.total': { ...placed, place: () => { throw new Error('no'); } } } }))).toBe('done');
+    expect(reason(put.call(null, caret('q', 1)))).toBe('done');
+  });
+});
+
 describe('kept steps', () => {
   const key = { scope: { app: 'letters', account: '7', owner: '7', document: 'd1' }, revision: 'r5' };
   const steps = () => {

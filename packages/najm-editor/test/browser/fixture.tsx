@@ -7,9 +7,9 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import type { EditorDocument, EditorHost } from '../../src';
 import { keepHistory, openHistory, type HistoryKey } from '../../src';
-import { NDocumentEditor, NDocumentPages, useAutosave, type Autosave, type DocumentChange, type NDocumentEditorHandle, type NDocumentEditorProps, type NDocumentPagesHandle, type NDocumentPagesProps, type PageLayout } from '../../src/react';
+import { NDocumentEditor, NDocumentPages, useAutosave, type EditorExtension, type Autosave, type DocumentChange, type NDocumentEditorHandle, type NDocumentEditorProps, type NDocumentPagesHandle, type NDocumentPagesProps, type PageLayout } from '../../src/react';
 
-export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissions' | 'locale' | 'messages' | 'toolbar' | 'fonts' | 'find' | 'view' | 'zoom' | 'title'> {
+export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissions' | 'locale' | 'messages' | 'toolbar' | 'ribbon' | 'fonts' | 'find' | 'view' | 'zoom' | 'title'> {
   value: EditorDocument;
   /** What the host does with a change: keeps it, refuses it, or says nothing and gives the old value back. */
   answer?: 'keep' | 'refuse' | 'ignore';
@@ -32,6 +32,8 @@ export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissi
   plainFirst?: boolean;
   /** The bar is the host's own: one button, and a field of its own. */
   ownBar?: boolean;
+  /** The host draws its boxes, and adds their tools. */
+  extended?: boolean;
 }
 
 interface Place { layouts: PageLayout[]; value: EditorDocument; editor: NDocumentEditorHandle; changes: Omit<DocumentChange, 'base'>[]; based: boolean; refused: string[]; set: (value: EditorDocument) => void; asked: string[]; stored: (() => void)[]; released: string[]; saves: { value: EditorDocument; answer: (kept: boolean) => void }[]; autosave?: Autosave; keep: (key: HistoryKey) => string }
@@ -44,7 +46,31 @@ const known: EditorHost = {
   extensions: { 'sample.box': { version: 1, check: () => [], text: (data) => `[${(data as { label: string }).label}]`, removable: (data) => (data as { label: string }).label !== 'fixed' } },
 };
 
-function Editor({ name, shown: { value: first, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, ...props } }: { name: string; shown: Shown }) {
+type Box = { label: string };
+/** The host's boxes: a label, a field for it while one is selected, and a view that fails on « boom ». */
+const BOXES: readonly EditorExtension[] = [{
+  type: 'sample.box',
+  label: 'Box',
+  render: ({ data, mode, selected, update }) => {
+    const { label } = data as Box;
+    if (label === 'boom') throw new Error('The box cannot be drawn');
+    return (
+      <div className="box-view" data-mode={mode} style={{ border: '1px solid', padding: 4 }}>
+        <b>{label}</b>
+        {selected && mode === 'edit' && <input aria-label="Box label" value={label} onChange={({ target }) => update({ label: target.value }, 'label')} />}
+      </div>
+    );
+  },
+  tools: [
+    { id: 'insert', label: 'Insert a box', shortcut: 'Alt+Shift+B', run: (editor) => { editor.run({ type: 'insertContent', content: { blocks: [{ id: 'new', kind: 'extension', type: 'sample.box', version: 1, data: { label: 'new' } }] } }); } },
+    {
+      id: 'shout', label: 'Shout', tab: 'selected', enabled: (state) => Boolean(state.extension),
+      run: (editor, { extension }) => { if (extension) editor.run({ type: 'extension', blockId: extension.blockId, data: { label: (extension.data as Box).label.toUpperCase() } }); },
+    },
+  ],
+}];
+
+function Editor({ name, shown: { value: first, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, extended, ...props } }: { name: string; shown: Shown }) {
   const [value, setValue] = useState(first);
   const editor = useRef<NDocumentEditorHandle>(null);
   const [host] = useState<EditorHost>(() => ({ ...known, limits, math, ...(plainFirst ? { firstPageHeader: false } : {}), ...(store ? { resolveAsset: (src: string) => (src === 'stored:gone' ? 'data:image/png;base64,AAAA' : src.startsWith('stored:') ? DOT : src.startsWith('data:') ? src : null) } : {}) }));
@@ -56,7 +82,7 @@ function Editor({ name, shown: { value: first, answer = 'keep', limits, ownBar, 
   place.set = (next) => flushSync(() => setValue(next));
   return (
     <section id={name}>
-      <NDocumentEditor {...props} host={host} value={value}
+      <NDocumentEditor {...props} host={host} value={value} extensions={extended ? BOXES : undefined}
         history={ownSteps ? {
           canUndo: steps.past.length > 0, canRedo: steps.future.length > 0,
           undo: () => { setSteps({ past: steps.past.slice(0, -1), future: [value, ...steps.future] }); setValue(steps.past.at(-1)!); },
@@ -84,18 +110,18 @@ function Editor({ name, shown: { value: first, answer = 'keep', limits, ownBar, 
 
 const watermark = (index: number, count: number) => <i className="own-mark">{`COPIE ${index + 1} of ${count}`}</i>;
 /** The same document on its pages, with no editor. */
-function Preview({ value: first, plainFirst, mark, ...props }: Pick<Shown, 'plainFirst' | 'mark'> & NDocumentPagesProps) {
+function Preview({ value: first, plainFirst, mark, extended, ...props }: Pick<Shown, 'plainFirst' | 'mark' | 'extended'> & NDocumentPagesProps) {
   const [value, setValue] = useState(first);
   const [host] = useState<EditorHost>(() => ({ ...known, ...(plainFirst ? { firstPageHeader: false } : {}) }));
   page.setPreview = (next) => flushSync(() => setValue(next));
-  return <section id="preview"><NDocumentPages {...props} decoratePage={mark ? watermark : undefined} host={host} value={value} onPages={(layout) => page.layouts.push(layout)} ref={(handle) => { page.preview = handle; }} /></section>;
+  return <section id="preview"><NDocumentPages {...props} extensions={extended ? BOXES : undefined} decoratePage={mark ? watermark : undefined} host={host} value={value} onPages={(layout) => page.layouts.push(layout)} ref={(handle) => { page.preview = handle; }} /></section>;
 }
 
 const page = {
   preview: null as NDocumentPagesHandle | null,
   setPreview: (() => {}) as (value: EditorDocument) => void,
   layouts: [] as PageLayout[],
-  showPages(props: Pick<Shown, 'plainFirst' | 'mark'> & NDocumentPagesProps) {
+  showPages(props: Pick<Shown, 'plainFirst' | 'mark' | 'extended'> & NDocumentPagesProps) {
     page.clear();
     root = createRoot(document.getElementById('root')!);
     flushSync(() => root!.render(<Preview {...props} />));

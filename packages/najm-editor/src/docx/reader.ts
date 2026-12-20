@@ -1,4 +1,5 @@
 import { INDENT_MM, LINE_HEIGHT } from '../clipboard/look';
+import { KEPT_TAG } from './extensions';
 import { RTL_LETTER } from '../document/direction';
 import type { DocumentLimits } from '../document/host';
 import type { ImageCrop, ParagraphLayout, TableBlock } from '../document/model';
@@ -259,6 +260,9 @@ export class DocumentReader {
   /** The sections, in order; how many are read, and where the one being read begins. */
   private sections: XmlNode[] = [];
   readonly sectionWords: string[] = [];
+  /** What stood in a control the editor marked as a block of the application: the innermost one, as the mark's name after how many came before. */
+  readonly kept = new Map<Entry, string>();
+  private controls = 0;
   private sectionStart = 0;
 
   /** `table`: what the style of the table around it says of its words; with it, what is read is a cell. */
@@ -323,7 +327,14 @@ export class DocumentReader {
     switch (node.name) {
       case 'w:p': this.paragraph(node); break;
       case 'w:tbl': this.tableOf(node); break;
-      case 'w:sdt': this.body(child(node, 'w:sdtContent') ?? NOTHING); break;
+      case 'w:sdt': {
+        const tag = child(child(node, 'w:sdtPr'), 'w:tag')?.attrs['w:val'];
+        const start = this.entries.length;
+        this.body(child(node, 'w:sdtContent') ?? NOTHING);
+        const mark = tag?.startsWith(KEPT_TAG) ? `${this.controls++}:${tag.slice(KEPT_TAG.length)}` : null;
+        if (mark) for (const entry of this.entries.slice(start)) if (entry.type !== 'column' && !this.kept.has(entry)) this.kept.set(entry, mark);
+        break;
+      }
       case 'w:customXml': case 'w:ins': case 'w:moveTo': case 'w:smartTag': this.body(node); break;
       case 'mc:AlternateContent': this.body(child(node, 'mc:Choice') ?? child(node, 'mc:Fallback') ?? NOTHING); break;
       case 'm:oMathPara': this.paragraph({ name: 'w:p', attrs: {}, children: [node] }); break;

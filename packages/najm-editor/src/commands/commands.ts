@@ -1,5 +1,5 @@
 import { checkChange, checkDocument, type Problem } from '../document/check';
-import { DEFAULT_LIMITS, copyBlocks, defined, lockedBlocks, randomId, sameJson, type EditorHost } from '../document/host';
+import { DEFAULT_LIMITS, copyBlocks, copyJson, defined, lockedBlocks, randomId, sameJson, type EditorHost } from '../document/host';
 import { pageGeometry, type Block, type DocumentPage, type EditorDocument, type ImageBlock, type Json, type TextStyle } from '../document/model';
 import {
   caretAt, flowOf, isCellSelection, isGapSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, settleSelection, textAt, valueOf,
@@ -49,9 +49,15 @@ export type EditorCommand =
   /** The sheet's size, sides, running lines and numbers: what is said of them, the rest as it was. `undefined`: the usual. */
   | { type: 'page'; page: Partial<DocumentPage> }
   /** Another document in the place of this one, its page and language with it, the caret at its start: one change, undone as any other. Refused when it would drop a block that must stay. */
-  | { type: 'replaceDocument'; document: EditorDocument };
+  | { type: 'replaceDocument'; document: EditorDocument }
+  /**
+   * A block of the host's with other data, checked as any: one step to undo.
+   * `typing`: changes of one name made soon after one another, as letters in
+   * a field of it, are undone together.
+   */
+  | { type: 'extension'; blockId: string; data: Json; typing?: string };
 
-export type DocumentOperation = 'write' | 'delete' | 'paste' | 'format' | 'replace' | 'insert' | 'table' | 'picture' | 'move' | 'page' | 'import';
+export type DocumentOperation = 'write' | 'delete' | 'paste' | 'format' | 'replace' | 'insert' | 'table' | 'picture' | 'move' | 'page' | 'import' | 'extension';
 
 /**
  * Why a command changes nothing. `selection`: there is none, or what it stood
@@ -101,6 +107,21 @@ function removable(block: Block, host: EditorHost) {
 }
 
 /**
+ * The first of the host's blocks put somewhere it says it cannot stand: one
+ * new, or one moved. -1 when there is none.
+ */
+function misplaced(before: readonly Block[], after: EditorDocument, operation: DocumentOperation, host: EditorHost): number {
+  const was = new Map(before.map((block, index) => [block.id, index]));
+  return after.blocks.findIndex((block, index) => {
+    const own = extensionOf(block, host);
+    const at = was.get(block.id);
+    if (!own?.known.place || (at !== undefined && (operation !== 'move' || at === index))) return false;
+    // A host whose answer fails has not let it stand there.
+    try { return !own.known.place(after, index); } catch { return true; }
+  });
+}
+
+/**
  * A command on a document and a selection in it. Both are values, never
  * changed: the document given is the revision it is about, and the result
  * holds the next one with the selection it leaves. All or nothing: a change
@@ -116,6 +137,8 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
     const ids = new Set(next.map((block) => block.id));
     const index = blocks.findIndex((block) => !ids.has(block.id) && !removable(block, host));
     if (index >= 0) return refused('kept', [{ path: `blocks[${index}]`, blockId: blocks[index].id, code: 'locked', message: 'is kept by its application' }]);
+    const placing = misplaced(blocks, after, operation, host);
+    if (placing >= 0) return refused('place', [{ path: `blocks[${placing}]`, blockId: next[placing].id, code: 'value', message: 'cannot stand there, its application says' }]);
     const problems = checkChange(document, after, host);
     if (problems.length) return refused(problems[0].code === 'limit' || problems[0].code === 'locked' ? problems[0].code : 'invalid', problems);
     return { status: 'done', document: after, selection, operation, ...more };
@@ -131,6 +154,15 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
     const problems = checkDocument(other, host);
     if (problems.length) return refused(problems[0].code === 'limit' ? 'limit' : 'invalid', problems);
     return done(other.blocks, caretAt(flowOf(other, host), { index: 0, offset: 0 }), 'import', {}, other);
+  }
+  if (command.type === 'extension') {
+    const index = blocks.findIndex((block) => block.id === command.blockId);
+    const block = blocks[index];
+    if (block?.kind !== 'extension') return refused('selection');
+    if (!extensionOf(block, host)) return refused('locked');
+    const where = settleSelection(document, at, host) ?? chosen(block);
+    if (sameJson(block.data, command.data)) return { status: 'unchanged', selection: where };
+    return done(blocks.with(index, { ...block, data: copyJson(command.data) }), where, 'extension', command.typing ? { typing: `extension:${block.id}:${command.typing}` } : {});
   }
   if (command.type === 'replace') {
     const { query, options, only } = command;

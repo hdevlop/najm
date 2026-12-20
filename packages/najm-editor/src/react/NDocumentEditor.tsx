@@ -34,6 +34,9 @@ import { TextContent, type ContentOptions, type FontStacks } from './TextContent
 import { TableDialog } from './TableDialog';
 import { TextField } from './TextField';
 import { Toolbar, type EditorCommands } from './Toolbar';
+import { ExtensionView, pressed, setUpExtensions, type EditorExtension, type ExtensionTool, type ExtensionViewProps } from './extensions';
+import type { ToolItem } from './items';
+import { halves, Ribbon, type OwnTools, type RibbonHandle } from './Ribbon';
 import { Tools } from './Tools';
 
 export interface NDocumentEditorProps {
@@ -73,6 +76,15 @@ export interface NDocumentEditorProps {
   title?: string;
   /** The small bar (by default, unless read-only), none, or one of the host's. */
   toolbar?: boolean | ((state: EditorState, commands: EditorCommands) => ReactNode);
+  /** A word processor's ribbon in place of the small bar, `folded` to its tabs at first or not. A `toolbar` of the host's comes first. */
+  ribbon?: boolean | { folded?: boolean };
+  /**
+   * How the host's blocks are drawn, and the tools and keys they add, each
+   * with its definition in `host.extensions`. Checked when given: a type or a
+   * tool given twice, or keys already taken, throw an `ExtensionSetupError`.
+   * Keep the same list from one render to the next.
+   */
+  extensions?: readonly EditorExtension[];
   /** Ctrl+F and Ctrl+H look in the document. False leaves them to the browser. */
   find?: boolean;
   /** The CSS of the font names the document uses. */
@@ -109,7 +121,7 @@ function shortcutKey({ key, keyCode }: KeyboardEvent) {
 }
 
 export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditorProps>(function NDocumentEditor({
-  value, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, find = true, fonts, history = NO_HISTORY,
+  value, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, ribbon = false, extensions, find = true, fonts, history = NO_HISTORY,
   storePicture, releasePicture, confirmPaste, view = 'auto', zoom, decoratePage, onPages, title, className, style,
 }, ref) {
   const root = useRef<HTMLDivElement>(null);
@@ -145,6 +157,22 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   useEffect(() => () => paster.cancel(), [paster]);
 
   const messages = useMemo(() => messagesFor(locale, own), [locale, own]);
+  const setup = useMemo(() => setUpExtensions(extensions, host), [extensions, host]);
+  const ribbonHandle = useRef<RibbonHandle>(null);
+  // One for each block, the same from one draw to the next.
+  const [updates] = useState(() => new Map<string, ExtensionViewProps['update']>());
+  const updateOf = (blockId: string) => {
+    let update = updates.get(blockId);
+    if (!update) {
+      updates.set(blockId, update = (data, typing) => {
+        const done = session.run({ type: 'extension', blockId, data, ...(typing ? { typing } : {}) });
+        // Written in a field of the host's own: the keys stay there.
+        if (done) session.wantsFocus = false;
+        return done;
+      });
+    }
+    return update;
+  };
   const drawing = useMemo<ContentOptions>(() => ({ pageBreak: messages.pageBreak, fonts, math: host.math }), [messages, fonts, host]);
   const pictured = useMemo<BlockWords>(() => ({ picture: messages.picture, pictureMissing: messages.pictureMissing, unknownBlock: messages.unknownBlock }), [messages]);
   const editing = useMemo<TableEditing>(() => ({ session, paster, ready, cell: messages.cell }), [session, paster, ready, messages]);
@@ -329,8 +357,10 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     if (mod && find && (key === 'f' || (key === 'h' && !readOnly)) && !event.shiftKey) { take(() => commands.find({ replace: key === 'h' })); return; }
     if (mod && key === 'p' && !event.shiftKey && permissions?.print !== false) { take(() => void commands.print()); return; }
     if (readOnly) return;
+    if (key === 'f10' && event.altKey && ribbonHandle.current) { take(() => ribbonHandle.current!.focusTab()); return; }
+    if (key === 'f1' && mod && ribbonHandle.current) { take(() => ribbonHandle.current!.fold()); return; }
     if (key === 'f10' && event.altKey) { take(() => Array.from(root.current!.querySelectorAll<HTMLElement>('.ne-tools button:enabled, .ne-toolbar button:enabled')).sort((a, b) => Number(Boolean(b.closest('.ne-tools'))) - Number(Boolean(a.closest('.ne-tools'))))[0]?.focus()); return; }
-    if (key === 'escape' && target.closest('.ne-toolbar')) { take(() => session.focus()); return; }
+    if (key === 'escape' && target.closest('.ne-toolbar, .ne-ribbon')) { take(() => session.focus()); return; }
     const field = sheet.current?.contains(target) && session.fields.has(target) ? target : null;
     const holding = target === session.holder;
     // A field of the host's own bar keeps its keys.
@@ -338,6 +368,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     const at = field && readRange(field);
     const id = field && session.fields.get(field);
     paster.plain = mod && event.shiftKey && key === 'v';
+    const shortcut = setup.shortcuts.find(({ keys }) => pressed(keys, event, key));
+    if (shortcut) { take(() => runTool(shortcut.tool)); return; }
     if (event.altKey && !event.ctrlKey && !event.metaKey && key.startsWith('arrow') && (field || holding)) {
       look();
       const { table, picture, selection: now } = session.state();
@@ -396,9 +428,30 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   }
 
   const state = session.state();
+  /** A tool of the host's, run on what is selected now, when it says it can. */
+  function runTool(tool: ExtensionTool) {
+    look();
+    const now = session.state();
+    if (now.readOnly || (tool.enabled && !tool.enabled(now))) return;
+    tool.run(commands, now);
+  }
+  const toolItem = (tool: ExtensionTool): ToolItem => ({
+    kind: 'button', label: tool.label, icon: tool.icon, wide: true, run: () => runTool(tool), enabled: !readOnly && (tool.enabled?.(state) ?? true), pressed: tool.pressed?.(state),
+  });
+  const chosen = state.extension && setup.byType.get(state.extension.type);
+  const ownTools: OwnTools = {
+    tabs: (tab) => Array.from(setup.byType.values()).flatMap(({ type, label, tools = [] }) => {
+      const items = tools.filter((tool) => (tool.tab ?? 'insert') === tab).map(toolItem);
+      return items.length ? [{ key: `own:${type}`, label, rows: halves(items) }] : [];
+    }),
+    selected: chosen ? { type: chosen.type, label: chosen.label, items: (chosen.tools ?? []).filter((tool) => tool.tab === 'selected').map(toolItem) } : null,
+  };
   const size: CSSProperties = { ...typeOf(value, fonts), ...sheetSizes(value.page, pages?.room), ...(pages ? { minHeight: pages.height } : {}) };
   const copying = permissions?.copy === false ? { onCopyCapture: refuse, onCutCapture: refuse, onDragStartCapture: refuse } : {};
-  const bar = typeof toolbar === 'function' ? toolbar(state, commands) : toolbar && !readOnly && <Toolbar state={state} commands={commands} messages={messages} find={find} print={permissions?.print !== false} />;
+  const printable = permissions?.print !== false;
+  const bar = typeof toolbar === 'function' ? toolbar(state, commands) : !toolbar || readOnly ? null : ribbon
+    ? <Ribbon state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={ownTools} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} />
+    : <Toolbar state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={Array.from(setup.byType.values()).flatMap(({ tools = [] }) => tools.filter((tool) => tool.tab !== 'selected').map(toolItem))} />;
   const { selected, table } = state;
   const taken = isCellSelection(selection) && table ? `${messages.cells} ${table.cells.rows} × ${table.cells.columns}` : selected && (['paragraphs', 'tables', 'pictures', 'others'] as const).flatMap((kind) => (selected[kind] ? [`${messages[kind]} ${selected[kind]}`] : [])).join(', ');
   const said = taken ? `${messages.selected} ${taken}` : isPictureSelection(selection) ? `${messages.selected} ${messages.pictures} 1` : '';
@@ -428,7 +481,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
               const here = session.placedIn !== undefined && fieldPlace(session.placedIn).blockId === id;
               return <TableView key={id} block={block} host={host} words={pictured} options={drawing} shift={shift} editing={readOnly ? undefined : editing} placedIn={here ? session.placedIn : undefined} placed={here ? session.placed : 0} />;
             }
-            if (block?.kind === 'extension') return <UnknownView key={id} id={id} shift={shift} type={block.type} messages={messages} />;
+            if (block?.kind === 'extension') return <ExtensionView key={id} block={block} host={host} setup={setup} mode={readOnly ? 'read' : 'edit'} language={value.language} words={messages} selected={state.extension?.blockId === id} update={readOnly ? undefined : updateOf(id)} shift={shift} />;
             const listFrom = item.kind === 'block' ? item.listFrom : 0;
             if (readOnly) return <div key={id} className="ne-text" data-block={id} style={pushed(shift)}><TextContent content={block!} turns={shift?.turns} listFrom={listFrom} {...drawing} /></div>;
             return <TextField key={id} session={session} paster={paster} id={id} block={block} shift={shift} listFrom={listFrom} label={messages.text} options={drawing} ready={ready} placed={session.placedIn === id ? session.placed : 0} />;
@@ -438,7 +491,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
         </div>
         </div>
         <Handles session={session} sheet={sheet} active={!readOnly} />
-        {paged && ready && <PageMeasure document={value} host={host} words={pictured} options={drawing} onLaid={onLaid} />}
+        {paged && ready && <PageMeasure document={value} host={host} words={pictured} options={drawing} onLaid={onLaid} setup={setup} />}
       </div>
       {pages && pages.problems.length > 0 && (
         <div className="ne-notice" role="status">
@@ -446,7 +499,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
           <button type="button" onClick={() => show(pages.problems[0])}>{messages.show}</button>
         </div>
       )}
-      {toolbar === true && !readOnly && <Tools state={state} commands={commands} messages={messages} />}
+      {toolbar === true && !readOnly && !ribbon && <Tools state={state} commands={commands} messages={messages} own={ownTools.selected ?? undefined} />}
       {!readOnly && (
         <input ref={chooser} type="file" accept="image/*" hidden aria-hidden="true" tabIndex={-1} onChange={({ currentTarget }) => {
           const file = currentTarget.files?.[0];
@@ -464,7 +517,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       )}
       {printing && (
         <div className="ne-away" aria-hidden="true">
-          <NDocumentPages ref={printer} value={value} host={host} fonts={fonts} locale={locale} messages={own} decoratePage={decoratePage} title={title} />
+          <NDocumentPages ref={printer} value={value} host={host} fonts={fonts} locale={locale} messages={own} decoratePage={decoratePage} title={title} extensions={extensions} />
         </div>
       )}
       {printing?.problems && (

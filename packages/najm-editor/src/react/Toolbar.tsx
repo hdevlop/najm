@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
 import type { EditorCommand } from '../commands/commands';
 import type { TextCommand } from '../text/edit';
-import { ICONS } from './icons';
+import type { DocumentPage } from '../document/model';
+import { ToolControl, writingTools, type ToolItem } from './items';
 import type { EditorMessages } from './messages';
 import type { EditorState } from './session';
 
@@ -28,58 +28,25 @@ export interface EditorCommands {
   find: (options?: { replace?: boolean }) => void;
 }
 
-/** The editor's small bar. A host may draw its own from the same state and commands. */
-export function Toolbar({ state, commands, messages: m, find, print }: { state: EditorState; commands: EditorCommands; messages: EditorMessages; find: boolean; print: boolean }) {
-  const { text, selection } = state;
-  const { style = {}, paragraph = {} } = text ?? {};
-  const button = (label: string, content: ReactNode, run: () => void, { pressed, enabled = Boolean(text) }: { pressed?: boolean; enabled?: boolean } = {}) => (
-    // Pressed without taking the focus from the words it is for.
-    <button type="button" title={label} aria-label={label} aria-pressed={pressed} disabled={!enabled} onMouseDown={(event) => event.preventDefault()} onClick={run}>{content}</button>
-  );
-  const toggle = (name: 'bold' | 'italic' | 'underline', letter: ReactNode) => button(m[name], letter, () => commands.format({ toggle: name }), { pressed: Boolean(style[name]) });
-  const align = (value: 'left' | 'center' | 'right' | 'justify', label: string) =>
-    button(label, ICONS[value], () => commands.format({ paragraph: { align: paragraph.align === value ? undefined : value } }), { pressed: paragraph.align === value });
-  const list = (value: 'bullet' | 'number', label: string, content: ReactNode) =>
-    button(label, content, () => commands.format({ paragraph: { list: paragraph.list === value ? undefined : value } }), { pressed: paragraph.list === value });
-  const direction = (value: 'ltr' | 'rtl', label: string) =>
-    button(label, ICONS[value], () => commands.format({ paragraph: { direction: paragraph.direction === value ? undefined : value } }), { pressed: paragraph.direction === value });
+/** The editor's small bar. A host may draw its own from the same state and commands. `own`: tools of the host's blocks. */
+export function Toolbar({ state, commands, messages: m, page, find, print, own = [] }: {
+  state: EditorState; commands: EditorCommands; messages: EditorMessages; page: DocumentPage; find: boolean; print: boolean; own?: readonly ToolItem[];
+}) {
+  const t = writingTools(state, commands, m, page);
+  const span = (...items: (ToolItem | false)[]) => <span>{items.map((item, index) => item && <ToolControl key={index} item={item} />)}</span>;
   return (
     <div className="ne-toolbar" role="group" aria-label={m.toolbar}>
-      <span>
-        {button(m.undo, ICONS.undo, commands.undo, { enabled: state.canUndo })}
-        {button(m.redo, ICONS.redo, commands.redo, { enabled: state.canRedo })}
-      </span>
-      <span>
-        {button(m.title, <b>T</b>, () => commands.format({ paragraph: { title: paragraph.title ? undefined : true } }), { pressed: Boolean(paragraph.title) })}
-        {button(m.smaller, <small>A−</small>, () => commands.format({ size: -1 }))}
-        {button(m.larger, 'A+', () => commands.format({ size: 1 }))}
-      </span>
-      <span>{toggle('bold', <b>B</b>)}{toggle('italic', <i>I</i>)}{toggle('underline', <u>U</u>)}</span>
-      <span>
-        {list('bullet', m.bullets, ICONS.bullets)}{list('number', m.numbers, ICONS.numbers)}
-        {button(m.outdent, ICONS.outdent, () => commands.format({ indent: -1 }), { enabled: Boolean(paragraph.indent) })}{button(m.indent, ICONS.indent, () => commands.format({ indent: 1 }))}
-      </span>
-      <span>{align('left', m.alignLeft)}{align('center', m.alignCenter)}{align('right', m.alignRight)}{align('justify', m.justify)}</span>
-      <span>{direction('ltr', m.leftToRight)}{direction('rtl', m.rightToLeft)}</span>
-      <span>
-        {/* Open, it has the keyboard: what it was opened for stays selected, and has it again after. */}
-        <select title={m.spacing} aria-label={m.spacing} disabled={!text} value={paragraph.spacing ?? ''}
-          onChange={({ target }) => commands.format({ paragraph: { spacing: (target.value || undefined) as typeof paragraph.spacing } })}>
-          <option value="">{m.spacingAuto}</option><option value="compact">{m.compact}</option><option value="normal">{m.normal}</option><option value="airy">{m.airy}</option>
-        </select>
-      </span>
-      <span>
-        {button(m.insertTable, ICONS.table, () => commands.open('table'), { enabled: Boolean(selection) && !state.table })}
-        {button(m.insertPicture, ICONS.picture, () => commands.open('picture'), { enabled: Boolean(selection) })}
-      </span>
-      <span>
-        {button(m.selectMore, ICONS.more, commands.selectMore, { enabled: Boolean(selection) })}
-        {find && button(m.find, ICONS.find, () => commands.find(), { enabled: true })}
-      </span>
-      <span>
-        {button(m.pageSetup, ICONS.page, () => commands.open('page'), { enabled: true })}
-        {print && button(m.print, ICONS.print, () => void commands.print(), { enabled: true })}
-      </span>
+      {span(t.undo, t.redo)}
+      {span(t.title, t.smaller, t.larger)}
+      {span(t.bold, t.italic, t.underline)}
+      {span(t.bullets, t.numbers, t.outdent, t.indent)}
+      {span(t.alignLeft, t.alignCenter, t.alignRight, t.justify)}
+      {span(t.leftToRight, t.rightToLeft)}
+      {span(t.spacing)}
+      {span(t.insertTable, t.insertPicture)}
+      {span(t.selectMore, find && t.find)}
+      {span(t.pageSetup, print && t.print)}
+      {own.length > 0 && span(...own)}
     </div>
   );
 }

@@ -89,8 +89,13 @@ const NOTICES = {
   footnote: ['loss', 'rewrite', 'A note at the foot of the page is left out'],
   comment: ['loss', undefined, 'A comment is left out'],
   tracked: ['info', 'check', 'Tracked changes are read as accepted'],
+  // Blocks of the application kept in a file.
+  extensionRead: ['info', 'check', 'A block of the application changed in Word is read again by the application'],
+  extensionChanged: ['warning', 'check', 'A block of the application changed in Word, or not readable, is kept as its words'],
   // A document written to Word.
   extension: ['warning', 'check', 'A block of the application is written as its words'],
+  extensionWritten: ['info', 'check', 'A block of the application is written as what it gives for Word'],
+  kept: ['info', undefined, 'What a block of the application holds is kept in the file, unseen in Word, to come back whole'],
   leftOut: ['loss', 'rewrite', 'A block of the application is left out'],
   annotation: ['loss', undefined, 'What the application says of a paragraph is left out'],
 } as const satisfies Record<string, readonly [DocxSeverity, DocxAction | undefined, string]>;

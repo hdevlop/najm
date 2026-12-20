@@ -2,6 +2,19 @@
 
 ## 0.1.0 - unreleased
 
+- A word processor's ribbon (`ribbon`): tabs over two rows of named groups, a
+  tab for the table, picture or host's block selected, folding (Ctrl+F1),
+  groups put away for want of room, one row on a phone, and keys to go through
+  it. The small bar stays the default.
+- Blocks of the application drawn and used in the editor: `extensions` on
+  `NDocumentEditor` and `NDocumentPages`, with a view for editing, reading and
+  print, tools on a tab and keys, checked once (`ExtensionSetupError`,
+  `checkExtensions`). `state.extension`, the command `extension`, and a
+  definition's `place`.
+- Word files: `extensions` handlers for each type of block, to write it as its
+  own content and, when asked, keep its data in the file and read it back.
+- A host's field inside its block keeps its focus and keys; a drawing that throws
+  shows the placeholder, its data untouched.
 - Word files: `importDocx` and `exportDocx` in an entry of their own,
   `najm-editor/docx`, for a browser or a script. A file is read as a proposal
   with notices of what changes, and nothing in it leaves the computer. Both

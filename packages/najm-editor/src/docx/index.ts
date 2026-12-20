@@ -10,3 +10,4 @@ export type { ExportOptions, ExportedDocx } from './export';
 export { DEFAULT_DOCX_LIMITS, DocxError } from './common';
 export type { CancelSignal, DocxAction, DocxLimits, DocxNotice, DocxNoticeKind, DocxPlace, DocxReason, DocxSeverity, UnwrittenBlock, WorkOptions } from './common';
 export type { GapKind } from './reader';
+export type { DocxExtension, DocxExtensions } from './extensions';

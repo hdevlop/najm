@@ -1,8 +1,8 @@
 import { applyCommand, countSelection, selectionState, type CommandResult, type DocumentOperation, type EditorCommand, type Refusal } from '../commands/commands';
 import { pictureState, tableState, type PictureState, type TableState } from '../commands/objects';
 import { checkChange } from '../document/check';
-import { randomId, sameJson, type EditorHost } from '../document/host';
-import type { Block, EditorDocument, TableBlock, TextStyle } from '../document/model';
+import { defined, randomId, sameJson, type EditorHost } from '../document/host';
+import type { Block, EditorDocument, Json, TableBlock, TextStyle } from '../document/model';
 import {
   caretAt, flowOf, isCellSelection, isGapSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, settleSelection, stepSelection, textAt, valueOf,
   type CellSelection, type DocumentSelection, type GapSelection, type RangeSelection, type TextSelection,
@@ -51,6 +51,8 @@ export interface EditorState {
   picture: PictureState | null;
   /** How many pages the document has; null where it is shown as one sheet. */
   pages: number | null;
+  /** The block of the host's selected alone, when the host knows it. */
+  extension: { blockId: string; type: string; data: Json } | null;
 }
 
 /** A place on the sheet: a block, or where a text can begin beside what is none. */
@@ -65,6 +67,14 @@ export type SessionOptions = {
 };
 const hostHistory = (history: SessionOptions['history']) => ('undo' in history ? history : null);
 export const whole = (blockId: string): RangeSelection => ({ anchor: { blockId, whole: true }, focus: { blockId, whole: true } });
+
+/** The block of the host's a selection takes alone and whole. */
+function extensionAt({ blocks }: EditorDocument, selection: DocumentSelection | null, host: EditorHost): EditorState['extension'] {
+  if (!isRangeSelection(selection) || selection.anchor.blockId !== selection.focus.blockId || !selection.anchor.whole) return null;
+  const block = blocks.find((item) => item.id === selection.anchor.blockId);
+  if (block?.kind !== 'extension' || defined(host.extensions, block.type)?.version !== block.version) return null;
+  return { blockId: block.id, type: block.type, data: block.data };
+}
 
 /** The name of the place a text is written in: its block's, and the cell's in a table. */
 export const fieldId = (blockId: string, cell?: CellPlace) => (cell ? `${blockId}\0${cell.row}:${cell.column}` : blockId);
@@ -340,7 +350,7 @@ export class EditorSession {
       readOnly, selection, canUndo: !readOnly && (steps ? steps.canUndo : history.past.length > 0), canRedo: !readOnly && (steps ? steps.canRedo : history.future.length > 0),
       text: text && (pending ? { ...text, style: pending } : text),
       selected: isRangeSelection(selection) || isCellSelection(selection) ? countSelection(document, selection, host) : null,
-      table: tableState(document, selection, host), picture: pictureState(document, selection, host), pages: this.pages,
+      table: tableState(document, selection, host), picture: pictureState(document, selection, host), pages: this.pages, extension: extensionAt(document, selection, host),
     };
   }
 

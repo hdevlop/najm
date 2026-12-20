@@ -1,8 +1,9 @@
 import { encodeAsset, pictureSize, type Asset, type AssetBytes } from '../document/assets';
-import { checkDocument } from '../document/check';
+import { checkBlocks, checkDocument } from '../document/check';
 import { directionOf } from '../document/direction';
-import { DEFAULT_LIMITS, randomId, resolveAsset, type EditorHost } from '../document/host';
-import { SCHEMA_VERSION, pageGeometry, type DocumentPage, type EditorDocument, type ImageCrop } from '../document/model';
+import { DEFAULT_LIMITS, copyJson, randomId, resolveAsset, type EditorHost } from '../document/host';
+import { SCHEMA_VERSION, pageGeometry, type Block, type DocumentPage, type EditorDocument, type ExtensionBlock, type ImageCrop } from '../document/model';
+import { KEPT_VARIABLE, blockWords, fingerprint, readKept, type DocxExtensions } from './extensions';
 import { BlockWriter, toBlocks, usualLook, type PictureUse, type Ready } from './blocks';
 import { DEFAULT_DOCX_LIMITS, DocxError, excerpt, groupNotices, share, stopIfCancelled, work, type DocxLimits, type DocxNotice, type DocxNoticeKind, type Steps, type WorkOptions } from './common';
 import { DocumentReader, complexScript, isParagraph, type Entry, type GapKind, type Note, type PictureLookup } from './reader';
@@ -35,6 +36,8 @@ export interface ImportOptions extends WorkOptions {
   preparePicture?: (picture: Asset, wanted: PictureWanted) => PreparedPicture | Promise<PreparedPicture>;
   /** What is written where something cannot be drawn: « […] ». */
   mark?: (kind: GapKind) => string;
+  /** How the application's blocks the editor kept in a file come back when changed in Word, by their type: see `DocxExtension`. */
+  extensions?: DocxExtensions;
 }
 /** A picture the document refers to, by the `src` it has there. */
 export type ImportedAsset = Asset & { src: string };
@@ -60,7 +63,11 @@ function relationsOf(root: XmlNode | undefined, from: string) {
 }
 const related = (kind: string) => `${RELATED}/${kind}`;
 
-type ReadFile = { entries: Entry[]; notes: (Note | { kind: DocxNoticeKind; near: string })[]; page: DocumentPage; rtl: boolean; styles: Styles; pictures: PackedPicture[] };
+type ReadFile = {
+  entries: Entry[]; notes: (Note | { kind: DocxNoticeKind; near: string })[]; page: DocumentPage; rtl: boolean; styles: Styles; pictures: PackedPicture[];
+  /** The entries in a control the editor marked, and what the file kept of the editor's, by name. */
+  kept: ReadonlyMap<Entry, string>; variables: ReadonlyMap<string, string>;
+};
 type PackedPicture = { file: PackedFile; mediaType: string; turn?: Turn };
 
 /** The file read up to its pictures, which are only looked for. */
@@ -118,8 +125,13 @@ function* readFile(bytes: Uint8Array, limits: DocxLimits, host: EditorHost, mark
   for (const [id, item] of relations) if (!item.external && (item.type === related('header') || item.type === related('footer'))) running.set(id, yield* part(item.path, 0.9));
   const { page, notes } = pageOf(sections, styles, (id) => running.get(id));
   const other = otherSheet(sections);
+  const variables = new Map<string, string>();
+  for (const item of elements(find(yield* part(named('settings'), 0.95), 'w:docVars'))) {
+    const name = item.name === 'w:docVar' ? item.attrs['w:name'] : undefined;
+    if (name?.startsWith(KEPT_VARIABLE) && item.attrs['w:val'] !== undefined) variables.set(name.slice(KEPT_VARIABLE.length), item.attrs['w:val']);
+  }
   if (other >= 0) notes.unshift({ kind: 'pageMixed', near: reader.sectionWords[other] ?? '' });
-  return { entries: reader.entries.filter((entry): entry is Entry => entry.type !== 'column'), notes: [...notes, ...reader.notes], page, rtl: onOff(child(sections[0], 'w:bidi')) === true, styles, pictures };
+  return { entries: reader.entries.filter((entry): entry is Entry => entry.type !== 'column'), notes: [...notes, ...reader.notes], page, rtl: onOff(child(sections[0], 'w:bidi')) === true, styles, pictures, kept: reader.kept, variables };
 }
 
 /** The language most of its words are in, as the file names it. */
@@ -137,12 +149,46 @@ function languageOfFile({ entries, rtl, styles: { language, languageCs } }: Read
 }
 
 /**
+ * The blocks of the application the editor kept in the file, back whole when
+ * their words are as they were written; when not, read again by their
+ * handler, or left as the words Word has now, and said. A kept block of a
+ * type this host does not know comes back too, kept as it is.
+ */
+function restoreKept(blocks: readonly Block[], marks: ReadonlyMap<Block, string>, variables: ReadonlyMap<string, string>, { host, extensions, newId, notes }: {
+  host: EditorHost; extensions: DocxExtensions; newId: () => string; notes: { kind: DocxNoticeKind; near: string; blockId?: string }[];
+}): Block[] {
+  if (!marks.size) return [...blocks];
+  const result: Block[] = [];
+  for (let index = 0; index < blocks.length;) {
+    const mark = marks.get(blocks[index]);
+    if (mark === undefined) { result.push(blocks[index++]); continue; }
+    let end = index;
+    while (end < blocks.length && marks.get(blocks[end]) === mark) end++;
+    const group = blocks.slice(index, end);
+    index = end;
+    const words = blockWords(group);
+    const saved = readKept(variables.get(mark.slice(mark.indexOf(':') + 1)));
+    const handler = saved && Object.hasOwn(extensions, saved.type) ? extensions[saved.type] : undefined;
+    let data = saved && fingerprint(words) === saved.words ? saved.data : undefined;
+    if (saved && data === undefined && handler?.read) {
+      try { data = handler.read(copyJson(saved.data), copyJson(group)) ?? undefined; } catch { data = undefined; }
+      if (data !== undefined) notes.push({ kind: 'extensionRead', near: words || saved.type });
+    }
+    const block: ExtensionBlock | null = saved && data !== undefined ? { id: newId(), kind: 'extension', type: saved.type, version: saved.version, data: copyJson(data) } : null;
+    // What the file says is checked as any block: one this host does not know is kept as it is.
+    if (block && !checkBlocks([block], host).some((problem) => problem.code !== 'locked')) result.push(block);
+    else { result.push(...group); notes.push({ kind: 'extensionChanged', near: words || saved?.type || '' }); }
+  }
+  return result;
+}
+
+/**
  * A Word file (`.docx`) as a document, read here and sent nowhere: its
  * paragraphs, tables, pictures and page, with what it loses or changes said in
  * `notices`. Nothing outside the file is fetched. Fails with a `DocxError`, or
  * with the signal's reason once cancelled.
  */
-export async function importDocx(file: Uint8Array | ArrayBuffer, { host = {}, into, limits: given, preparePicture, mark = () => '[…]', ...options }: ImportOptions = {}): Promise<ImportedDocx> {
+export async function importDocx(file: Uint8Array | ArrayBuffer, { host = {}, into, limits: given, preparePicture, mark = () => '[…]', extensions = {}, ...options }: ImportOptions = {}): Promise<ImportedDocx> {
   const bytes = file instanceof Uint8Array ? file : new Uint8Array(file);
   const limits: DocxLimits = { ...DEFAULT_DOCX_LIMITS, ...given };
   const { signal } = options;
@@ -200,12 +246,14 @@ export async function importDocx(file: Uint8Array | ArrayBuffer, { host = {}, in
   }
 
   const writer = new BlockWriter(look);
-  const blocks = await work(toBlocks(entries, writer, (use, near) => {
+  const marks = new Map<Block, string>();
+  const made = await work(toBlocks(entries, writer, (use, near) => {
     const key = keyOf(use);
     const why = refused.get(key);
     if (why) notes.push({ kind: why, near });
     return ready.get(key) ?? null;
-  }), options, 0.9, 0.98);
+  }, { of: read.kept, blocks: marks }), options, 0.9, 0.98);
+  const blocks = restoreKept(made, marks, read.variables, { host, extensions, newId: look.newId, notes });
   if (!blocks.some((block) => block.kind !== 'text' || block.paragraphs.some((paragraph) => paragraph.trim()))) throw new DocxError('empty');
 
   const defaults = into ? into.defaults : {

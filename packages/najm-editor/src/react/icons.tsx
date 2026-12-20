@@ -16,5 +16,7 @@ export const ICONS = {
   shorter: icon('M3 2h10M3 14h10M8 4v3M6.4 5.6 8 7.2l1.6-1.6M8 12V9m-1.6 1.4L8 8.8l1.6 1.6'), taller: icon('M3 8h10M8 6.5v-5M6.4 3.1 8 1.5l1.6 1.6M8 9.5v5m-1.6-1.6L8 14.5l1.6-1.6'), auto: icon('M3 2h10M3 14h10M5.5 11 8 5l2.5 6M6.3 9.2h3.4'),
   header: icon('M2 3h12v10H2zM2 4.2h12M2 5.4h12M2 6.6h12M8 6.6V13'), below: icon('M2 2.5h12M2 5.5h8M4 8.5h8v5H4z'), wrap: icon('M2 3h6v6H2zM10.5 3.5H14M10.5 6H14M10.5 8.5H14M2 12h12'), crop: icon('M4.5 1.5v10h10M1.5 4.5h10v10'),
   page: icon('M4 1.5h5.5L13 5v9.5H4zM9.5 1.5V5H13M6.5 8h4M6.5 11h4'), print: icon('M4.5 6V2h7v4M4.5 11.5H2V6h12v5.5h-2.5M4.5 9.5h7V14h-7z'),
+  pageBreak: icon('M3 1.5v4h10v-4M3 14.5v-4h10v4M1.5 8h2M5.5 8h2M9.5 8h2M13 8h1.5'), replace: icon('M2 4.5h7M6.5 2 9 4.5 6.5 7M14 11.5H7M9.5 9 7 11.5 9.5 14'),
+  portrait: icon('M4.5 1.5h7v13h-7z'), landscape: icon('M1.5 4.5h13v7h-13z'), fold: icon('m4 10 4-4 4 4'), unfold: icon('M8 2v8M5 7l3 3 3-3M3 14h10'),
   ltr: icon('M11 2H7a2.5 2.5 0 0 0 0 5h1M8 2v7M11 2v7M3 12.5h10m-2.5-2 2.5 2-2.5 2'), rtl: icon('M11 2H7a2.5 2.5 0 0 0 0 5h1M8 2v7M11 2v7M13 12.5H3m2.5-2-2.5 2 2.5 2'),
 };
