@@ -179,7 +179,16 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   // Only what came from outside is read whole: a change made here was checked as it was made, by
   // the same host. A host with other rules has the document read again.
   const problems = useMemo(() => (session.right && value === session.document && session.checkedWith === host ? [] : checkDocument(value, host)), [value, host]);
-  useLayoutEffect(() => { session.sync(value, !problems.length, host, documentId); paster.changed(); });
+  const generation = useRef(session.generation);
+  useLayoutEffect(() => {
+    session.sync(value, !problems.length, host, documentId);
+    paster.changed();
+    if (generation.current === session.generation) return;
+    // Another document: nothing asked in the last one goes on in it.
+    generation.current = session.generation;
+    updates.clear();
+    setAsking(null);
+  });
   useEffect(() => () => paster.cancel(), [paster]);
 
   const messages = useMemo(() => messagesFor(locale, own), [locale, own]);
@@ -190,7 +199,10 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const updateOf = (blockId: string) => {
     let update = updates.get(blockId);
     if (!update) {
+      const born = session.generation;
       updates.set(blockId, update = (data, typing) => {
+        // Asked in another document, as by an answer that came late: a block there with the same id is not this one.
+        if (session.generation !== born) return false;
         const done = session.run({ type: 'extension', blockId, data, ...(typing ? { typing } : {}) });
         // Written in a field of the host's own: the keys stay there.
         if (done) session.wantsFocus = false;

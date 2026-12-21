@@ -977,9 +977,9 @@ await check('a document left and come back to keeps its saves in order: the last
   await set({ value: 'a2' });
   await page.waitForTimeout(200);
   assert.deepEqual((await saver()).saves, ['A:a1'], 'the second waits for the first');
-  await page.evaluate(() => window.page.saver.waiting.shift()!());
+  await page.evaluate(() => window.page.saver.answer());
   await page.waitForFunction(() => window.page.saver.saves.length === 2);
-  await page.evaluate(() => window.page.saver.waiting.shift()!());
+  await page.evaluate(() => window.page.saver.answer());
   await page.waitForFunction(() => window.page.saver.done.length === 2);
   await settled();
   assert.deepEqual(await saver(), { saves: ['A:a1', 'A:a2'], done: ['A:a1', 'A:a2'], status: 'saved' });
@@ -1046,12 +1046,59 @@ await check('left with a save on its way and come back to, a document never has 
     for (let turn = 0; turn < 8; turn++) {
       await page.waitForTimeout(120);
       if (!(await page.evaluate(() => window.page.saver.waiting.length))) break;
-      await page.evaluate(() => window.page.saver.waiting.shift()!());
+      await page.evaluate(() => window.page.saver.answer());
     }
     const done = await page.evaluate(() => [...window.page.saver.done]);
     assert.equal(done.at(-1), 'A:a3', `remount ${remount}: ${done.join(' → ')}`);
     assert.ok(!done.slice(done.indexOf('A:a3')).includes('A:a2'), done.join(' → '));
   }
+});
+
+await check('a document opened again from an older copy keeps what was written here, and says it', async () => {
+  const set = (next: { doc?: 'A' | 'B'; value?: string; mount?: number }) => page.evaluate((change) => window.page.saver.set(change), next);
+  const state = () => page.evaluate(() => { const { status, dirty, draft } = window.page.saver.autosave!; return { status, dirty, draft }; });
+  for (const remount of [false, true]) {
+    await page.evaluate((own) => window.page.showSaver({ doc: 'A', value: 'a0', enabled: true, keyed: true, remount: own }, { hold: true }), remount);
+    await set({ value: 'a1' });
+    await page.waitForFunction(() => window.page.saver.saves.length === 1);
+    await set({ value: 'a2' });
+    await set({ doc: 'B', value: 'b0' });
+    // A opened again with what the server had before both saves came.
+    await set({ doc: 'A', value: 'a0' });
+    assert.deepEqual(await state(), { status: 'saving', dirty: true, draft: 'a2' }, `remount ${remount}`);
+    for (let turn = 0; turn < 6; turn++) {
+      await page.waitForTimeout(120);
+      if (!(await page.evaluate(() => window.page.saver.waiting.length))) break;
+      await page.evaluate(() => window.page.saver.answer());
+    }
+    const done = await page.evaluate(() => [...window.page.saver.done]);
+    assert.deepEqual(done, ['A:a1', 'A:a2'], `remount ${remount}`);
+    // Saved, and still not what is shown: the host is told, to show it.
+    assert.deepEqual(await state(), { status: 'saved', dirty: false, draft: 'a2' });
+    // Shown, it is the document again; written over the older copy instead, that is what is saved.
+    await set({ value: 'a2' });
+    assert.equal((await state()).draft, undefined);
+  }
+});
+
+await check('a save refused after its editor was drawn anew is said to the new one', async () => {
+  const set = (next: { doc?: 'A' | 'B'; value?: string; mount?: number }) => page.evaluate((change) => window.page.saver.set(change), next);
+  const state = () => page.evaluate(() => { const { status, dirty } = window.page.saver.autosave!; return { status, dirty }; });
+  await page.evaluate(() => window.page.showSaver({ doc: 'A', value: 'a0', enabled: true, keyed: true, remount: true }, { hold: true }));
+  await set({ value: 'a1' });
+  await page.waitForFunction(() => window.page.saver.saves.length === 1);
+  // Drawn anew for the same document while its save is on its way, then the save is refused.
+  await set({ mount: 1 });
+  assert.deepEqual(await state(), { status: 'saving', dirty: true });
+  await page.evaluate(() => window.page.saver.refuse());
+  await page.waitForFunction(() => window.page.saver.autosave!.status === 'failed');
+  assert.equal((await state()).dirty, true);
+  // Tried again from the new one: sent again, and saved once it is kept.
+  const flushed = page.evaluate(() => window.page.saver.autosave!.flush());
+  await page.waitForFunction(() => window.page.saver.waiting.length === 1);
+  await page.evaluate(() => window.page.saver.answer());
+  assert.equal(await flushed, true);
+  assert.deepEqual([await state(), await page.evaluate(() => window.page.saver.done)], [{ status: 'saved', dirty: false }, ['A:a1']]);
 });
 
 await check('a host that changes its rules has the same document read again', async () => {
@@ -1976,6 +2023,30 @@ await check('the ribbon puts away groups for want of room, and is one row on a p
 });
 
 const boxes = (label = 'total') => doc([text('p', ['Avant']), { id: 'box', kind: 'extension', type: 'sample.box', version: 1, data: { label } }, text('q', ['Après'])]);
+await check('what was asked in one document, a dialog or a late update, changes nothing in the next', async () => {
+  const label = async () => (await valueOf()).blocks[1].kind === 'extension' ? ((await valueOf()).blocks[1] as unknown as { data: { label: string } }).data.label : null;
+  const named = (id: string, next: EditorDocument) => page.evaluate(([name, other]) => window.page.places.a.setDocument(name, JSON.parse(other)), [id, JSON.stringify(next)] as const);
+  // The page setup of A, opened, then B shown: it is closed, and B keeps its own lines.
+  await show({ a: { value: { ...boxes('A'), page: { size: 'A4', orientation: 'portrait', header: 'Tête A', footer: 'Pied A' } }, documentId: 'A', extended: true } });
+  await button('Page setup').click();
+  await page.getByRole('dialog').waitFor();
+  await named('B', { ...boxes('B'), page: { size: 'A4', orientation: 'portrait', header: 'Tête B' } });
+  await page.waitForTimeout(100);
+  assert.equal(await page.getByRole('dialog').count(), 0, 'the dialog of A is closed');
+  assert.deepEqual((await valueOf()).page, { size: 'A4', orientation: 'portrait', header: 'Tête B' });
+  // A box of A, its update kept and called once B is shown, with a box of the same id.
+  await named('A', boxes('A'));
+  await page.waitForFunction(() => Boolean(window.page.boxUpdates.A));
+  await page.evaluate(() => { (window as unknown as { late?: unknown }).late = window.page.boxUpdates.A; });
+  await named('B', boxes('B'));
+  await page.waitForFunction(() => Boolean(window.page.boxUpdates.B));
+  assert.equal(await page.evaluate(() => (window as unknown as { late: (data: { label: string }) => boolean }).late({ label: 'from A' })), false);
+  assert.equal(await label(), 'B');
+  // B's own update still works.
+  assert.equal(await page.evaluate(() => window.page.boxUpdates.B({ label: 'B2' })), true);
+  assert.equal(await label(), 'B2');
+});
+
 await check('a block of the host’s: drawn by it, changed as one step, with its tools, keys and tab', async () => {
   await show({ a: { value: boxes(), ribbon: true, extended: true } });
   const box = page.locator('#a .ne-sheet .box-view');

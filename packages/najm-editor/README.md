@@ -71,7 +71,9 @@ receives the next one with what was done (`operation`, `base`, `selection`).
   words for one. When one editor shows one document after another, give it
   `documentId`: another id always starts a new history, even when the two have
   the same words, so undo never brings one document's content into the other.
-  (A `key` on the editor does the same by drawing it anew.)
+  (A `key` on the editor does the same by drawing it anew.) A dialog left open
+  in the last document is closed, and an `update` an extension kept from it
+  answers `false`.
 
 | Prop | What it does |
 | --- | --- |
@@ -237,11 +239,19 @@ const autosave = useAutosave(value, (document) => save(id, document), { key: id 
 ```
 
 The saves of one document go one after the other, and an older value is never
-sent after a newer one. A document left with a save on its way and come back to
-goes on with that save rather than starting again. With `key`, this holds
-between every hook on the page, one remounted for each document included. Two
-tabs are ordered by the server only: send a revision and refuse an older one
-there.
+sent after a newer one. With `key`, a document left with something unsaved or
+on its way, or a component drawn anew for it, is taken up again where it was:
+the save goes on, and a failure is said to the hook showing it now. Two tabs
+are ordered by the server only: send a revision and refuse an older one there.
+
+A document opened again may come from the server before this page's saves
+have arrived there. That older copy is not saved over what was written:
+`draft` holds what was, to show in its place.
+
+```tsx
+const { draft } = useAutosave(value, (document) => save(id, document), { key: id });
+useEffect(() => { if (draft) setValue(draft); }, [draft]);
+```
 
 To undo after the document is opened again, keep the steps beside it. Take them
 when the save begins:
@@ -367,8 +377,10 @@ const { bytes, notices: changed } = await exportDocx(letter, { host, title: 'Let
   Word does not show and `preparePicture` does not redraw (`pictures`, with
   each one's block in `detail.pictures`). The error lists everything at once,
   blocks and pictures. Ask the person, then export again with `leaveOut` set to
-  that `detail`: only what it lists is left out, each one counted (two pictures
-  alike are two), and a document changed since stops again with the new list. `extensions`, keyed by type, does more for each:
+  that `detail`: only what it lists is left out, each picture known by its block,
+  its cell, its source (`asset`) and its words, and counted; a document changed
+  since, or a picture that cannot be read now and could before, stops again
+  with the new list. `extensions`, keyed by type, does more for each:
   `write` gives the text, tables and pictures it is in Word; `keep: true` puts
   its data in the file as well, unseen in Word, so that it comes back whole
   when its words were not changed there; `read` rebuilds the data from what

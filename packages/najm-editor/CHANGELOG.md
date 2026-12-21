@@ -17,6 +17,21 @@ Fixes found in a further review, of 0.2.1.
 - **Printing:** an editor closed in the same moment as `print()` was called
   answers `false`, as one closed while it asks about printing does.
 
+Then, from a review of this candidate:
+
+- **Saving, opened again:** a document opened again from an older copy on the
+  server, before this page's saves arrived, no longer has that copy saved over
+  what was written here. `useAutosave` gives what was in `draft`, to show.
+- **Saving, drawn anew:** a hook drawn anew for a document while its save is on
+  its way takes that save up: a failure is said to it (`failed`, `dirty`), and
+  `flush` sends again. With `key`, a document's saving is one, page-wide.
+- **Another document:** the page setup, table and crop dialogs close when
+  another document is taken, and an extension's `update` kept from the last
+  one answers `false` instead of changing a block of the same id.
+- **Word files:** each picture left out is known by where it is (`cell` in a
+  table) and what it is (`asset`): agreeing to one no longer leaves out
+  another that cannot be read on a later try.
+
 ## 0.2.1 - 2026-12-20
 
 Fixes found in a second review, of 0.2.0.

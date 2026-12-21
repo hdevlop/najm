@@ -54,6 +54,8 @@ const BOXES: readonly EditorExtension[] = [{
   render: ({ data, mode, selected, update }) => {
     const { label } = data as Box;
     if (label === 'boom') throw new Error('The box cannot be drawn');
+    // Kept, to be called late, as an answer from a server would.
+    page.boxUpdates[label] = update;
     return (
       <div className="box-view" data-mode={mode} style={{ border: '1px solid', padding: 4 }}>
         <b>{label}</b>
@@ -121,32 +123,42 @@ function Preview({ value: first, plainFirst, mark, extended, ...props }: Pick<Sh
 }
 
 /** Two documents saved by one hook, each with a `save` of its own that names it. */
-type Saving = { doc: 'A' | 'B'; value: string; enabled: boolean; keyed: boolean; remount?: boolean };
+type Saving = { doc: 'A' | 'B'; value: string; enabled: boolean; keyed: boolean; remount?: boolean; mount?: number };
 function Saver({ first }: { first: Saving }) {
   const [now, setNow] = useState(first);
   page.saver.set = (next) => flushSync(() => setNow((was) => ({ ...was, ...next })));
   // Remounted for each document, as a host that keys its page by the document does.
-  return now.remount ? <Saved key={now.doc} now={now} /> : <Saved now={now} />;
+  return now.remount ? <Saved key={`${now.doc}${now.mount ?? 0}`} now={now} /> : <Saved now={now} />;
 }
 function Saved({ now }: { now: Saving }) {
   const { doc } = now;
   page.saver.autosave = useAutosave(now.value, (value) => {
     page.saver.saves.push({ doc, value });
     if (!page.saver.hold) { page.saver.done.push(`${doc}:${value}`); return Promise.resolve(); }
-    return new Promise<void>((answer) => { page.saver.waiting.push(() => { page.saver.done.push(`${doc}:${value}`); answer(); }); });
+    return new Promise<void>((answer, fail) => {
+      page.saver.waiting.push(() => { page.saver.done.push(`${doc}:${value}`); answer(); });
+      page.saver.refusing.push(() => fail(new Error('offline')));
+    });
   }, { delay: 30, enabled: now.enabled, ...(now.keyed ? { key: doc } : {}) });
   return <p id="saver">{now.doc}: {now.value}</p>;
 }
 
 const page = {
+  /** Each box's `update`, by its label when it was last drawn. */
+  boxUpdates: {} as Record<string, (data: { label: string }) => boolean>,
   saver: {
     saves: [] as { doc: string; value: string }[], set: (() => {}) as (next: Partial<Saving>) => void, autosave: null as Autosave | null,
     /** Saves wait for an answer, given in `waiting` by the test; `done` is the order they were kept in. */
     hold: false, waiting: [] as (() => void)[], done: [] as string[],
+    /** The same saves, refused instead: the first of both is the same save. */
+    refusing: [] as (() => void)[],
+    /** Answers the oldest save, or refuses it. */
+    answer(refused = false) { page.saver.refusing.shift(); const yes = page.saver.waiting.shift(); if (!refused) yes!(); },
+    refuse() { page.saver.waiting.shift(); page.saver.refusing.shift()!(); },
   },
   showSaver(first: Saving, { strict = false, hold = false } = {}) {
     page.clear();
-    Object.assign(page.saver, { saves: [], waiting: [], done: [], hold });
+    Object.assign(page.saver, { saves: [], waiting: [], refusing: [], done: [], hold });
     root = createRoot(document.getElementById('root')!);
     flushSync(() => root!.render(strict ? <StrictMode><Saver first={first} /></StrictMode> : <Saver first={first} />));
   },

@@ -100,7 +100,7 @@ describe('what the file says', () => {
     const picture = (id: string, of: string) => ({ id, kind: 'image' as const, src: of, width: 30, ratio: 2, align: 'left' as const });
     const document = french(picture('a', src.png), picture('b', src.png), picture('c', webp), text(['mot']));
     // Never written without a picture unasked.
-    expect(await exportDocx(document).catch((error: DocxError) => [error.reason, error.detail.pictures])).toEqual(['pictures', [{ blockId: 'c', near: '', reason: 'pictureFormat' }]]);
+    expect(await exportDocx(document).catch((error: DocxError) => [error.reason, error.detail.pictures])).toEqual(['pictures', [{ blockId: 'c', near: '', reason: 'pictureFormat', asset: expect.stringMatching(/^data:\d+:[0-9a-f]{8}$/u) }]]);
     const plain = await exportDocx(document, { leaveOut: true });
     expect(plain.notices).toEqual([expect.objectContaining({ kind: 'pictureFormat', severity: 'loss', places: [{ near: '', blockId: 'c' }] })]);
     expect(Object.keys(contents(plain.bytes)).filter((name) => name.includes('media'))).toEqual(['word/media/image1.png']);
@@ -129,6 +129,25 @@ describe('what the file says', () => {
     await expect(exportDocx(both, { ...asked, leaveOut: { blocks: detail.blocks } })).rejects.toMatchObject({ reason: 'locked', detail: { pictures: [{ blockId: 'a' }] } });
     // Changed since: one more picture lost is asked about again.
     await expect(exportDocx({ ...both, blocks: [...both.blocks, picture('b')] }, { ...asked, leaveOut: detail })).rejects.toMatchObject({ detail: { pictures: [{ blockId: 'a' }, { blockId: 'b' }] } });
+  });
+
+  it('knows each picture by where it is and what it is: agreeing to one leaves out no other', async () => {
+    const base = french(text(['mot']));
+    const shown = ['asset:one', 'asset:two'].map((asset) => ({ row: 0, column: 0, src: asset, width: 10, ratio: 2 }));
+    const document: EditorDocument = { ...base, blocks: [...base.blocks, { id: 't', kind: 'table', rows: [['case']], align: ['left'], header: false, pictures: shown }] };
+    // Only `missing` cannot be read; the other is a picture.
+    const bytes = { mediaType: 'image/png', bytes: png(40, 20) };
+    const asked = (missing: string) => ({ host: { resolveAsset: (of: string) => of, loadAsset: (of: string) => (of === missing ? null : bytes) } });
+    const first = await exportDocx(document, asked('asset:one')).catch((error: DocxError) => error);
+    expect(first).toMatchObject({ reason: 'pictures', detail: { pictures: [{ blockId: 't', asset: 'asset:one', cell: { row: 0, column: 0 } }] } });
+    const agreed = (first as DocxError).detail;
+    expect(kinds(await exportDocx(document, { ...asked('asset:one'), leaveOut: agreed }))).toContain('picture');
+    // Tried again: the first can be read now, and another cannot, in the same cell and with the same words.
+    const second = await exportDocx(document, { ...asked('asset:two'), leaveOut: agreed }).catch((error: DocxError) => error);
+    expect(second).toMatchObject({ reason: 'pictures', detail: { pictures: [{ blockId: 't', asset: 'asset:two', cell: { row: 0, column: 0 } }] } });
+    // A picture held in the document is known by a short print of it, never by its bytes.
+    const held = await exportDocx(french({ id: 'h', kind: 'image', src: 'data:image/png;base64,AAAA', width: 30, ratio: 2, align: 'left' }, text(['mot']))).catch((error: DocxError) => error);
+    expect((held as DocxError).detail.pictures?.[0].asset).toMatch(/^data:\d+:[0-9a-f]{8}$/u);
   });
 
   it('counts pictures alike: one more lost where one was agreed to is asked about again', async () => {

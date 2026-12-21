@@ -39,7 +39,15 @@ export interface ExportedDocx { bytes: Uint8Array; notices: DocxNotice[] }
 export interface DocxOmissions { blocks?: readonly UnwrittenBlock[]; pictures?: readonly UnwrittenPicture[] }
 
 const blockMark = ({ blockId, reason }: UnwrittenBlock) => `${blockId}|${reason}`;
-const pictureMark = ({ blockId, reason, near }: UnwrittenPicture) => `${blockId ?? ''}|${reason}|${near}`;
+const pictureMark = ({ blockId, reason, near, asset, cell }: UnwrittenPicture) => `${blockId ?? ''}|${cell ? `${cell.row}:${cell.column}` : ''}|${asset}|${reason}|${near}`;
+/** A short print of a text, the same each time (FNV-1a). */
+function print(text: string) {
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index++) hash = Math.imul(hash ^ text.charCodeAt(index), 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, '0');
+}
+/** Which picture a source is, short enough to say: one held in the document by its length and print. */
+const assetOf = (src: string) => (src.startsWith('data:') ? `data:${src.length}:${print(src)}` : src.length > 240 ? `${src.slice(0, 200)}…${print(src)}` : src);
 /** Whether every one of `lost` was listed in `listed`, counted: two alike are two, and one agreed to is not the other. */
 function within<T>(lost: readonly T[], listed: readonly T[], mark: (item: T) => string) {
   const left = new Map<string, number>();
@@ -62,7 +70,7 @@ type Placed = { index: number; /** Width over height, as it is shown. */ ratio: 
 const BESIDE_MM = 4;
 
 class DocumentWriter {
-  readonly notes: { kind: DocxNoticeKind; near: string; blockId?: string }[] = [];
+  readonly notes: { kind: DocxNoticeKind; near: string; blockId?: string; asset?: string; cell?: { row: number; column: number } }[] = [];
   private readonly rtl: boolean;
   private readonly math: boolean;
   private readonly room: ReturnType<typeof pageGeometry>;
@@ -120,7 +128,7 @@ class DocumentWriter {
     return { picture: found.index, width: shown, height: shown / ratio, ...(crop ? { crop } : {}), ...(wrap && align !== 'center' ? { wrap: align } : {}) };
   }
   readonly missing = new Map<string, DocxNoticeKind>();
-  private lost(src: string, blockId: string, near: string) { this.notes.push({ kind: this.missing.get(src) ?? 'picture', near, blockId }); }
+  private lost(src: string, blockId: string, near: string, cell?: { row: number; column: number }) { this.notes.push({ kind: this.missing.get(src) ?? 'picture', near, blockId, asset: assetOf(src), ...(cell ? { cell } : {}) }); }
 
   /** A text's paragraphs; `beside`: the picture they run beside. */
   private text(block: TextBlock, counted: number, beside?: PictureRun) {
@@ -202,7 +210,7 @@ class DocumentWriter {
         const shown = table.pictures?.filter((picture) => picture.row === at && picture.column === column && Boolean(picture.below) === below) ?? [];
         const runs = shown.flatMap((picture): Run[] => {
           const found = this.pictures.get(picture.src);
-          if (!found) { this.lost(picture.src, table.id, words); return []; }
+          if (!found) { this.lost(picture.src, table.id, words, { row: picture.row, column: picture.column }); return []; }
           const wide = Math.min(picture.width, width - 2 * CELL_MM);
           return [{ picture: found.index, width: wide, height: wide / picture.ratio }];
         });
@@ -321,10 +329,10 @@ export async function exportDocx(document: EditorDocument, { host = {}, title, l
 
   await work(body.write(), options, 0.5, 0.95);
   stopIfCancelled(signal);
-  const lost = body.notes.flatMap(({ kind, blockId, near }): UnwrittenPicture[] => (kind === 'picture' || kind === 'pictureFormat' ? [{ ...(blockId ? { blockId } : {}), near: excerpt(near), reason: kind }] : []));
+  const lost = body.notes.flatMap(({ kind, blockId, near, asset, cell }): UnwrittenPicture[] => (kind === 'picture' || kind === 'pictureFormat' ? [{ ...(blockId ? { blockId } : {}), near: excerpt(near), reason: kind, asset: asset ?? '', ...(cell ? { cell } : {}) }] : []));
   if (!agreed(leaveOut, blocks, lost)) throw new DocxError(blocks.length ? 'locked' : 'pictures', { blocks, pictures: lost });
   const rtl = directionOf(document.language) === 'rtl';
   const bytes = writer.build({ page, language: document.language, rtl, headerRtl: wayOf(page.header ?? '', false) === 'rtl', ...(title ? { title } : {}), firstHeader: host.firstPageHeader !== false });
   onProgress?.(1);
-  return { bytes, notices: groupNotices(body.notes.map((note) => ({ ...note, near: excerpt(note.near) }))) };
+  return { bytes, notices: groupNotices(body.notes.map(({ asset: _asset, cell: _cell, ...note }) => ({ ...note, near: excerpt(note.near) }))) };
 }

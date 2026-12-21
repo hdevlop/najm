@@ -31,7 +31,13 @@ const REASONS: Readonly<Record<DocxReason, string>> = {
 export type UnwrittenBlock = { blockId: string; type: string; reason: LockedBlock['reason'] | 'unwritten' };
 
 /** A picture a Word file would be written without: none could be read (`picture`), or none of a kind Word shows (`pictureFormat`). */
-export type UnwrittenPicture = { blockId?: string; near: string; reason: 'picture' | 'pictureFormat' };
+export type UnwrittenPicture = {
+  blockId?: string; near: string; reason: 'picture' | 'pictureFormat';
+  /** Which picture: its source, or for one held in the document its length and a short print of it, never its bytes. */
+  asset: string;
+  /** In a table, the cell it is in. */
+  cell?: { row: number; column: number };
+};
 
 /** A cancelled conversion is no `DocxError`: it fails with the signal's own reason. */
 export class DocxError extends Error {

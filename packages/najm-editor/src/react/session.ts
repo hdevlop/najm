@@ -105,7 +105,10 @@ export class EditorSession {
   /** Which document it is, as the host names it: another one shares nothing with this one. */
   private documentId: string | undefined;
   private named = false;
-  /** Counts the documents shown one after another under other names: what was on its way to one goes nowhere else. */
+  /**
+   * Counts the documents taken from outside, each with a history of its own: what was asked in
+   * one (a dialog, a paste, an extension's late update) goes nowhere else.
+   */
   generation = 0;
   /**
    * Counts the times the editor itself put the selection somewhere, and the
@@ -148,7 +151,6 @@ export class EditorSession {
     const { awaited } = this;
     // Another document by its name: nothing of the last one goes on in it.
     const another = this.named && documentId !== this.documentId;
-    if (another) this.generation++;
     this.named = true;
     this.documentId = documentId;
     this.right = right;
@@ -167,6 +169,7 @@ export class EditorSession {
       this.document = value;
       if (same) return;
       this.history = EMPTY_HISTORY;
+      this.generation++;
       this.selection = right && !another ? settleSelection(value, this.selection, this.options.host) : null;
     }
     this.pending = undefined;
