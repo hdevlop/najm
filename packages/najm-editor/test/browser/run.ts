@@ -3007,7 +3007,7 @@ await check('ruler review: the ruler’s margins are the sheet’s at 80, 100 an
           const box = sheet.getBoundingClientRect();
           const scale = box.width / sheet.offsetWidth;
           const style = getComputedStyle(sheet);
-          const [start, end] = [...document.querySelectorAll('#a .ne-ruler-margin')].map((margin) => margin.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+          const [start, end] = [...document.querySelectorAll('#a .ne-ruler .ne-ruler-margin')].map((margin) => margin.getBoundingClientRect()).sort((a, b) => a.left - b.left);
           const ruler = document.querySelector('#a .ne-ruler')!.getBoundingClientRect();
           return [start.right - (box.left + parseFloat(style.paddingLeft) * scale), end.left - (box.right - parseFloat(style.paddingRight) * scale), ruler.width - box.width];
         });
@@ -3016,6 +3016,82 @@ await check('ruler review: the ruler’s margins are the sheet’s at 80, 100 an
       }
     }
   }
+});
+
+await check('the vertical ruler: beside each sheet, its margins the sheet’s, at every zoom and scrolled; never over the words; still when the pages go across; only in page view; nothing changed', async () => {
+  for (const locale of ['en', 'ar'] as const) {
+    await show({ a: { value: report(), ribbon: true, status: true, layout: 'fill', height: 640, locale, ruler: true } });
+    await paged(6);
+    const ruler = page.locator('#a .ne-vruler');
+    if (locale === 'en') assert.equal(await ruler.getAttribute('aria-label'), 'Vertical ruler: writing 247 mm high, margins of 25 mm and 25 mm');
+    for (const zoom of ['80', '100', '150']) {
+      await page.locator('#a .ne-zoom input[type=range]').fill(zoom);
+      await settled();
+      for (const down of [0, 1500]) {
+        await page.locator('#a .ne-desk').evaluate((desk, y) => { desk.scrollTop = y; }, down);
+        await page.waitForTimeout(50);
+        const seen = await page.evaluate(() => {
+          const edges = [...document.querySelectorAll('#a .ne-bands .ne-edge')].map((edge) => edge.getBoundingClientRect());
+          const sheets = [...document.querySelectorAll('#a .ne-vruler-page')].map((sheet) => sheet.getBoundingClientRect());
+          const first = document.querySelector('#a .ne-vruler-page .ne-ruler-margin')!.getBoundingClientRect();
+          const words = document.querySelector('#a .ne-sheet > [data-block]')!.getBoundingClientRect();
+          const column = document.querySelector('#a .ne-vruler')!.getBoundingClientRect();
+          const desk = document.querySelector('#a .ne-desk')!.getBoundingClientRect();
+          return {
+            count: [edges.length, sheets.length],
+            off: Math.max(...edges.map((edge, at) => Math.max(Math.abs(edge.top - sheets[at].top), Math.abs(edge.height - sheets[at].height)))),
+            // The first sheet's top margin ends where its words begin.
+            margin: first.bottom - words.top,
+            // Its own column, at the interface's start.
+            beside: getComputedStyle(document.querySelector('#a .najm-editor')!).direction === 'rtl' ? column.left - desk.right : desk.left - column.right,
+          };
+        });
+        const said = `${locale}, ${zoom} %, ${down} px down`;
+        assert.equal(seen.count[0], seen.count[1], said);
+        assert.ok(seen.off <= 1, `${said}: ${seen.off} px off`);
+        if (!down) assert.ok(Math.abs(seen.margin) <= 1, `${said}: margin ${seen.margin} px`);
+        assert.ok(seen.beside >= -0.5 && seen.beside <= 1.5, `${said}: ${seen.beside} px beside the pages`);
+      }
+    }
+    // Across: the pages go, the ruler stays.
+    const x = () => ruler.evaluate((column) => column.getBoundingClientRect().left);
+    const before = await x();
+    await page.locator('#a .ne-desk').evaluate((desk) => { desk.scrollLeft = getComputedStyle(desk).direction === 'rtl' ? -300 : 300; });
+    assert.equal(await x(), before);
+  }
+  // In an editor the page itself scrolls: level with the sheets all the same.
+  await show({ a: { value: report(), ribbon: true, ruler: true } });
+  await paged(6);
+  await page.evaluate(() => window.scrollTo(0, 1800));
+  await page.waitForTimeout(50);
+  assert.ok(await page.evaluate(() => {
+    const edges = [...document.querySelectorAll('#a .ne-bands .ne-edge')].map((edge) => edge.getBoundingClientRect().top);
+    const sheets = [...document.querySelectorAll('#a .ne-vruler-page')].map((sheet) => sheet.getBoundingClientRect().top);
+    return edges.length === sheets.length && edges.every((top, at) => Math.abs(top - sheets[at]) <= 1);
+  }), 'the page scrolled');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  // Page width keeps both rulers beside the sheet, none of it hidden.
+  await show({ a: { value: report(), ribbon: true, status: true, layout: 'fill', height: 640, ruler: true } });
+  await paged(6);
+  await ribbon().getByRole('tab', { name: 'View', exact: true }).click();
+  await tool('Page width').click();
+  await settled();
+  assert.equal(await page.locator('#a .ne-desk').evaluate((desk) => desk.scrollWidth <= desk.clientWidth), true);
+  // Off, and in the writing view: gone, the document as it was.
+  await focus('t1', 3);
+  await tool('Ruler').click();
+  assert.deepEqual([await page.locator('#a .ne-vruler').count(), await page.locator('#a .ne-ruler').count()], [0, 0]);
+  await tool('Ruler').click();
+  await tool('Writing').click();
+  assert.equal(await page.locator('#a .ne-vruler').count(), 0);
+  assert.deepEqual(await valueOf(), report());
+  // Shown again with the caret in the words: it is where it was.
+  await tool('Pages').click();
+  await paged(6);
+  await focus('t1', 3);
+  await tool('Ruler').click();
+  await page.keyboard.type('Z');
+  assert.equal((await block('t1')).paragraphs.join('\n')[3], 'Z');
 });
 
 await check('W4 review: one page fits under the ruler; every result of a search can be reached, the count is of them all', async () => {

@@ -741,6 +741,28 @@ await check('formatting marks and a box: the marks change no line nor page and a
   await close();
 });
 
+await check('rulers: Affichage › Règle shows both, the vertical one beside the sheet and level with it; neither is printed', async () => {
+  const { page, noise, close } = await writing(1366, 768, 'fr', false);
+  await page.locator('.ne-ribbon').getByRole('tab', { name: 'Affichage', exact: true }).click();
+  await page.locator('.ne-ribbon .ne-panel').getByRole('button', { name: 'Règle', exact: true }).click();
+  await page.locator('.ne-vruler-page').first().waitFor();
+  const [off, beside] = await page.evaluate(() => {
+    const sheet = document.querySelector('.ne-bands .ne-edge')!.getBoundingClientRect();
+    const ruler = document.querySelector('.ne-vruler-page')!.getBoundingClientRect();
+    return [Math.abs(sheet.top - ruler.top), document.querySelector('.ne-desk')!.getBoundingClientRect().left - document.querySelector('.ne-vruler')!.getBoundingClientRect().right];
+  });
+  assert.ok(off <= 1 && beside >= -0.5 && beside <= 1.5, `${off} px off, ${beside} px beside`);
+  await page.keyboard.press('Control+p');
+  const preview = page.getByRole('dialog', { name: 'Aperçu avant impression' });
+  await preview.getByRole('button', { name: 'Imprimer', exact: true }).waitFor({ timeout: 15_000 });
+  assert.equal(await preview.locator('.ne-ruler, .ne-vruler').count(), 0);
+  await preview.getByRole('button', { name: 'Imprimer', exact: true }).click();
+  await page.waitForFunction(() => (window as unknown as { sent?: string }).sent, null, { timeout: 20_000 });
+  assert.doesNotMatch(await page.evaluate(() => (window as unknown as { sent: string }).sent), /ne-v?ruler/u);
+  assert.deepEqual(noise, []);
+  await close();
+});
+
 await check('styles: Enter after a subtitle goes on in an instruction, typed in italics; after a title, in Normal', async () => {
   const { page, noise, close } = await writing(1366, 768, 'fr', false);
   const tile = (name: string) => page.locator('.ne-ribbon .ne-tiles').getByRole('button', { name, exact: true });

@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+The vertical ruler (W5 of the editor plan, the second part of its rulers).
+
+- **View › Ruler shows both rulers**, as in Word. The vertical one is a
+  column of its own at the side the interface starts on (the right in
+  Arabic), beside the Navigation pane when it is open: it never covers the
+  words, and Page width and One page leave room for it. Each sheet has its
+  own scale from its top margin, the gap between sheets left empty; it
+  follows the pages up and down as they scroll, in the editor or with the
+  page, and stays still as they go across. Writing view, the print preview,
+  PDF, Word and printouts never show it; showing it changes nothing in the
+  document and keeps the caret. Its label: `rulerHighSaid`.
+
 The ruler, aligned (W5 of the editor plan, the first part of its rulers).
 
 - **Zoomed, the sheet stays under the ruler.** At 150 % the page was drawn
