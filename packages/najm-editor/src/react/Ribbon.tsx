@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import type { DocumentPage } from '../document/model';
 import { isTextSelection } from '../document/selection';
+import { Dock } from './Dock';
 import { ICONS } from './icons';
 import { pictureTools, tableTools, ToolControl, writingTools, type HomeSetup, type ToolItem } from './items';
 import type { EditorMessages } from './messages';
@@ -18,9 +19,9 @@ export interface RibbonHandle { fold: () => void; focusTab: () => void }
  * before the tabs (back, a file menu), in the middle (the document's name) and
  * after them (how it is saved, print). They keep their own keys and focus.
  */
-export interface RibbonSlots { start?: ReactNode; title?: ReactNode; end?: ReactNode }
+export interface RibbonSlots { start?: ReactNode; title?: ReactNode; end?: ReactNode; below?: ReactNode }
 
-/** Narrower than this, it is one row of tools taken sideways, under a list of its tabs. */
+/** Narrower than this, the tools are at the foot of the editor, over the keyboard (`Dock`). */
 const COMPACT_PX = 600;
 const wide = (item: ToolItem): ToolItem => (item.kind === 'button' ? { ...item, wide: true } : item);
 export const halves = (items: readonly ToolItem[]): RibbonGroup['rows'] => [items.slice(0, Math.ceil(items.length / 2)), items.slice(Math.ceil(items.length / 2))];
@@ -39,10 +40,12 @@ function useFit(key: string, steps: number) {
   const [fit, setFit] = useState({ for: '', level: 0 });
   useLayoutEffect(() => {
     if (!element || typeof ResizeObserver === 'undefined') return;
-    const update = () => setWidth(element.clientWidth);
+    // The editor's width: on a phone the ribbon's own box gives way (`display: contents`) and has none.
+    const room = element.parentElement ?? element;
+    const update = () => setWidth(room.clientWidth);
     update();
     const observer = new ResizeObserver(update);
-    observer.observe(element);
+    observer.observe(room);
     return () => observer.disconnect();
   }, [element]);
   const now = `${key}|${width}`;
@@ -106,13 +109,14 @@ function FoldedGroup({ group, rows }: { group: RibbonGroup; rows: ReactNode }) {
  * one opens its tools over the page for a moment. On a narrow screen it is
  * one row of tools, taken sideways.
  */
-export function Ribbon({ state, commands, messages: m, page, find, print, own, home, folded: startFolded = false, handle, start, title, end }: {
+export function Ribbon({ state, commands, messages: m, page, find, print, own, home, folded: startFolded = false, handle, start, title, end, below }: {
   state: EditorState; commands: EditorCommands; messages: EditorMessages; page: DocumentPage; find: boolean; print: boolean; own: OwnTools; home?: HomeSetup;
   folded?: boolean; handle?: Ref<RibbonHandle>;
 } & RibbonSlots) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
+  const dockRef = useRef<HTMLDivElement>(null);
   const t = writingTools(state, commands, m, page, home);
   const table = tableTools(state, commands, m);
   const picture = pictureTools(state, commands, m);
@@ -175,7 +179,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
   const shown = compact || !folded || peek;
   useImperativeHandle(handle, () => ({
     fold: () => { setFolded((now) => !now); setPeek(false); },
-    focusTab: () => root.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true], .ne-tab-list')?.focus(),
+    focusTab: () => (root.current?.querySelector<HTMLElement>('[role=tab][aria-selected=true]') ?? dockRef.current?.querySelector<HTMLElement>('.ne-tab-list'))?.focus(),
   }), []);
   useEffect(() => {
     if (!peek) return;
@@ -217,11 +221,10 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
   const rows = (group: RibbonGroup) => (!present(group.rows[1]).length && present(group.rows[0]).length === 1 && present(group.rows[0])[0].kind === 'tiles'
     ? <div className="ne-rows ne-span">{row(group.rows[0])}</div>
     : <div className="ne-rows"><div>{row(group.rows[0])}</div><div>{row(group.rows[1])}</div></div>);
-  const panel = compact ? (
-    <div className="ne-toolbar ne-panel" data-compact="" role="tabpanel" id={`${id}-panel`} aria-label={tab.label}>
-      {tab.groups.map((group) => <span key={group.key} role="group" aria-label={group.label}>{row(group.rows[0])}{row(group.rows[1])}</span>)}
-    </div>
-  ) : (
+  const docked = compact ? (
+    <Dock id={id} tabs={tabs} tab={tab} choose={setChosen} t={t} m={m} state={state} insert={regular.find((item) => item.key === 'insert')} />
+  ) : null;
+  const panel = compact ? null : (
     <div className="ne-toolbar ne-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab.key}`} data-peek={folded ? '' : undefined} onKeyDown={onPanelKey}>
       {tab.groups.map((group) => (group.fold && fits.level >= group.fold ? <FoldedGroup key={group.key} group={group} rows={rows(group)} /> : (
         <div key={group.key} className="ne-group" role="group" aria-label={group.label}>
@@ -236,11 +239,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
     <div ref={setRoot} className="ne-ribbon" data-compact={compact ? '' : undefined}>
       <div ref={strip} className="ne-strip">
         {start !== undefined && <div className="ne-own ne-start">{start}</div>}
-        {compact ? (
-          <select className="ne-tab-list" aria-label={m.ribbon} aria-controls={`${id}-panel`} value={tab.key} onChange={({ target }) => setChosen(target.value)}>
-            {tabs.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
-          </select>
-        ) : null}
+        {compact && title !== undefined && <div className="ne-own ne-title">{title}</div>}
         {compact && end !== undefined && <div className="ne-own ne-end">{end}</div>}
         {compact ? null : (
           <>
@@ -262,7 +261,10 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
           </>
         )}
       </div>
+      {below !== undefined && <div className="ne-own ne-below">{below}</div>}
       {shown && panel}
+      {/* At the foot of the editor, by the style: last in its column, over the keyboard. */}
+      {docked && <div ref={dockRef} className="ne-docked">{docked}</div>}
     </div>
   );
 }

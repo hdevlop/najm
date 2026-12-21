@@ -7,6 +7,7 @@ export const ICONS = {
   bullets: icon('M6 4h8M6 8h8M6 12h8M2.5 4h.01M2.5 8h.01M2.5 12h.01'), numbers: icon('M7 4h7M7 8h7M7 12h7M2 3l1-.5V6M2 10.5c0-1 2-1 2 .2 0 .8-2 1.2-2 2.3h2'),
   indent: icon('M2 3h12M8 6.5h6M8 10h6M2 13.5h12M2 6l2.5 2.2L2 10.5'), outdent: icon('M2 3h12M8 6.5h6M8 10h6M2 13.5h12M4.5 6 2 8.2l2.5 2.3'),
   more: icon('M2 3h12M2 6.5h12M8 10v4.5M5.5 12.2 8 14.5l2.5-2.3'), find: icon('M7 2.5a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9M10.5 10.5 14 14'),
+  dots: icon('M3 8a1 1 0 1 0 2 0 1 1 0 1 0-2 0M7 8a1 1 0 1 0 2 0 1 1 0 1 0-2 0M11 8a1 1 0 1 0 2 0 1 1 0 1 0-2 0'), plus: icon('M8 3v10M3 8h10'),
   up: icon('m3.5 10 4.5-4.5 4.5 4.5'), down: icon('m3.5 6 4.5 4.5L12.5 6'), close: icon('m4 4 8 8M12 4l-8 8'),
   table: icon('M2 3h12v10H2zM2 6.5h12M2 9.8h12M6 3v10M10 3v10'), picture: icon('M2 3h12v10H2zM2 11l3.5-3.5L9 11l2-2 3 3M10.5 6h.01'), remove: icon('M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 9h5.8l.6-9'),
   rowAbove: icon('M2 9h12v4.5H2zM8 1.8v5M5.5 4.3h5'), rowBelow: icon('M2 2.5h12V7H2zM8 9.2v5M5.5 11.7h5'), columnBefore: icon('M9.5 2H14v12H9.5zM1.5 8h5.4M4.2 5.4v5.2'), columnAfter: icon('M2 2h4.5v12H2zM9 8h5.4M11.7 5.4v5.2'),

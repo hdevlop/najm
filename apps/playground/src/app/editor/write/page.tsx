@@ -34,28 +34,46 @@ const WORDS: Record<Locale, {
   back: string; file: string; blank: string; sample: string; restart: string; name: string; print: string;
   saved: string; saving: string; dirty: string; failed: string; retry: string; theme: string; charcoal: string; light: string;
   zoom: string; fit: string; language: string; untitled: string; sampleTitle: string; subtitle: string; instruction: string;
+  writing: string; preview: string; more: string;
 }> = {
   fr: {
     back: 'Retour', file: 'Fichier', blank: 'Document vierge', sample: 'Exemple bilingue', restart: 'Recommencer ce document', name: 'Nom du document', print: 'Imprimer',
     saved: 'Enregistré', saving: 'Enregistrement…', dirty: 'Modifié', failed: 'Échec de l’enregistrement', retry: 'Réessayer', theme: 'Thème', charcoal: 'Sombre', light: 'Clair',
     zoom: 'Zoom', fit: 'Ajuster', language: 'Langue de l’interface', untitled: 'Sans titre', sampleTitle: 'Mathématiques · 6e A', subtitle: 'Sous-titre', instruction: 'Consigne',
+    writing: 'Écriture', preview: 'Aperçu A4', more: 'Plus',
   },
   ar: {
     back: 'رجوع', file: 'ملف', blank: 'مستند فارغ', sample: 'نموذج ثنائي اللغة', restart: 'إعادة هذا المستند', name: 'اسم المستند', print: 'طباعة',
     saved: 'تم الحفظ', saving: 'جارٍ الحفظ…', dirty: 'معدَّل', failed: 'تعذّر الحفظ', retry: 'إعادة المحاولة', theme: 'المظهر', charcoal: 'داكن', light: 'فاتح',
     zoom: 'التكبير', fit: 'ملاءمة', language: 'لغة الواجهة', untitled: 'بدون عنوان', sampleTitle: 'الرياضيات · السادس أ', subtitle: 'عنوان فرعي', instruction: 'تعليمة',
+    writing: 'الكتابة', preview: 'معاينة A4', more: 'المزيد',
   },
   en: {
     back: 'Back', file: 'File', blank: 'Blank document', sample: 'Bilingual sample', restart: 'Start this document again', name: 'Document name', print: 'Print',
     saved: 'Saved', saving: 'Saving…', dirty: 'Changed', failed: 'Could not save', retry: 'Try again', theme: 'Theme', charcoal: 'Dark', light: 'Light',
     zoom: 'Zoom', fit: 'Fit', language: 'Interface language', untitled: 'Untitled', sampleTitle: 'Mathematics · Year 6 A', subtitle: 'Subtitle', instruction: 'Instruction',
+    writing: 'Writing', preview: 'A4 preview', more: 'More',
   },
   es: {
     back: 'Volver', file: 'Archivo', blank: 'Documento en blanco', sample: 'Ejemplo bilingüe', restart: 'Empezar de nuevo este documento', name: 'Nombre del documento', print: 'Imprimir',
     saved: 'Guardado', saving: 'Guardando…', dirty: 'Modificado', failed: 'No se pudo guardar', retry: 'Reintentar', theme: 'Tema', charcoal: 'Oscuro', light: 'Claro',
     zoom: 'Zoom', fit: 'Ajustar', language: 'Idioma de la interfaz', untitled: 'Sin título', sampleTitle: 'Matemáticas · 6.º A', subtitle: 'Subtítulo', instruction: 'Consigna',
+    writing: 'Escritura', preview: 'Vista A4', more: 'Más',
   },
 };
+
+/** Narrower than a phone held upright turned sideways: the editor puts its tools at the foot. */
+function useNarrow() {
+  const [narrow, setNarrow] = useState(false);
+  useEffect(() => {
+    const query = window.matchMedia('(max-width: 599px)');
+    const update = () => setNarrow(query.matches);
+    update();
+    query.addEventListener('change', update);
+    return () => query.removeEventListener('change', update);
+  }, []);
+  return narrow;
+}
 
 /** The tools' colours only: the sheet stays white with black words, as on paper. */
 const THEMES: Record<Theme, CSSProperties> = {
@@ -141,6 +159,9 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
   const [title, setTitle] = useState(open.title);
   const [menu, setMenu] = useState(false);
   const menuButton = useRef<HTMLButtonElement>(null);
+  // A phone: one column to write in, the A4 pages to look at, and the settings in the menu.
+  const narrow = useNarrow();
+  const [preview, setPreview] = useState(false);
 
   const titleRef = useRef(title);
   titleRef.current = title;
@@ -216,6 +237,48 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
   const saying = status === 'saving' ? words.saving : status === 'failed' ? words.failed : status === 'dirty' ? words.dirty : words.saved;
   const control = 'h-7 rounded border border-[color:var(--ne-border)] bg-[color:var(--ne-field)] px-1 text-xs';
 
+  const item = '!h-8 !justify-start rounded !px-3 text-start';
+  const settings = (
+    <>
+      <label className="flex items-center gap-1">
+        <span>{words.theme}</span>
+        <select className={control} value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
+          <option value="charcoal">{words.charcoal}</option>
+          <option value="light">{words.light}</option>
+        </select>
+      </label>
+      <label className="flex items-center gap-1">
+        <span className="sr-only">{words.language}</span>
+        <select className={control} aria-label={words.language} value={locale} onChange={(event) => setLocale(event.target.value as Locale)}>
+          <option value="fr">Français</option>
+          <option value="ar">العربية</option>
+          <option value="en">English</option>
+          <option value="es">Español</option>
+        </select>
+      </label>
+    </>
+  );
+  const fileMenu = (
+    <span className="relative h-full">
+      <button ref={menuButton} type="button" aria-haspopup="menu" aria-expanded={menu} aria-label={narrow ? words.more : undefined} title={narrow ? words.more : undefined}
+        onClick={() => setMenu(!menu)} style={{ height: '100%' }}>{narrow ? <span aria-hidden="true" className="text-lg leading-none">⋯</span> : words.file}</button>
+      {menu && (
+        <div role="menu" aria-label={narrow ? words.more : words.file} onKeyDown={onMenuKey}
+          className={`absolute top-full z-10 mt-1 flex min-w-56 flex-col rounded-md border border-[color:var(--ne-border)] bg-[color:var(--ne-surface)] p-1 shadow-lg ${narrow ? '[inset-inline-end:0]' : '[inset-inline-start:0]'}`}>
+          <button type="button" role="menuitem" className={item} onClick={() => void switchTo('blank')}>{words.blank}</button>
+          <button type="button" role="menuitem" className={item} onClick={() => void switchTo('sample')}>{words.sample}</button>
+          <hr className="my-1 border-[color:var(--ne-border)]" />
+          <button type="button" role="menuitem" className={item} onClick={() => void switchTo(id, true)}>{words.restart}</button>
+          {narrow && <><hr className="my-1 border-[color:var(--ne-border)]" /><div className="flex flex-col gap-2 px-3 py-1 text-xs">{settings}</div></>}
+        </div>
+      )}
+    </span>
+  );
+  const mode = (on: boolean, label: string) => (
+    <button type="button" aria-pressed={on === preview} onMouseDown={(event) => event.preventDefault()} onClick={() => setPreview(on)}
+      className={`!h-8 rounded-md !px-3 text-sm ${on === preview ? 'bg-[color:color-mix(in_srgb,var(--ne-accent)_16%,transparent)] font-semibold' : ''}`}>{label}</button>
+  );
+
   return (
     <div ref={frame} className="fixed inset-0" style={THEMES[theme]}>
       <NDocumentEditor
@@ -225,7 +288,8 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
         onChange={(document) => setOpen({ ...open, document })}
         locale={locale}
         layout="fill"
-        zoom={zoom}
+        view={narrow ? (preview ? 'pages' : 'flow') : 'auto'}
+        zoom={narrow ? undefined : zoom}
         title={title}
         fonts={FONTS}
         styles={styles}
@@ -235,18 +299,7 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
               <Link href="/editor" className="grid h-full place-items-center px-2 text-lg leading-none" aria-label={words.back} title={words.back}>
                 <span aria-hidden="true">{locale === 'ar' ? '→' : '←'}</span>
               </Link>
-              <span className="relative h-full">
-                <button ref={menuButton} type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)} style={{ height: '100%' }}>{words.file}</button>
-                {menu && (
-                  <div role="menu" aria-label={words.file} onKeyDown={onMenuKey}
-                    className="absolute top-full z-10 mt-1 flex min-w-56 flex-col rounded-md border border-[color:var(--ne-border)] bg-[color:var(--ne-surface)] p-1 shadow-lg [inset-inline-start:0]">
-                    <button type="button" role="menuitem" className="!h-8 !justify-start rounded !px-3 text-start" onClick={() => void switchTo('blank')}>{words.blank}</button>
-                    <button type="button" role="menuitem" className="!h-8 !justify-start rounded !px-3 text-start" onClick={() => void switchTo('sample')}>{words.sample}</button>
-                    <hr className="my-1 border-[color:var(--ne-border)]" />
-                    <button type="button" role="menuitem" className="!h-8 !justify-start rounded !px-3 text-start" onClick={() => void switchTo(id, true)}>{words.restart}</button>
-                  </div>
-                )}
-              </span>
+              {!narrow && fileMenu}
             </>
           ),
           title: (
@@ -254,17 +307,19 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
               onKeyDown={(event) => {
                 if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); editor.current?.focus(); }
               }}
-              className="w-full max-w-80 truncate rounded border border-transparent bg-transparent px-2 py-0.5 text-center text-sm font-semibold text-inherit hover:border-[color:var(--ne-border)] focus:border-[color:var(--ne-accent)] focus:outline-none" />
+              className={`w-full max-w-80 truncate rounded border border-transparent bg-transparent px-2 py-0.5 text-sm font-semibold text-inherit hover:border-[color:var(--ne-border)] focus:border-[color:var(--ne-accent)] focus:outline-none ${narrow ? 'text-start' : 'text-center'}`} />
           ),
           end: (
             <>
               <span role="status" className="px-2 text-xs opacity-80">{saying}</span>
               {status === 'failed' && <button type="button" onClick={() => void flush()}>{words.retry}</button>}
-              <button type="button" onClick={() => void editor.current?.print()}>{words.print}</button>
+              <button type="button" aria-label={words.print} title={words.print} onClick={() => void editor.current?.print()}>{narrow ? <svg aria-hidden="true" viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M4.5 6V2h7v4M4.5 11.5H2V6h12v5.5h-2.5M4.5 9.5h7V14h-7z" /></svg> : words.print}</button>
+              {narrow && fileMenu}
             </>
           ),
+          ...(narrow ? { below: <div role="group" aria-label={words.preview} className="flex gap-1">{mode(false, words.writing)}{mode(true, words.preview)}</div> } : {}),
         }}
-        status={{
+        status={narrow ? false : {
           end: (
             <>
               <label className="flex items-center gap-1">
@@ -273,22 +328,7 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
                   {ZOOMS.map((each) => <option key={String(each ?? 'fit')} value={String(each ?? 'fit')}>{each === undefined ? words.fit : `${Math.round(each * 100)} %`}</option>)}
                 </select>
               </label>
-              <label className="flex items-center gap-1">
-                <span>{words.theme}</span>
-                <select className={control} value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
-                  <option value="charcoal">{words.charcoal}</option>
-                  <option value="light">{words.light}</option>
-                </select>
-              </label>
-              <label className="flex items-center gap-1">
-                <span className="sr-only">{words.language}</span>
-                <select className={control} aria-label={words.language} value={locale} onChange={(event) => setLocale(event.target.value as Locale)}>
-                  <option value="fr">Français</option>
-                  <option value="ar">العربية</option>
-                  <option value="en">English</option>
-                  <option value="es">Español</option>
-                </select>
-              </label>
+              {settings}
             </>
           ),
         }}

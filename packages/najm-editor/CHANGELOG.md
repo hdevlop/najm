@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+Writing on a phone (W2 of the editor plan).
+
+- **The tools at the foot, over the keyboard:** under 600 pixels the ribbon
+  keeps the host's things and the name on top, and puts a list of the tabs,
+  undo, redo and Insert over bold, italic, underline, the size, alignment,
+  lists and More at the foot of the editor, 44 px each. What has no room goes
+  to More, the lists first. The keyboard's height is read from the visual
+  viewport (`--ne-keyboard`), and the bottom safe area is kept.
+- **More, in three parts:** Text, Paragraph and Page, beginning with the words,
+  each saying what it changes; the whole document is said apart. Insert opens
+  its own sheet. Escape or Close puts it away.
+- **The line written stays in sight** over the tools after a tap, a selection,
+  the keyboard, a turn of the phone or a sheet opened.
+- **From writing to the A4 pages and back** the same place is shown (the caret,
+  or the block at the top), and nothing is written. `ribbon.below` puts the
+  host's switch under the line of the tabs.
+- **Wide tables** scroll inside themselves in the one-column view, their cells
+  in order and joined as they were; the grips follow.
+- **Fixes:** a picture read from a file while the reader went on elsewhere no
+  longer takes the selection back; a press in a field where the browser put no
+  caret (a tap on an empty line of a cell) now puts it there, so the keys are
+  not lost.
+
 A familiar Home tab (W1 of the editor plan).
 
 - **Home, as in Word:** Clipboard, Font, Paragraph, Styles and Editing, two

@@ -2103,11 +2103,12 @@ await check('the ribbon puts away groups for want of room, and is one row on a p
   await page.keyboard.press('Escape');
   assert.deepEqual([await popup.count(), await folded.evaluate((item) => item === document.activeElement)], [0, true]);
   await page.setViewportSize({ width: 375, height: 700 });
-  await ribbon().locator('select.ne-tab-list').waitFor();
+  const dock = page.locator('#a .ne-dock');
+  await dock.locator('select.ne-tab-list').waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 375);
-  await ribbon().locator('select.ne-tab-list').selectOption('insert');
-  const rows = await ribbon().locator('.ne-panel').evaluate((panel) => new Set(Array.from(panel.querySelectorAll('button'), (item) => Math.round(item.getBoundingClientRect().top))).size);
-  assert.deepEqual([rows, await page.evaluate(() => document.documentElement.scrollWidth)], [1, 375], 'one row, taken sideways inside the ribbon');
+  await dock.locator('select.ne-tab-list').selectOption('insert');
+  const rows = await dock.locator('.ne-dock-tools').evaluate((panel) => new Set(Array.from(panel.querySelectorAll('button'), (item) => Math.round(item.getBoundingClientRect().top))).size);
+  assert.deepEqual([rows, await page.evaluate(() => document.documentElement.scrollWidth)], [1, 375], 'one row of tools at the foot');
   // Wide again, it is the ribbon again.
   await page.setViewportSize({ width: 1300, height: 900 });
   await ribbon().getByRole('tab').first().waitFor();
@@ -2148,8 +2149,8 @@ await check('two ribbons, French and Arabic: each tab names the panel shown in i
   assert.deepEqual([now.a.panel, now.a.controls, now.b.seen, now.b.dangling], [null, 0, true, 0], JSON.stringify(now));
   // Narrow, a list of the tabs names the panel, and the panel is named as the tab chosen.
   await page.setViewportSize({ width: 375, height: 800 });
-  await ribbon('b').locator('select.ne-tab-list').waitFor();
-  await ribbon('b').locator('select.ne-tab-list').selectOption('layout');
+  await page.locator('#b .ne-dock select.ne-tab-list').waitFor();
+  await page.locator('#b .ne-dock select.ne-tab-list').selectOption('layout');
   now = await both();
   assert.deepEqual([now.b.selected, now.b.label, now.b.seen, now.b.dangling, now.b.controls], ['تخطيط', 'تخطيط', true, 0, 1], JSON.stringify(now.b));
   await page.setViewportSize({ width: 1300, height: 900 });
@@ -2343,6 +2344,176 @@ await check('Home: the painter, the font’s states, a bare caret, the clipboard
   }
   assert.ok(most >= 2, String(most));
   await page.setViewportSize({ width: 1400, height: 1000 });
+});
+
+// ---- W2: writing on a phone ---------------------------------------------------------
+
+const dock = (name = 'a') => page.locator(`#${name} .ne-dock`);
+const drawer = (name = 'a') => dock(name).locator('.ne-drawer');
+const many = () => doc([...Array.from({ length: 30 }, (_, index) => text(`p${index}`, [`Paragraphe ${index} : quelques mots pour remplir une ligne entière, puis une autre sur un téléphone.`])), { ...table, id: 'grid' }]);
+
+await check('a phone: the tools at the foot, big enough for a finger, and More in three parts that say what they change', async () => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await show({ a: { value: writing(), ribbon: true, layout: 'fill', height: 740 } });
+  await dock().waitFor();
+  const small = await dock().locator('.ne-dock-head, .ne-dock-tools').evaluateAll((rows) => rows.flatMap((row) => Array.from(row.querySelectorAll('button, select'), (item) => { const box = item.getBoundingClientRect(); return [Math.min(box.width, box.height), item.getAttribute('aria-label') ?? item.className] as const; })).filter(([size]) => size < 44));
+  assert.deepEqual(small, [], 'each tool a finger wide');
+  const [foot, section] = await Promise.all([dock().evaluate((item) => item.getBoundingClientRect().bottom), page.locator('#a').evaluate((item) => item.getBoundingClientRect().bottom)]);
+  assert.ok(Math.abs(foot - section) <= 1, `${foot} ${section}`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+  // More: the words first, and what each part changes said before it is changed.
+  await focus('w', 3);
+  await dock().getByRole('button', { name: 'More' }).click();
+  const scope = () => drawer().locator('.ne-scope').innerText();
+  // Said again once the sheet is drawn for the new selection.
+  const says = (words: string) => drawer().locator('.ne-scope', { hasText: words }).waitFor({ timeout: 5000 }).then(() => words);
+  assert.deepEqual([await drawer().getByRole('tab', { selected: true }).innerText(), await scope()], ['Text', 'What you type next']);
+  await focus('w', from, to);
+  assert.equal(await says('The words selected'), await scope());
+  await drawer().getByRole('tab', { name: 'Paragraph' }).click();
+  assert.equal(await says('The paragraphs selected'), await scope());
+  await drawer().getByRole('button', { name: 'Right to left' }).click();
+  assert.deepEqual([(await block('w')).layout?.[0], await at()], [{ index: 0, before: 6, after: 12, direction: 'rtl' }, ['w', from, to]]);
+  await drawer().getByRole('tab', { name: 'Page' }).click();
+  assert.deepEqual([await scope(), await drawer().locator('.ne-scope[data-whole]').count()], ['The whole document', 1]);
+  await page.keyboard.press('Escape');
+  assert.equal(await drawer().count(), 0);
+  // The size from a list, not typed over the page.
+  await dock().getByRole('combobox', { name: 'Font size' }).selectOption('14');
+  assert.deepEqual([await runsOf(), await at()], [[{ start: from, end: to, pt: 14 }], ['w', from, to]]);
+  // Insert: a picture from a file.
+  await focus('w', WORDS[0].length);
+  await dock().getByRole('button', { name: 'Insert' }).click();
+  const asked = page.waitForEvent('filechooser');
+  await drawer().getByRole('button', { name: 'Insert a picture' }).click();
+  await (await asked).setFiles({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(DOTS.split(',')[1], 'base64') });
+  await page.waitForFunction(() => window.page.places.a.value.blocks.some((block) => block.kind === 'image'));
+  // Narrower, the lists go to More first.
+  const shown = () => dock().locator('.ne-dock-tools > *').count();
+  const wide = await shown();
+  await page.setViewportSize({ width: 320, height: 740 });
+  await settled();
+  assert.ok(await shown() < wide, `${await shown()} of ${wide}`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+});
+
+await check('a phone: a keyboard over the foot, the tools over it and the line written over them', async () => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  // The browser's own is the page's: one that a keyboard can cover, as on a phone.
+  const faked = await page.evaluate(() => {
+    const fake = Object.assign(new EventTarget(), { covered: 0 });
+    const sides: Record<string, () => number> = { height: () => innerHeight - fake.covered, width: () => innerWidth, offsetTop: () => 0, offsetLeft: () => 0, pageTop: () => scrollY, pageLeft: () => scrollX, scale: () => 1 };
+    for (const [key, get] of Object.entries(sides)) Object.defineProperty(fake, key, { get });
+    try { Object.defineProperty(window, 'visualViewport', { get: () => fake, configurable: true }); } catch { return false; }
+    (window as unknown as { keyboard: (tall: number) => void }).keyboard = (tall) => { fake.covered = tall; fake.dispatchEvent(new Event('resize')); };
+    return window.visualViewport === (fake as unknown);
+  });
+  assert.equal(faked, true, 'a visual viewport of the page’s own');
+  try {
+    await show({ a: { value: many(), ribbon: true, layout: 'fill', height: 740 } });
+    await dock().waitFor();
+    await focus('p12', 20);
+    const caret = () => page.evaluate(() => { const range = getSelection()!.getRangeAt(0).cloneRange(); range.collapse(false); const box = range.getBoundingClientRect(); return box.height ? box.bottom : range.startContainer.parentElement!.getBoundingClientRect().bottom; });
+    const top = () => dock().evaluate((item) => item.getBoundingClientRect().top);
+    await page.evaluate(() => (window as unknown as { keyboard: (tall: number) => void }).keyboard(300));
+    await page.waitForFunction(() => getComputedStyle(document.querySelector('#a .najm-editor')!).getPropertyValue('--ne-keyboard') === '300px');
+    await settled(); await settled();
+    const [foot, line] = [await dock().evaluate((item) => item.getBoundingClientRect().bottom), await caret()];
+    assert.ok(Math.abs(foot - (740 - 300)) <= 1, `the tools over the keyboard: ${foot}`);
+    assert.ok(line <= await top(), `the line over the tools: ${line} ${await top()}`);
+    // A sheet of tools opened: the line still in sight, over it.
+    await dock().getByRole('button', { name: 'More' }).click();
+    await settled(); await settled(); await settled();
+    assert.ok(await caret() <= await top(), `over the sheet: ${await caret()} ${await top()}`);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => (window as unknown as { keyboard: (tall: number) => void }).keyboard(0));
+    await settled();
+    assert.ok(Math.abs(await dock().evaluate((item) => item.getBoundingClientRect().bottom) - 740) <= 1);
+  } finally {
+    await page.evaluate(() => { delete (window as { visualViewport?: unknown }).visualViewport; });
+    await page.setViewportSize({ width: 1400, height: 1000 });
+  }
+});
+
+await check('a phone: a wide table scrolls inside itself, its cells in their order, the page not', async () => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  const cells = ['Nom', 'Lundi', 'Mardi', 'Mercredi', 'Jeudi', 'Vendredi', 'Samedi'];
+  const wide: Block = { id: 'week', kind: 'table', rows: [cells, cells.map((_, index) => (index === 2 ? '' : String(index)))], align: cells.map(() => 'left' as const), header: true, merges: [{ row: 1, column: 1, rows: 1, columns: 2 }] };
+  await show({ a: { value: doc([text('w', ['Avant le tableau.']), wide]), ribbon: true, layout: 'fill', height: 740 } });
+  const table = page.locator('#a .ne-sheet [data-block=week]');
+  const [inner, room] = await table.evaluate((item) => [item.scrollWidth, item.clientWidth]);
+  assert.ok(inner > room + 50, `${inner} ${room}`);
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360, await page.evaluate(() => Array.from(document.querySelectorAll('#a *')).filter((item) => item.getBoundingClientRect().right > 361 && !item.closest('.ne-table')).map((item) => `${item.tagName}.${item.className}`).slice(0, 6).join(' ')));
+  assert.deepEqual(await table.locator('th').allInnerTexts(), cells);
+  assert.equal(await table.locator('[data-cell="1:1"]').getAttribute('colspan'), '2');
+  // Scrolled, the grip of the cell the caret is in follows it.
+  await select({ blockId: 'week', cell: { row: 1, column: 5 }, start: 0, end: 0 });
+  await table.evaluate((item) => { item.scrollLeft = item.scrollWidth; });
+  await settled();
+  const [grip, cell] = await Promise.all([page.locator('#a .ne-handle-row').evaluate((item) => item.getBoundingClientRect().left + item.getBoundingClientRect().width / 2), table.locator('[data-cell="1:5"]').evaluate((item) => (item.getBoundingClientRect().left + item.getBoundingClientRect().right) / 2)]);
+  assert.ok(Math.abs(grip - cell) < 4, `${grip} ${cell}`);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+});
+
+await check('writing and the A4 pages: the same place, the same selection, the same pages, nothing written', async () => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await show({ a: { value: many(), ribbon: true, layout: 'fill', height: 740, view: 'flow' } });
+  const desk = page.locator('#a .ne-desk');
+  const topOf = (id: string) => page.evaluate((key) => { const desk = document.querySelector('#a .ne-desk')!.getBoundingClientRect().top; return Math.round(document.querySelector(`#a .ne-sheet > [data-block="${key}"]`)!.getBoundingClientRect().top - desk); }, id);
+  await desk.evaluate((item) => { item.scrollTop = (item.querySelector('[data-block="p15"]') as HTMLElement).offsetTop; });
+  await settled(); await settled();
+  const seen = async (id: string) => { const top = await topOf(id); return top > -40 && top < 200; };
+  assert.equal(await seen('p15'), true);
+  const view = (next: 'flow' | 'pages') => page.evaluate((to) => window.page.places.a.setView(to), next);
+  await view('pages');
+  await page.waitForFunction(() => (window.page.places.a.editor.getState().pages ?? 0) > 1);
+  await settled(); await settled();
+  const pages = (await stateOf()).pages;
+  assert.equal(await seen('p15'), true, `on the pages, ${await topOf('p15')}`);
+  await view('flow');
+  await settled(); await settled();
+  assert.equal(await seen('p15'), true, `written again, ${await topOf('p15')}`);
+  // With the caret in the words, the caret is what stays in sight; then the pages are as many.
+  const caretSeen = () => page.evaluate(() => { const desk = document.querySelector('#a .ne-desk')!.getBoundingClientRect(); const box = getSelection()!.getRangeAt(0).getBoundingClientRect(); return box.top >= desk.top && box.bottom <= desk.bottom; });
+  await focus('p25', 4, 10);
+  await view('pages');
+  await page.waitForFunction(() => (window.page.places.a.editor.getState().pages ?? 0) > 1);
+  await settled(); await settled();
+  assert.deepEqual([await at(), (await stateOf()).pages, await caretSeen()], [['p25', 4, 10], pages, true]);
+  await view('flow');
+  await settled();
+  assert.deepEqual([await at(), await caretSeen(), (await placeOf()).operations], [['p25', 4, 10], true, []]);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+});
+
+await check('a picture still being read when the reader goes on: it goes where asked, and what they selected since stays', async () => {
+  await show({ a: { value: writing(), store: true } });
+  await focus('w', 5);
+  const asked = page.waitForEvent('filechooser');
+  await page.locator('#a .ne-toolbar').getByRole('button', { name: 'Insert a picture' }).first().click();
+  await (await asked).setFiles({ name: 'a.png', mimeType: 'image/png', buffer: Buffer.from(DOTS.split(',')[1], 'base64') });
+  await page.waitForFunction(() => window.page.places.a.stored.length === 1);
+  // A tap into the table meanwhile.
+  await select({ blockId: 'grid', cell: { row: 1, column: 0 }, start: 2, end: 2 });
+  await page.evaluate(() => window.page.places.a.stored[0]());
+  await page.waitForFunction(() => window.page.places.a.value.blocks.some((block) => block.kind === 'image'));
+  assert.deepEqual([(await valueOf()).blocks.map((item) => item.kind), await at()], [['text', 'image', 'text', 'table'], ['grid', '1:0', 2, 2]]);
+  await page.keyboard.type('X');
+  assert.equal((await block<TableBlock>('grid')).rows[1][0], 'PaXpier 3/4');
+});
+
+await check('a press in a cell where the browser put no caret: the editor puts it there, and the keys go in', async () => {
+  await show({ a: { value: sample() } });
+  await select({ anchor: { blockId: 'logo', whole: true }, focus: { blockId: 'logo', whole: true } });
+  // As a tap on an empty line can be: the click alone, the caret left where it was.
+  await page.locator('#a .ne-sheet [data-cell="1:0"] .ne-cell').evaluate((field) => {
+    const box = field.getBoundingClientRect();
+    field.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, button: 0, clientX: box.left + 4, clientY: box.top + box.height / 2 }));
+  });
+  assert.deepEqual((await at())?.slice(0, 2), ['grid', '1:0']);
+  await page.keyboard.type('X');
+  assert.match((await block<TableBlock>('grid')).rows[1][0], /X/u);
 });
 
 await check('filling its room: the tools and the status bar stay, the pages alone scroll, and the grips follow them', async () => {

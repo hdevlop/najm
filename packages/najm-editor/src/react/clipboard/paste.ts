@@ -5,6 +5,7 @@ import { assetsIn } from '../../document/assets';
 import { DEFAULT_LIMITS } from '../../document/host';
 import { pageGeometry, type Block, type EditorDocument, type ImageBlock } from '../../document/model';
 import type { DocumentSelection } from '../../document/selection';
+import { sameSelection } from '../../history/history';
 import { plainText } from '../../text/edit';
 import { directionOf } from '../../document/direction';
 import type { EditorSession } from '../session';
@@ -122,7 +123,13 @@ export class Paster {
     const own = await this.store({ file, width: null, ratio: null }, assetCharacters).catch(() => null);
     if (going.stopped) { this.release(); return false; }
     this.going = null;
-    const done = own ? session.run({ type: 'insertImage', src: own.src, ratio: ratioOf(own.width / own.height), width: own.width * PIXEL_MM }, at) : (session.refuse({ reason: 'unreadable', problems: [] }), false);
+    if (!own) { session.refuse({ reason: 'unreadable', problems: [] }); this.release(); return false; }
+    const insert = { type: 'insertImage', src: own.src, ratio: ratioOf(own.width / own.height), width: own.width * PIXEL_MM } as const;
+    // Read while the reader went on elsewhere (a large photo on a phone): the picture goes where it was
+    // asked for, and what they have selected since stays selected.
+    const since = session.selection;
+    const result = session.result(insert, at);
+    const done = session.commit(since && !sameSelection(since, at) && result.status === 'done' ? { ...result, selection: since } : result);
     if (!done) this.release();
     return done;
   }

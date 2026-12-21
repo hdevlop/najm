@@ -44,8 +44,6 @@
 .najm-editor .ne-tab-list{height:32px;margin:3px 0;padding:0 6px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font:inherit;font-weight:600}
 .najm-editor .ne-ribbon .ne-panel{flex-wrap:nowrap;align-items:stretch;gap:0;padding:3px 2px 1px;border:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
 .najm-editor .ne-ribbon .ne-panel[data-peek]{position:absolute;top:100%;inset-inline:-1px;border:1px solid var(--ne-border,#d1d5db);box-shadow:0 8px 20px rgb(0 0 0 / .14)}
-.najm-editor .ne-ribbon .ne-panel[data-compact]{gap:4px 10px;padding:4px 6px}
-.najm-editor .ne-panel[data-compact]>span{flex:none}
 .najm-editor .ne-group{display:flex;flex:none;flex-direction:column;align-items:center;padding:0 8px;border-inline-end:1px solid var(--ne-border,#d1d5db)}
 .najm-editor .ne-group:last-child{border-inline-end:0}
 .najm-editor .ne-rows{display:flex;flex-direction:column;gap:2px}
@@ -91,7 +89,6 @@
 .najm-editor :is(.ne-toolbar,.ne-ribbon) .ne-tiles button{min-width:68px;height:auto;padding:0 10px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font-family:var(--ne-font,"Times New Roman",serif);font-size:14px;white-space:nowrap}
 .najm-editor .ne-ribbon .ne-panel:not([data-compact]) .ne-tiles button{height:56px;min-width:72px}
 .najm-editor .ne-ribbon .ne-panel .ne-tiles button[aria-pressed=true]{border-color:var(--ne-accent,#2563eb);background:var(--ne-paper,#fff);box-shadow:inset 0 0 0 1px var(--ne-accent,#2563eb)}
-.najm-editor .ne-ribbon .ne-panel[data-compact] .ne-span{height:auto}
 .najm-editor .ne-sheet[data-painting],.najm-editor .ne-sheet[data-painting] *{cursor:copy}
 .najm-editor :is(.ne-toolbar,.ne-find) button>span{white-space:nowrap}
 .najm-editor .ne-extension-text{white-space:pre-wrap}
@@ -101,7 +98,45 @@
 .najm-editor .ne-tools output{display:inline-grid;place-items:center;min-width:4em;font-variant-numeric:tabular-nums}
 
 /* Filling its room: only the pages scroll, between the tools and the status bar. */
-.najm-editor[data-layout=fill]{height:100%;min-height:0}
+.najm-editor[data-layout=fill]{height:100%;min-height:0;box-sizing:border-box;padding-bottom:var(--ne-keyboard,0px)}
+/* A phone: the name and the host's things on top, a line of its own under them, the tools at the foot over the keyboard. */
+.najm-editor .ne-ribbon[data-compact] .ne-strip:not(:has(>*)){display:none}
+.najm-editor .ne-ribbon[data-compact] .ne-strip{gap:4px;padding:0 4px}
+.najm-editor .ne-ribbon[data-compact] .ne-title{flex:1 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.najm-editor .ne-own.ne-below{display:flex;align-items:center;gap:4px;min-height:40px;padding:0 8px;border-top:1px solid var(--ne-border,#d1d5db);border-bottom:1px solid var(--ne-border,#d1d5db)}
+.najm-editor>.ne-ribbon[data-compact]{display:contents}
+.najm-editor .ne-ribbon[data-compact]>.ne-strip,.najm-editor .ne-ribbon[data-compact]>.ne-below{flex:none;position:relative;z-index:3;background:var(--ne-surface,#f8fafc)}
+.najm-editor .ne-ribbon[data-compact]>.ne-strip{border-bottom:1px solid var(--ne-border,#d1d5db)}
+.najm-editor .ne-docked{flex:none;order:1}
+.najm-editor:not([data-layout=fill]) .ne-docked{position:sticky;bottom:var(--ne-keyboard,0px);z-index:3}
+.najm-editor .ne-dock{display:flex;flex-direction:column;border-top:1px solid var(--ne-border,#d1d5db);background:var(--ne-surface,#f8fafc);padding-bottom:max(0px,calc(env(safe-area-inset-bottom,0px) - var(--ne-keyboard,0px)))}
+.najm-editor .ne-dock :is(.ne-dock-head,.ne-dock-tools){display:flex;align-items:center;gap:4px;padding:2px 8px;flex-wrap:nowrap}
+.najm-editor .ne-dock .ne-dock-head{border-bottom:1px solid var(--ne-border,#d1d5db)}
+.najm-editor .ne-dock .ne-dock-head .ne-tab-list{height:44px;margin:0;margin-inline-end:auto;max-width:45%}
+.najm-editor .ne-dock .ne-dock-tools{justify-content:space-between}
+.najm-editor .ne-dock :is(button,select){min-width:44px;height:44px}
+.najm-editor .ne-dock .ne-dock-tools select{min-width:64px;height:44px;padding:0 4px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-field,var(--ne-paper,#fff));color:inherit;font:inherit}
+.najm-editor .ne-dock .ne-insert{display:inline-flex;gap:4px;padding:0 10px;font-weight:600}
+.najm-editor .ne-choice{position:relative;display:inline-flex}
+.najm-editor .ne-dock .ne-choice>button{display:inline-flex;align-items:center;gap:0;padding:0 4px}
+.najm-editor .ne-choices{position:absolute;bottom:calc(100% + 6px);inset-inline-start:50%;translate:-50% 0;z-index:5;display:flex;gap:2px;padding:4px;border:1px solid var(--ne-border,#d1d5db);border-radius:8px;background:var(--ne-surface,#fff);box-shadow:0 6px 20px rgb(0 0 0 / .16)}
+.najm-editor[dir=rtl] .ne-choices{translate:50% 0}
+.najm-editor .ne-dock .ne-drawer{display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;padding:0;max-height:min(360px,calc((100vh - var(--ne-keyboard,0px)) * .45));border-bottom:1px solid var(--ne-border,#d1d5db);box-shadow:0 -6px 20px rgb(0 0 0 / .08)}
+.najm-editor .ne-drawer-head{display:flex;align-items:center;gap:8px;padding:4px 8px}
+.najm-editor .ne-drawer-head>[role=tablist]{display:flex;flex:1;gap:4px}
+.najm-editor .ne-drawer-head [role=tab]{flex:1;padding:0 8px;border-radius:8px;font-weight:600}
+.najm-editor .ne-drawer-head [role=tab][aria-selected=true]{background:color-mix(in srgb,var(--ne-accent,#2563eb) 14%,transparent);color:var(--ne-accent,#2563eb)}
+.najm-editor .ne-drawer-head>strong{flex:1}
+.najm-editor .ne-scope{margin:0;padding:0 12px 4px;color:var(--ne-muted,#64748b);font-size:13px}
+.najm-editor .ne-scope[data-whole]{color:#b45309;font-weight:600}
+.najm-editor .ne-drawer-body{overflow:auto;overscroll-behavior:contain;padding:0 8px 8px}
+.najm-editor .ne-drawer-body h3{margin:8px 4px 2px;font-size:12px;font-weight:600;color:var(--ne-muted,#64748b)}
+.najm-editor .ne-drawer-body .ne-line{display:flex;flex-wrap:wrap;align-items:center;gap:4px;padding:2px 0}
+.najm-editor .ne-drawer-body .ne-combo{height:44px}
+.najm-editor .ne-drawer-body .ne-tiles button{height:56px}
+/* A table wider than a phone scrolls inside itself; its cells keep their order and what is joined. */
+.najm-editor .ne-sheet[data-view=flow] .ne-table{overflow-x:auto;overscroll-behavior-x:contain}
+.najm-editor .ne-sheet[data-view=flow] .ne-table>table{min-width:calc(var(--ne-columns,1) * 5.5em)}
 .najm-editor[data-layout=fill]>.ne-desk{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding-top:12px}
 .najm-editor[data-layout=fill]>.ne-ribbon{flex:none;border-inline:0;border-top:0}
 .najm-editor .ne-status{display:flex;flex:none;align-items:center;gap:4px 16px;min-height:30px;padding:0 10px;background:var(--ne-surface,#f8fafc);border-top:1px solid var(--ne-border,#d1d5db);font-size:12px;white-space:nowrap;overflow:hidden}

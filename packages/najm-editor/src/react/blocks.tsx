@@ -125,7 +125,7 @@ export const TableView = memo(function TableView({ block, host, words, options, 
       formats={formats[row]} pictures={pictures[row]} host={host} words={words} options={options} editing={editing} placedIn={at?.row === row ? at.column : -1} placed={at?.row === row ? placed : 0} stretched={crossed(row)} />
   );
   return (
-    <div className="ne-table" data-block={id} style={shift?.push === undefined ? undefined : { marginTop: shift.push }}>
+    <div className="ne-table" data-block={id} style={{ ['--ne-columns' as string]: align.length, ...(shift?.push === undefined ? {} : { marginTop: shift.push }) }}>
       <table data-borders={borders}>
         <colgroup>{align.map((_, column) => <col key={column} style={{ width: `${widths?.[column] ?? 100 / align.length}%` }} />)}</colgroup>
         {header && <thead>{line(rows[0], 0)}</thead>}

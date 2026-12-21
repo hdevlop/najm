@@ -25,6 +25,7 @@ import { messagesFor, type EditorMessages } from './messages';
 import { PageDialog } from './PageDialog';
 import { NDocumentPages, PageBands, PageMeasure, sheetSizes, typeOf, type BlockWords, type NDocumentPagesHandle, type NDocumentPagesProps, type PageDecoration, type PageLayout } from './Pages';
 import { PasteDialog } from './PasteDialog';
+import { useKeepInSight, useKeyboardInset, useViewAnchor } from './phone';
 import { PrintDialog } from './PrintDialog';
 import { usePointerSelection } from './range';
 import { RangeField } from './RangeField';
@@ -218,6 +219,11 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   messagesRef.current = messages;
   const setup = useMemo(() => setUpExtensions(extensions, host), [extensions, host]);
   const ribbonHandle = useRef<RibbonHandle>(null);
+  // On a phone, the ribbon's tools at the foot of the editor, over the keyboard: found once drawn.
+  const [dock, setDock] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => { const found = root.current?.querySelector<HTMLElement>(':scope > .ne-ribbon > .ne-docked') ?? null; if (found !== dock) setDock(found); });
+  const keepInSight = useKeepInSight(root, sheet, dock);
+  useKeyboardInset(root, keepInSight);
   // One for each block, the same from one draw to the next.
   const [updates] = useState(() => new Map<string, ExtensionViewProps['update']>());
   const updateOf = (blockId: string) => {
@@ -380,6 +386,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const onLaid = useCallback((next: Laid) => setLaid((now) => (now?.stamp === next.stamp ? now : next)), []);
   const pages = paged && right ? laid : null;
   session.pages = pages?.pages.length ?? null;
+  useViewAnchor(sheet, paged, pages?.stamp);
   // The places to write may stand a hair off the copy that was measured: put right once drawn, before it is seen.
   const [straight, setStraight] = useState<{ of: Laid; laid: Laid } | null>(null);
   useLayoutEffect(() => { if (pages && straight?.of !== pages && sheet.current) setStraight({ of: pages, laid: straighten(sheet.current, pages) }); }, [pages, straight]);
@@ -591,7 +598,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const copying = permissions?.copy === false ? { onCopyCapture: refuse, onCutCapture: refuse, onDragStartCapture: refuse } : {};
   const printable = permissions?.print !== false;
   const bar = typeof toolbar === 'function' ? toolbar(state, commands) : !toolbar || readOnly ? null : ribbon
-    ? <Ribbon state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={ownTools} home={home} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end } : {})} />
+    ? <Ribbon state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={ownTools} home={home} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end, below: ribbon.below } : {})} />
     : <Toolbar state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={Array.from(setup.byType.values()).flatMap(({ tools = [] }) => tools.filter((tool) => tool.tab !== 'selected').map(toolItem))} />;
   const { selected, table } = state;
   const taken = isCellSelection(selection) && table ? `${messages.cells} ${table.cells.rows} × ${table.cells.columns}` : selected && (['paragraphs', 'tables', 'pictures', 'others'] as const).flatMap((kind) => (selected[kind] ? [`${messages[kind]} ${selected[kind]}`] : [])).join(', ');

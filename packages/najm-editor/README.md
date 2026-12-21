@@ -83,7 +83,7 @@ receives the next one with what was done (`operation`, `base`, `selection`).
 | `permissions` | `{ copy: false }` refuses copying, cutting and dragging out. `{ print: false }` takes the print button away and leaves Ctrl+P to the browser. |
 | `locale`, `messages` | The editor's own words: `en`, `fr`, `ar` or `es`, and your own for any of them. Apart from the document's `language` and each paragraph's direction. |
 | `toolbar` | `false` for none, or a function of `(state, commands)` drawing yours. |
-| `ribbon` | A word processor's ribbon in place of the small bar, `{ folded: true }` to start with its tabs only, and `start`, `title` and `end` for your own things on the line of its tabs. |
+| `ribbon` | A word processor's ribbon in place of the small bar, `{ folded: true }` to start with its tabs only, `start`, `title` and `end` for your own things on the line of its tabs, and `below` for a line of yours under it (Writing and A4 preview on a phone). |
 | `layout` | `'fill'`: as tall as the room you give it, the tools and status bar staying while the pages alone scroll. `'page'` (by default): as tall as the document. |
 | `status` | A status bar at the foot: the page in sight out of how many and the document's language, with `{ start, end }` for your own things. |
 | `extensions` | How the host's own blocks are drawn and the tools they add (below). Keep the same list between renders. |
@@ -230,8 +230,19 @@ a picture or a block of the host's is selected. The small bar stays the default.
   or a font not offered. Enter sets once, Escape leaves it as it was, and the
   words get the keyboard back. Words in a cell keep Home; the table's tab is
   offered beside it.
-- **Narrower**, groups are put away in a menu each, the least used first. Under
-  600 pixels it is one row of tools, taken sideways, under a list of its tabs.
+- **Narrower**, groups are put away in a menu each, the least used first.
+- **On a phone** (under 600 pixels), the line of the tabs keeps your things and
+  the document's name, and the tools go to the foot of the editor, over the
+  keyboard: a list of the tabs, undo, redo and Insert over bold, italic,
+  underline, the size, alignment, lists and More, each a finger wide. More
+  opens a sheet in three parts, Text, Paragraph and Page, each saying what it
+  changes (the words selected, what is typed next, the paragraphs, the whole
+  document) before it is changed. The line written stays in sight over the
+  tools when the keyboard opens, a sheet opens or the phone turns. For one
+  column to write in and the A4 pages to look at, give `view="flow"` or
+  `view="pages"` from a switch of yours (`below`): the editor comes back to the
+  same place, and changing the view changes nothing in the document. A table
+  wider than the screen scrolls inside itself.
 - **A writing screen.** With `layout="fill"` in a box as tall as the window,
   your own things on the line of the tabs and a status bar, the tools never
   scroll out of reach:

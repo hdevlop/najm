@@ -208,7 +208,11 @@ export function usePointerSelection(session: EditorSession, sheet: RefObject<HTM
         if (cell && there.cell) { session.selectCells(there.point.blockId, cell, there.cell); session.touching = true; return; }
         session.touching = false;
       }
-      if (event.target.closest('[data-ne-field]')) return;
+      // In a field the browser puts the caret itself; when it did not (a tap on an empty line of a
+      // cell, the keyboard left on what was selected before), the editor does.
+      const field = event.target.closest('[data-ne-field]');
+      const caret = view.getSelection()?.focusNode;
+      if (field && caret && field.contains(caret)) return;
       const place = rangeIn(blocks, collapsed(there.point));
       if (there.cell) {
         const { point: { blockId }, cell, picture } = there;

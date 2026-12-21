@@ -75,7 +75,10 @@ export function Handles({ session, sheet, active }: { session: EditorSession; sh
     if (!on || typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(() => again.current());
     observer.observe(on);
-    return () => observer.disconnect();
+    // A wide table scrolled sideways inside itself.
+    const scrolled = () => again.current();
+    on.addEventListener('scroll', scrolled, { capture: true, passive: true });
+    return () => { observer.disconnect(); on.removeEventListener('scroll', scrolled, true); };
   }, [sheet, active]);
 
   // A mouse takes the lines of any table, and a picture itself, with no handle.
