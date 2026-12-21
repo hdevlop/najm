@@ -39,14 +39,14 @@ type Theme = 'charcoal' | 'light';
 const WORDS: Record<Locale, {
   back: string; file: string; name: string; print: string;
   saved: string; saving: string; dirty: string; failed: string; retry: string; theme: string; charcoal: string; light: string;
-  zoom: string; fit: string; language: string; untitled: string; sampleTitle: string; subtitle: string; instruction: string;
+  language: string; untitled: string; sampleTitle: string; subtitle: string; instruction: string;
   writing: string; preview: string; more: string;
   newDoc: string; openWord: string; saveNow: string; saveCopy: string; sampleTemplate: string; word: WordWords;
 }> = {
   fr: {
     back: 'Retour', file: 'Fichier', name: 'Nom du document', print: 'Imprimer',
     saved: 'Enregistré', saving: 'Enregistrement…', dirty: 'Modifié', failed: 'Échec de l’enregistrement', retry: 'Réessayer', theme: 'Thème', charcoal: 'Sombre', light: 'Clair',
-    zoom: 'Zoom', fit: 'Ajuster', language: 'Langue de l’interface', untitled: 'Sans titre', sampleTitle: 'Mathématiques · 6e A', subtitle: 'Sous-titre', instruction: 'Consigne',
+    language: 'Langue de l’interface', untitled: 'Sans titre', sampleTitle: 'Mathématiques · 6e A', subtitle: 'Sous-titre', instruction: 'Consigne',
     writing: 'Écriture', preview: 'Aperçu A4', more: 'Plus',
     newDoc: 'Nouveau document', openWord: 'Ouvrir un fichier Word…', saveNow: 'Enregistrer maintenant', saveCopy: 'Enregistrer une copie Word', sampleTemplate: 'Devoir bilingue (exemple)',
     word: { reading: 'Lecture du fichier Word…', writingWord: 'Écriture du fichier Word…', stop: 'Arrêter', openTitle: 'Ouvrir', replace: 'Remplacer le document', insertHere: 'Insérer au curseur', cancel: 'Annuler', nothingLost: 'Rien n’est perdu.', lost: 'Laissé de côté', toCheck: 'À vérifier', kept: 'Conservé autrement', replaced: 'Document remplacé. Ctrl+Z rétablit le précédent.', inserted: 'Inséré. Ctrl+Z l’enlève.', notTaken: 'Le document ne l’a pas accepté : cliquez où il doit aller.', incomplete: 'La copie Word sera sans :', pictures: 'image(s)', blocks: 'bloc(s)', saveWithout: 'Enregistrer sans eux', savedCopy: 'Copie Word enregistrée.', failed: { legacy: 'C’est un ancien fichier Word (.doc) : ouvrez-le dans Word et enregistrez-le en .docx.', encrypted: 'Ce fichier est protégé par un mot de passe.', notDocx: 'Ce fichier n’est pas un document Word (.docx).', damaged: 'Ce fichier est endommagé.', tooLarge: 'Ce fichier est trop volumineux.', empty: 'Ce fichier ne contient rien à ouvrir.', other: 'Ce fichier n’a pas pu être lu. Votre document n’a pas changé.' } },
@@ -54,7 +54,7 @@ const WORDS: Record<Locale, {
   ar: {
     back: 'رجوع', file: 'ملف', name: 'اسم المستند', print: 'طباعة',
     saved: 'تم الحفظ', saving: 'جارٍ الحفظ…', dirty: 'معدَّل', failed: 'تعذّر الحفظ', retry: 'إعادة المحاولة', theme: 'المظهر', charcoal: 'داكن', light: 'فاتح',
-    zoom: 'التكبير', fit: 'ملاءمة', language: 'لغة الواجهة', untitled: 'بدون عنوان', sampleTitle: 'الرياضيات · السادس أ', subtitle: 'عنوان فرعي', instruction: 'تعليمة',
+    language: 'لغة الواجهة', untitled: 'بدون عنوان', sampleTitle: 'الرياضيات · السادس أ', subtitle: 'عنوان فرعي', instruction: 'تعليمة',
     writing: 'الكتابة', preview: 'معاينة A4', more: 'المزيد',
     newDoc: 'مستند جديد', openWord: 'فتح ملف Word…', saveNow: 'حفظ الآن', saveCopy: 'حفظ نسخة Word', sampleTemplate: 'فرض ثنائي اللغة (نموذج)',
     word: { reading: 'قراءة ملف Word…', writingWord: 'كتابة ملف Word…', stop: 'إيقاف', openTitle: 'فتح', replace: 'استبدال المستند', insertHere: 'إدراج عند المؤشر', cancel: 'إلغاء', nothingLost: 'لا يضيع شيء.', lost: 'متروك', toCheck: 'للتحقق', kept: 'محفوظ بطريقة أخرى', replaced: 'تم استبدال المستند. Ctrl+Z يعيد السابق.', inserted: 'تم الإدراج. Ctrl+Z يزيله.', notTaken: 'لم يقبله المستند: انقر حيث يجب أن يوضع.', incomplete: 'ستكون نسخة Word بدون:', pictures: 'صورة', blocks: 'كتلة', saveWithout: 'الحفظ بدونها', savedCopy: 'تم حفظ نسخة Word.', failed: { legacy: 'هذا ملف Word قديم (.doc): افتحه في Word واحفظه بصيغة .docx.', encrypted: 'هذا الملف محمي بكلمة مرور.', notDocx: 'هذا الملف ليس مستند Word (.docx).', damaged: 'هذا الملف تالف.', tooLarge: 'هذا الملف كبير جدا.', empty: 'لا يحتوي هذا الملف على شيء.', other: 'تعذّرت قراءة الملف. لم يتغيّر مستندك.' } },
@@ -62,7 +62,7 @@ const WORDS: Record<Locale, {
   en: {
     back: 'Back', file: 'File', name: 'Document name', print: 'Print',
     saved: 'Saved', saving: 'Saving…', dirty: 'Changed', failed: 'Could not save', retry: 'Try again', theme: 'Theme', charcoal: 'Dark', light: 'Light',
-    zoom: 'Zoom', fit: 'Fit', language: 'Interface language', untitled: 'Untitled', sampleTitle: 'Mathematics · Year 6 A', subtitle: 'Subtitle', instruction: 'Instruction',
+    language: 'Interface language', untitled: 'Untitled', sampleTitle: 'Mathematics · Year 6 A', subtitle: 'Subtitle', instruction: 'Instruction',
     writing: 'Writing', preview: 'A4 preview', more: 'More',
     newDoc: 'New document', openWord: 'Open a Word file…', saveNow: 'Save now', saveCopy: 'Save a Word copy', sampleTemplate: 'Bilingual test (sample)',
     word: { reading: 'Reading the Word file…', writingWord: 'Writing the Word file…', stop: 'Stop', openTitle: 'Open', replace: 'Replace the document', insertHere: 'Insert at the caret', cancel: 'Cancel', nothingLost: 'Nothing is lost.', lost: 'Left out', toCheck: 'To check', kept: 'Kept another way', replaced: 'Document replaced. Ctrl+Z brings back the previous one.', inserted: 'Inserted. Ctrl+Z takes it out.', notTaken: 'The document did not take it: click where it goes.', incomplete: 'The Word copy will be without:', pictures: 'picture(s)', blocks: 'block(s)', saveWithout: 'Save without them', savedCopy: 'Word copy saved.', failed: { legacy: 'This is an old Word file (.doc): open it in Word and save it as .docx.', encrypted: 'This file is protected by a password.', notDocx: 'This file is not a Word document (.docx).', damaged: 'This file is damaged.', tooLarge: 'This file is too large.', empty: 'This file holds nothing to open.', other: 'The file could not be read. Your document has not changed.' } },
@@ -70,7 +70,7 @@ const WORDS: Record<Locale, {
   es: {
     back: 'Volver', file: 'Archivo', name: 'Nombre del documento', print: 'Imprimir',
     saved: 'Guardado', saving: 'Guardando…', dirty: 'Modificado', failed: 'No se pudo guardar', retry: 'Reintentar', theme: 'Tema', charcoal: 'Oscuro', light: 'Claro',
-    zoom: 'Zoom', fit: 'Ajustar', language: 'Idioma de la interfaz', untitled: 'Sin título', sampleTitle: 'Matemáticas · 6.º A', subtitle: 'Subtítulo', instruction: 'Consigna',
+    language: 'Idioma de la interfaz', untitled: 'Sin título', sampleTitle: 'Matemáticas · 6.º A', subtitle: 'Subtítulo', instruction: 'Consigna',
     writing: 'Escritura', preview: 'Vista A4', more: 'Más',
     newDoc: 'Documento nuevo', openWord: 'Abrir un archivo de Word…', saveNow: 'Guardar ahora', saveCopy: 'Guardar una copia de Word', sampleTemplate: 'Examen bilingüe (ejemplo)',
     word: { reading: 'Leyendo el archivo de Word…', writingWord: 'Escribiendo el archivo de Word…', stop: 'Detener', openTitle: 'Abrir', replace: 'Reemplazar el documento', insertHere: 'Insertar en el cursor', cancel: 'Cancelar', nothingLost: 'No se pierde nada.', lost: 'Omitido', toCheck: 'Para revisar', kept: 'Conservado de otra forma', replaced: 'Documento reemplazado. Ctrl+Z recupera el anterior.', inserted: 'Insertado. Ctrl+Z lo quita.', notTaken: 'El documento no lo aceptó: haga clic donde debe ir.', incomplete: 'La copia de Word quedará sin:', pictures: 'imagen(es)', blocks: 'bloque(s)', saveWithout: 'Guardar sin ellos', savedCopy: 'Copia de Word guardada.', failed: { legacy: 'Es un archivo de Word antiguo (.doc): ábralo en Word y guárdelo como .docx.', encrypted: 'Este archivo está protegido con contraseña.', notDocx: 'Este archivo no es un documento de Word (.docx).', damaged: 'Este archivo está dañado.', tooLarge: 'Este archivo es demasiado grande.', empty: 'Este archivo no contiene nada que abrir.', other: 'No se pudo leer el archivo. Su documento no ha cambiado.' } },
@@ -101,7 +101,6 @@ const THEMES: Record<Theme, CSSProperties> = {
     '--ne-muted': '#6b7280', '--ne-field': '#ffffff', '--ne-accent': '#2563eb',
   } as CSSProperties,
 };
-const ZOOMS = [undefined, 0.75, 1, 1.25] as const;
 /** The fonts this page offers, each with what stands in for it where it is not installed. */
 const FONTS: FontStacks = {
   'Times New Roman': '"Times New Roman", Tinos, "Liberation Serif", serif',
@@ -161,7 +160,6 @@ const newId = () => `doc-${Date.now().toString(36)}`;
 export default function WritePage() {
   const [locale, setLocale] = useState<Locale>('fr');
   const [theme, setTheme] = useState<Theme>('charcoal');
-  const [zoom, setZoom] = useState<(typeof ZOOMS)[number]>(undefined);
   const [open, setOpen] = useState<Opened | null>(null);
   const words = WORDS[locale];
 
@@ -177,15 +175,14 @@ export default function WritePage() {
 
   if (!open) return <div className="fixed inset-0" style={{ background: THEMES[theme]['--ne-desk' as keyof CSSProperties] as string }} />;
   return (
-    <Writing key="writing" open={open} setOpen={setOpen} locale={locale} setLocale={setLocale} theme={theme} setTheme={setTheme} zoom={zoom} setZoom={setZoom} />
+    <Writing key="writing" open={open} setOpen={setOpen} locale={locale} setLocale={setLocale} theme={theme} setTheme={setTheme} />
   );
 }
 
-function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZoom }: {
+function Writing({ open, setOpen, locale, setLocale, theme, setTheme }: {
   open: Opened;
   setOpen: (open: Opened) => void;
   locale: Locale; setLocale: (locale: Locale) => void; theme: Theme; setTheme: (theme: Theme) => void;
-  zoom: (typeof ZOOMS)[number]; setZoom: (zoom: (typeof ZOOMS)[number]) => void;
 }) {
   const words = WORDS[locale];
   const styles = useMemo(() => stylesOf(words), [words]);
@@ -389,7 +386,6 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
         locale={locale}
         layout="fill"
         view={narrow ? (preview ? 'pages' : 'flow') : 'auto'}
-        zoom={narrow ? undefined : zoom}
         title={title}
         fonts={FONTS}
         styles={styles}
@@ -412,7 +408,7 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
             <>
               <span role="status" className="px-2 text-xs opacity-80">{saying}</span>
               {failed && <button type="button" onClick={() => void keep()}>{words.retry}</button>}
-              {!narrow && <button type="button" aria-label={words.print} title={words.print} onClick={() => void editor.current?.print()}>{words.print}</button>}
+              {!narrow && <button type="button" aria-label={words.print} title={words.print} onClick={() => void editor.current?.print({ preview: true })}>{words.print}</button>}
               {narrow && fileMenu}
             </>
           ),
@@ -422,12 +418,6 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
         status={narrow ? false : {
           end: (
             <>
-              <label className="flex items-center gap-1">
-                <span>{words.zoom}</span>
-                <select className={control} value={String(zoom ?? 'fit')} onChange={(event) => setZoom(event.target.value === 'fit' ? undefined : Number(event.target.value) as (typeof ZOOMS)[number])}>
-                  {ZOOMS.map((each) => <option key={String(each ?? 'fit')} value={String(each ?? 'fit')}>{each === undefined ? words.fit : `${Math.round(each * 100)} %`}</option>)}
-                </select>
-              </label>
               {settings}
             </>
           ),

@@ -2037,7 +2037,7 @@ const active = () => page.evaluate(() => { const item = document.activeElement!;
 
 await check('the ribbon: tabs, two rows of groups, keys, and a tab for what is selected', async () => {
   await show({ a: { value: sample(), ribbon: true } });
-  assert.deepEqual(await tabs(), ['Home*', 'Insert', 'Layout', 'Review']);
+  assert.deepEqual(await tabs(), ['Home*', 'Insert', 'Layout', 'Review', 'View']);
   assert.equal(await page.locator('#a .ne-tools').count(), 0, 'the bottom bar is the contextual tabs');
   assert.deepEqual(await ribbon().locator('.ne-group-name').allInnerTexts(), ['History', 'Clipboard', 'Font', 'Paragraph', 'Styles', 'Editing']);
   await focus('p2', 0, 4);
@@ -2047,10 +2047,10 @@ await check('the ribbon: tabs, two rows of groups, keys, and a tab for what is s
   await page.keyboard.press('Alt+F10');
   assert.equal(await active(), 'tab');
   await page.keyboard.press('ArrowRight');
-  assert.deepEqual([await tabs(), await page.evaluate(() => document.activeElement!.textContent)], [['Home', 'Insert*', 'Layout', 'Review'], 'Insert']);
+  assert.deepEqual([await tabs(), await page.evaluate(() => document.activeElement!.textContent)], [['Home', 'Insert*', 'Layout', 'Review', 'View'], 'Insert']);
   await page.keyboard.press('End');
   await page.keyboard.press('ArrowRight');
-  assert.deepEqual(await tabs(), ['Home*', 'Insert', 'Layout', 'Review'], 'round to the first');
+  assert.deepEqual(await tabs(), ['Home*', 'Insert', 'Layout', 'Review', 'View'], 'round to the first');
   await page.keyboard.press('ArrowDown');
   assert.equal(await active(), 'Undo');
   await page.keyboard.press('ArrowRight');
@@ -2059,13 +2059,13 @@ await check('the ribbon: tabs, two rows of groups, keys, and a tab for what is s
   assert.deepEqual([await focused(), await at()], ['a', ['p2', 0, 4]]);
   // What is selected brings its tab, and takes it away.
   await select({ blockId: 'grid', cells: { row: 1, column: 0, rows: 1, columns: 2 } });
-  assert.deepEqual(await tabs(), ['Home', 'Insert', 'Layout', 'Review', 'Table*']);
+  assert.deepEqual(await tabs(), ['Home', 'Insert', 'Layout', 'Review', 'View', 'Table*']);
   await tool('Add a row below').click();
   assert.equal((await block<TableBlock>('grid')).rows.length, 3);
   await select({ anchor: { blockId: 'logo', whole: true }, focus: { blockId: 'logo', whole: true } });
-  assert.deepEqual(await tabs(), ['Home', 'Insert', 'Layout', 'Review', 'Picture*']);
+  assert.deepEqual(await tabs(), ['Home', 'Insert', 'Layout', 'Review', 'View', 'Picture*']);
   await focus('p2', 1);
-  assert.deepEqual(await tabs(), ['Home*', 'Insert', 'Layout', 'Review']);
+  assert.deepEqual(await tabs(), ['Home*', 'Insert', 'Layout', 'Review', 'View']);
   // Folded, a tab shows its tools over the page for a moment.
   await page.keyboard.press('Control+F1');
   assert.equal(await ribbon().locator('.ne-panel').count(), 0);
@@ -2084,7 +2084,7 @@ await check('the ribbon puts away groups for want of room, and is one row on a p
   await show({ a: { value: sample(), ribbon: true }, b: { value: sample(), ribbon: true, readOnly: true } });
   assert.equal(await ribbon('b').count(), 0, 'nothing to write, no ribbon');
   await show({ a: { value: sample(), ribbon: true, locale: 'ar' } });
-  assert.deepEqual(await tabs(), ['الرئيسية*', 'إدراج', 'تخطيط', 'مراجعة']);
+  assert.deepEqual(await tabs(), ['الرئيسية*', 'إدراج', 'تخطيط', 'مراجعة', 'عرض']);
   await focus('p2', 1);
   await select({ blockId: 'grid', cells: { row: 1, column: 0, rows: 1, columns: 1 } });
   await page.setViewportSize({ width: 640, height: 900 });
@@ -2141,9 +2141,9 @@ await check('two ribbons, French and Arabic: each tab names the panel shown in i
   assert.deepEqual([now.a.selected, now.a.label, now.a.seen, now.a.dangling], ['Accueil', 'Accueil', true, 0], JSON.stringify(now.a));
   assert.deepEqual([now.b.selected, now.b.label, now.b.seen, now.b.dangling], ['الرئيسية', 'الرئيسية', true, 0], JSON.stringify(now.b));
   await ribbon('b').getByRole('tab', { name: 'إدراج' }).click();
-  await ribbon('a').getByRole('tab', { name: 'Disposition' }).click();
+  await ribbon('a').getByRole('tab', { name: 'Mise en page' }).click();
   now = await both();
-  assert.deepEqual([now.a.selected, now.a.label, now.a.dangling, now.b.selected, now.b.label, now.b.dangling], ['Disposition', 'Disposition', 0, 'إدراج', 'إدراج', 0], JSON.stringify(now));
+  assert.deepEqual([now.a.selected, now.a.label, now.a.dangling, now.b.selected, now.b.label, now.b.dangling], ['Mise en page', 'Mise en page', 0, 'إدراج', 'إدراج', 0], JSON.stringify(now));
   // Folded, there is no panel, and no tab says there is one.
   await ribbon('a').getByRole('button', { name: 'Réduire le ruban' }).click();
   now = await both();
@@ -2704,6 +2704,227 @@ await check('Review: find and replace from its tab and by Ctrl+F and Ctrl+H, the
   assert.deepEqual(await page.evaluate(() => window.page.places.a.ran), ['check:points']);
 });
 
+await check('Layout: margins, orientation, size and page numbers said exactly, each one step undone; the dialog for others; header and footer by a double click', async () => {
+  await show({ a: { value: report(), ribbon: true, status: true } });
+  await paged(6);
+  await focus('t1', 2);
+  await ribbon().getByRole('tab', { name: 'Layout' }).click();
+  assert.deepEqual(await ribbon().locator('.ne-group-name').allInnerTexts(), ['History', 'Page', 'Header and footer', 'Print']);
+  const menu = page.locator('.ne-ways-menu');
+  const choices = () => menu.locator('[role=menuitemradio]').evaluateAll((items) => items.map((item) => `${item.getAttribute('aria-checked') === 'true' ? '✓' : ''}${item.querySelector('span:not(.ne-check)')!.textContent}`));
+  // Its own margins, 25 and 20 mm: none of Word's is checked, and each says its sizes.
+  await tool('Margins').click();
+  assert.deepEqual(await choices(), ['Normal25 mm on each side', 'Narrow12.7 mm on each side', 'ModerateTop 25.4, bottom 25.4, left 19.1, right 19.1 mm', 'WideTop 25.4, bottom 25.4, left 50.8, right 50.8 mm']);
+  await menu.getByRole('menuitemradio', { name: /Narrow/u }).click();
+  assert.deepEqual((await valueOf()).page.margins, { top: 12.7, right: 12.7, bottom: 12.7, left: 12.7 });
+  await tool('Margins').click();
+  assert.equal((await choices())[1], '✓Narrow12.7 mm on each side');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await valueOf()).page.margins, { top: 25, right: 20, bottom: 25, left: 20 });
+  // By the keys: the menu opens on what is checked.
+  await tool('Orientation').focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('data-key')), 'portrait');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  assert.equal((await valueOf()).page.orientation, 'landscape');
+  await paged();
+  await page.keyboard.press('Control+z');
+  assert.equal((await valueOf()).page.orientation, 'portrait');
+  await tool('Size').click();
+  assert.deepEqual(await choices(), ['✓A4210 × 297 mm', 'A5148 × 210 mm', 'Letter215.9 × 279.4 mm']);
+  await menu.getByRole('menuitem', { name: 'More paper sizes…' }).click();
+  const dialog = page.locator('#a dialog[open]');
+  assert.equal(await dialog.locator('p').first().innerText(), 'Page setup');
+  await page.keyboard.press('Escape');
+  await tool('Page numbers').click();
+  await menu.getByRole('menuitemradio', { name: '1', exact: true }).click();
+  assert.equal((await valueOf()).page.numbers, 'number');
+  await page.keyboard.press('Control+z');
+  // The top of the second page, and the foot of the first, twice clicked: their lines in the dialog.
+  await paged(6);
+  const sheetAt = (y: 'top' | 'foot', index: number) => page.evaluate(([where, at]) => {
+    const sheet = document.querySelector('#a .ne-sheet')!.getBoundingClientRect();
+    const place = window.page.places.a.layouts.at(-1)!;
+    const edge = document.querySelectorAll('#a .ne-bands .ne-edge')[at] as HTMLElement;
+    edge.scrollIntoView({ block: where === 'top' ? 'start' : 'end' });
+    window.scrollBy(0, where === 'top' ? -200 : 200);
+    const box = edge.getBoundingClientRect();
+    void place;
+    return { x: sheet.left + sheet.width / 2, y: where === 'top' ? box.top + 30 : box.bottom - 30 };
+  }, [y, index] as const);
+  let spot = await sheetAt('top', 1);
+  await page.mouse.dblclick(spot.x, spot.y);
+  assert.equal(await page.evaluate(() => document.activeElement?.closest('label')?.firstChild?.textContent), 'Line at the top');
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('Devoir surveillé');
+  await page.keyboard.press('Enter');
+  assert.equal((await valueOf()).page.header, 'Devoir surveillé');
+  spot = await sheetAt('foot', 0);
+  await page.mouse.dblclick(spot.x, spot.y);
+  assert.equal(await page.evaluate(() => document.activeElement?.closest('label')?.firstChild?.textContent), 'Line at the foot');
+  await page.keyboard.press('Escape');
+  assert.equal(await dialog.count(), 0);
+  // Read only: a double click opens nothing.
+  await show({ a: { value: report(), readOnly: true } });
+  await paged(6);
+  spot = await sheetAt('top', 1);
+  await page.mouse.dblclick(spot.x, spot.y);
+  assert.equal(await dialog.count(), 0);
+});
+
+await check('View: pages or writing, zoom by steps, 100%, page width, one page and the status bar; the same blocks on the same pages at every zoom; the ruler; focus mode and back by Escape', async () => {
+  await show({ a: { value: report(), ribbon: true, status: true, layout: 'fill', height: 640 } });
+  await paged(6);
+  const { pages } = await layoutOf();
+  await focus('t1', 3);
+  await ribbon().getByRole('tab', { name: 'View', exact: true }).click();
+  assert.deepEqual(await ribbon().locator('.ne-group-name').allInnerTexts(), ['Views', 'Zoom', 'Show', 'Focus']);
+  const scaleOf = () => page.evaluate(() => { const board = document.querySelector<HTMLElement>('#a .ne-board')!; return Math.round(board.getBoundingClientRect().width / board.offsetWidth * 100); });
+  const percent = () => page.locator('#a .ne-zoom .ne-percent').innerText();
+  // Where each block is drawn, on which sheet: the same at every zoom.
+  const sheetsOf = () => page.evaluate(() => {
+    const sheet = document.querySelector('#a .ne-sheet')!;
+    const scale = sheet.getBoundingClientRect().width / (sheet as HTMLElement).offsetWidth;
+    const edges = [...document.querySelectorAll('#a .ne-bands .ne-edge')].map((edge) => (edge as HTMLElement).offsetTop);
+    return [...sheet.querySelectorAll(':scope > [data-block]')].map((block) => {
+      const top = (block.getBoundingClientRect().top - sheet.getBoundingClientRect().top) / scale;
+      return `${(block as HTMLElement).dataset.block}:${edges.filter((edge) => edge <= top + 1).length}`;
+    });
+  });
+  const first = await sheetsOf();
+  await tool('100%').click();
+  assert.deepEqual([await scaleOf(), await percent()], [100, '100 %']);
+  await tool('Zoom out').click();
+  await tool('Zoom out').click();
+  assert.deepEqual([await scaleOf(), await percent()], [80, '80 %']);
+  await settled();
+  assert.deepEqual([await sheetsOf(), (await layoutOf()).pages], [first, pages], 'the same pages at 80 %');
+  await page.locator('#a .ne-zoom input[type=range]').fill('150');
+  assert.deepEqual([await scaleOf(), await percent()], [150, '150 %']);
+  await settled();
+  assert.deepEqual([await sheetsOf(), (await layoutOf()).pages], [first, pages], 'the same pages at 150 %');
+  // One page: a whole sheet in the room the pages scroll in.
+  await tool('One page').click();
+  assert.equal(await page.evaluate(() => {
+    const desk = document.querySelector('#a .ne-desk')!.getBoundingClientRect();
+    const edge = document.querySelector('#a .ne-bands .ne-edge')!.getBoundingClientRect();
+    return edge.height <= desk.height && edge.width <= desk.width;
+  }), true);
+  // Back to the page's width from the status bar.
+  await page.locator('#a .ne-zoom .ne-percent').click();
+  assert.equal(await tool('Page width').getAttribute('aria-pressed'), 'true');
+  // The writing view, and back.
+  await tool('Writing').click();
+  assert.equal(await page.locator('#a .ne-sheet').getAttribute('data-view'), 'flow');
+  assert.equal(await tool('Ruler').isDisabled(), true);
+  await tool('Pages').click();
+  await paged(6);
+  // The ruler: the sheet's width, its margins said.
+  await tool('Ruler').click();
+  const ruler = page.locator('#a .ne-ruler');
+  assert.equal(await ruler.getAttribute('aria-label'), 'Ruler: writing 170 mm wide, margins of 20 mm and 20 mm');
+  assert.ok(Math.abs((await ruler.boundingBox())!.width - (await page.locator('#a .ne-board').boundingBox())!.width) <= 3);
+  assert.equal(await ruler.locator('.ne-cm').count(), 21);
+  assert.deepEqual(await valueOf(), report(), 'nothing in the View tab changes the document');
+  // Focus: the tools and the status bar away, the words still written; Escape brings them back.
+  await focus('t1', 3);
+  await ribbon().getByRole('tab', { name: 'View', exact: true }).click();
+  await tool('Focus').click();
+  assert.deepEqual([await ribbon().isVisible(), await page.locator('#a .ne-status').isVisible(), await page.locator('#a .ne-leave-focus').isVisible(), await focused()], [false, false, true, 'a']);
+  await page.keyboard.type('X');
+  assert.match(textOfBlock(await block('t1')), /^ComXpte/u);
+  await page.keyboard.press('Escape');
+  // Back as it was: the View tab still chosen.
+  assert.deepEqual([await ribbon().isVisible(), await page.locator('#a .ne-status').isVisible(), await focused(), await ribbon().getByRole('tab', { name: 'View', exact: true }).getAttribute('aria-selected')], [true, true, 'a', 'true']);
+  await tool('Focus').click();
+  await page.locator('#a .ne-leave-focus').click();
+  assert.deepEqual([await ribbon().isVisible(), await page.evaluate(() => window.page.places.a.ran)], [true, ['focus:true', 'focus:false', 'focus:true', 'focus:false']]);
+});
+
+await check('Navigation: the headings, the words looked for and the host’s lines each go to their place; closing puts the caret back', async () => {
+  const value = doc([
+    text('a1', ['Exercice 1', 'Calculez la somme.'], { layout: [{ index: 0, title: true }] }),
+    text('a2', ['Exercice 2', 'Trouvez le mot caché.'], { layout: [{ index: 0, title: true }] }),
+    { id: 'g', kind: 'table', header: false, align: ['left', 'left'], rows: [['un mot', 'deux']] },
+  ]);
+  const groups = [{ key: 'check', label: 'To check', items: [{ key: 'q2', label: 'Exercise 2 has no points', detail: 'Exercice 2', blockId: 'a2', tone: 'warning' as const }] }];
+  await show({ a: { value, ribbon: true, outline: { groups } } });
+  await focus('a1', 3);
+  await ribbon().getByRole('tab', { name: 'View', exact: true }).click();
+  await tool('Navigation').click();
+  const pane = page.locator('#a .ne-outline');
+  assert.deepEqual(await pane.locator('section').evaluateAll((all) => all.map((section) => `${section.getAttribute('aria-label')}: ${[...section.querySelectorAll('li')].map((item) => (item as HTMLElement).innerText.replace(/\s+/gu, ' ')).join(' | ')}`)),
+    ['Headings: Exercice 1 | Exercice 2', 'To check: Exercise 2 has no points Exercice 2']);
+  await pane.getByRole('button', { name: 'Exercice 2', exact: true }).click();
+  assert.deepEqual([await focused(), (await stateOf()).selection], ['a', { blockId: 'a2', start: 0, end: 0 }]);
+  await pane.getByRole('searchbox').fill('mot');
+  assert.deepEqual(await pane.locator('section[aria-label=Results] li').allInnerTexts(), ['Trouvez le mot caché.', 'un mot']);
+  await pane.locator('section[aria-label=Results] li button').nth(1).click();
+  assert.deepEqual([await focused(), await selected()], ['a', 'mot']);
+  await pane.getByRole('button', { name: /no points/u }).click();
+  assert.deepEqual((await stateOf()).selection, { blockId: 'a2', start: 0, end: 0 });
+  // Escape in the pane closes it, the caret where it was.
+  await focus('a1', 5);
+  await pane.getByRole('searchbox').focus();
+  await page.keyboard.press('Escape');
+  assert.deepEqual([await pane.count(), await focused(), (await stateOf()).selection], [0, 'a', { blockId: 'a1', start: 5, end: 5 }]);
+  // Offered or not by the host.
+  await show({ a: { value, ribbon: true, outline: false } });
+  await ribbon().getByRole('tab', { name: 'View', exact: true }).click();
+  assert.equal(await tool('Navigation').count(), 0);
+});
+
+await check('Print: a preview with its pages counted and what they are; what was asked is printed, the copy or the key, whatever is shown meanwhile; problems said first', async () => {
+  const pupil = doc([text('p', ['Copie de l’élève', 'Question 1 : …'])]);
+  const key = doc([text('p', ['Corrigé', 'Question 1 : la réponse est 42'])]);
+  const words = (html: string) => page.evaluate((whole) => new DOMParser().parseFromString(whole, 'text/html').body.textContent ?? '', html);
+  const answer = () => page.waitForFunction(() => (window as unknown as { answer?: unknown }).answer !== undefined).then(() => page.evaluate(() => (window as unknown as { answer?: unknown }).answer));
+  const ask = (copy: 'pupil' | 'key') => page.evaluate(([which, one]) => { const own = window as unknown as { answer?: unknown }; own.answer = undefined; void window.page.places.a.editor.print({ preview: true, document: JSON.parse(one), label: which === 'pupil' ? 'Copie de l’élève' : 'Corrigé' }).then((value) => { own.answer = value; }); }, [copy, JSON.stringify(copy === 'pupil' ? pupil : key)] as const);
+  await show({ a: { value: pupil, ribbon: true } });
+  const dialog = page.locator('#a dialog[open]');
+  // The pupil's copy asked for, the key shown at once.
+  await ask('pupil');
+  await dialog.locator('.ne-page').first().waitFor();
+  await page.evaluate((other) => window.page.places.a.set(JSON.parse(other)), JSON.stringify(key));
+  // Counted once laid out.
+  await page.waitForFunction(() => /1 page/u.test(document.querySelector('#a dialog[open] .ne-print-about')?.textContent ?? ''));
+  assert.match(await dialog.locator('.ne-print-about').innerText(), /Copie de l’élève\s+1 page/u);
+  assert.doesNotMatch(await dialog.locator('.ne-print-pages').innerText(), /42/u);
+  await dialog.getByRole('button', { name: 'Print', exact: true }).click();
+  assert.equal(await answer(), true);
+  let sent = await printed();
+  let body = await words(sent);
+  assert.ok(body.includes('Copie de l’élève') && !body.includes('42'), `the pupil’s copy, not the key: ${body.slice(0, 200)}`);
+  assert.doesNotMatch(sent.slice(sent.indexOf('<body')), /ne-ribbon|ne-toolbar|ne-status|ne-dialog|ne-print-about|contenteditable|ne-said/u);
+  // The other way: the key asked for, the pupil's copy shown.
+  await ask('key');
+  await dialog.locator('.ne-page').first().waitFor();
+  await page.evaluate((other) => window.page.places.a.set(JSON.parse(other)), JSON.stringify(pupil));
+  await dialog.getByRole('button', { name: 'Print', exact: true }).click();
+  assert.equal(await answer(), true);
+  body = await words(await printed());
+  assert.ok(body.includes('42') && !body.includes('Copie de l’élève'), `the key: ${body.slice(0, 200)}`);
+  // Ctrl+P with the ribbon: the document shown, previewed, counted; cancelled, nothing printed.
+  await show({ a: { value: report(), ribbon: true } });
+  await paged(6);
+  await focus('t1', 0);
+  await page.keyboard.press('Control+p');
+  await dialog.locator('.ne-page').first().waitFor();
+  await page.waitForFunction(() => /6 pages/u.test(document.querySelector('#a dialog[open] .ne-print-about')?.textContent ?? ''));
+  await page.keyboard.press('Escape');
+  assert.deepEqual([await dialog.count(), await page.evaluate(() => (window as unknown as { sent?: string }).sent)], [0, undefined]);
+  // What will not print as it should, said before anything is sent.
+  await show({ a: { value: doc([text('p', ['Avant']), { id: 'lost', kind: 'image', src: 'data:image/png;base64,AAAA', width: 20, ratio: 1, align: 'left' }]), ribbon: true } });
+  await page.evaluate(() => { const own = window as unknown as { answer?: unknown }; own.answer = undefined; void window.page.places.a.editor.print({ preview: true }).then((value) => { own.answer = value; }); });
+  await dialog.getByRole('alert').waitFor();
+  assert.deepEqual([await dialog.getByRole('alert').locator('li').allInnerTexts(), await page.evaluate(() => (window as unknown as { sent?: string }).sent)], [['A picture cannot be shown (page 1).'], undefined]);
+  await dialog.getByRole('button', { name: 'Print anyway' }).click();
+  assert.equal(await answer(), true);
+  await printed();
+});
+
 await check('a picture’s tab keeps its size, crop, wrap and moves together, taking it away apart; a table’s takes away last', async () => {
   await show({ a: { value: sample(), ribbon: true } });
   await select({ anchor: { blockId: 'logo', whole: true }, focus: { blockId: 'logo', whole: true } });
@@ -2795,7 +3016,7 @@ await check('a block of the host’s: drawn by it, changed as one step, with its
   assert.deepEqual(await valueOf(), boxes());
   // Selected, it shows its own field and tab: what is written there is one step.
   await box.click({ position: { x: 2, y: 2 } });
-  assert.deepEqual([(await stateOf()).extension, await tabs()], [{ blockId: 'box', type: 'sample.box', data: { label: 'total' } }, ['Home', 'Insert', 'Layout', 'Review', 'Box*']]);
+  assert.deepEqual([(await stateOf()).extension, await tabs()], [{ blockId: 'box', type: 'sample.box', data: { label: 'total' } }, ['Home', 'Insert', 'Layout', 'Review', 'View', 'Box*']]);
   const input = page.locator('#a .ne-sheet').getByLabel('Box label');
   await input.click();
   await page.keyboard.press('End');

@@ -4,7 +4,7 @@ import { isTextSelection } from '../document/selection';
 import { Dock } from './Dock';
 import { FileButton, type FileMenu, type RibbonAction } from './FileMenu';
 import { ICONS } from './icons';
-import { pictureTools, tableTools, ToolControl, writingTools, type HomeSetup, type ToolItem } from './items';
+import { pictureTools, tableTools, ToolControl, viewTools, writingTools, type HomeSetup, type ToolItem, type ViewSetup } from './items';
 import type { EditorMessages } from './messages';
 import type { EditorState } from './session';
 import type { EditorCommands } from './Toolbar';
@@ -131,8 +131,10 @@ function FoldedGroup({ group, rows }: { group: RibbonGroup; rows: ReactNode }) {
  * one opens its tools over the page for a moment. On a narrow screen it is
  * one row of tools, taken sideways.
  */
-export function Ribbon({ state, commands, messages: m, page, find, print, own, home, folded: startFolded = false, handle, start, title, end, below, file, checks = [] }: {
+export function Ribbon({ state, commands, messages: m, page, find, print, own, home, viewing, folded: startFolded = false, handle, start, title, end, below, file, checks = [] }: {
   state: EditorState; commands: EditorCommands; messages: EditorMessages; page: DocumentPage; find: boolean; print: boolean; own: OwnTools; home?: HomeSetup;
+  /** How the document is seen: the View tab. None: no View tab. */
+  viewing?: ViewSetup;
   folded?: boolean; handle?: Ref<RibbonHandle>;
 } & RibbonSlots) {
   const id = useId();
@@ -158,7 +160,16 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
       ],
     },
     { key: 'insert', label: m.insertTab, groups: [history, { key: 'insert', label: m.insert, rows: [[t.insertTable, wide(t.insertPicture)], [wide(t.pageBreak)]] }, ...own.tabs('insert')] },
-    { key: 'layout', label: m.layout, groups: [history, { key: 'page', label: m.page, rows: [[wide(t.pageSetup), print && wide(t.print)], [t.portrait, t.landscape]] }, ...own.tabs('layout')] },
+    {
+      // The sheet, said exactly, the dialog for any other; what runs on every page; printing.
+      key: 'layout', label: m.layout, groups: [
+        history,
+        { key: 'page', label: m.page, rows: [[t.margins, t.orientation, t.sheetSize], [wide(t.pageSetup), wide(t.pageBreak)]] },
+        { key: 'headerFooter', label: m.headerFooterGroup, fold: 2, rows: [[wide(t.headerFooter)], [t.pageNumbers]] },
+        ...(print ? [{ key: 'print', label: m.print, fold: 1, rows: [[wide(t.printPreview)], []] } satisfies RibbonGroup] : []),
+        ...own.tabs('layout'),
+      ],
+    },
     {
       // Looking over the document: its words found and replaced, the host's checks, the keys.
       key: 'review', label: m.review, groups: [
@@ -194,6 +205,18 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
     key: `own:${own.selected.type}`, label: own.selected.label, contextual: true,
     groups: [history, { key: 'own', label: own.selected.label, rows: halves(own.selected.items.map(wide)) }],
   } : null;
+  if (viewing) {
+    const v = viewTools(viewing, m);
+    regular.push({
+      // How it is seen: nothing in it changes the document.
+      key: 'view', label: m.view, groups: [
+        { key: 'views', label: m.views, rows: [[wide(v.pages)], [wide(v.flow)]] },
+        { key: 'zoom', label: m.zoom, rows: [[v.zoomOut, v.zoomIn, wide(v.actual)], [wide(v.pageWidth), wide(v.onePage)]] },
+        { key: 'show', label: m.showGroup, fold: 1, rows: [[wide(v.ruler)], [v.outline && wide(v.outline)]] },
+        { key: 'focus', label: m.focusMode, fold: 2, rows: [[wide(v.focus)], []] },
+      ],
+    });
+  }
   const tabs = context ? [...regular, context] : regular;
 
   // A new kind of thing selected opens its tab; the same kind again leaves the tab where it is.
@@ -277,7 +300,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
     <div ref={setRoot} className="ne-ribbon" data-compact={compact ? '' : undefined}>
       <div ref={strip} className="ne-strip">
         {start !== undefined && <div className="ne-own ne-start">{start}</div>}
-        {file && <FileButton menu={file} m={m} print={print ? () => { void commands.print(); } : null} compact={compact} />}
+        {file && <FileButton menu={file} m={m} print={print ? () => { void commands.print({ preview: true }); } : null} compact={compact} />}
         {compact && title !== undefined && <div className="ne-own ne-title">{title}</div>}
         {compact && end !== undefined && <div className="ne-own ne-end">{end}</div>}
         {compact ? null : (

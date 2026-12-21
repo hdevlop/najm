@@ -1,4 +1,4 @@
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { Refusal } from '../commands/commands';
 import { directionOf } from '../document/direction';
 import { checkDocument } from '../document/check';
@@ -27,6 +27,9 @@ import { NDocumentPages, PageBands, PageMeasure, sheetSizes, typeOf, type BlockW
 import { PasteDialog } from './PasteDialog';
 import { useKeepInSight, useKeyboardInset, useViewAnchor } from './phone';
 import { PrintDialog } from './PrintDialog';
+import { PrintPreview } from './PrintPreview';
+import { Outline, type OutlineGroup } from './Outline';
+import { Ruler } from './Ruler';
 import { usePointerSelection } from './range';
 import { RangeField } from './RangeField';
 import { atEdgeLine, fieldParagraphs, placeRange, readDirected, readRange } from './selection';
@@ -36,11 +39,11 @@ import { TextContent, type ContentOptions, type FontStacks } from './TextContent
 import { TableDialog } from './TableDialog';
 import { KeysDialog, keysOf } from './KeysDialog';
 import { TextField } from './TextField';
-import { Toolbar, type EditorCommands } from './Toolbar';
+import { Toolbar, type EditorCommands, type PrintOptions } from './Toolbar';
 import { ExtensionView, pressed, setUpExtensions, type EditorExtension, type ExtensionTool, type ExtensionViewProps } from './extensions';
 import type { ToolItem } from './items';
 import { halves, Ribbon, type OwnTools, type RibbonHandle, type RibbonSlots } from './Ribbon';
-import { BUILT_IN_STYLES, DEFAULT_FONTS, type HomeSetup, type NamedStyle } from './items';
+import { BUILT_IN_STYLES, DEFAULT_FONTS, type HomeSetup, type NamedStyle, type ViewSetup } from './items';
 import { Tools } from './Tools';
 
 export interface NDocumentEditorProps {
@@ -97,8 +100,22 @@ export interface NDocumentEditorProps {
    * tools at the top and the status bar at the foot stay, and only the pages scroll.
    */
   layout?: 'page' | 'fill';
-  /** A status bar at the foot: the page in sight, the document's language, and the host's own things before and after them. */
-  status?: boolean | { start?: ReactNode; end?: ReactNode };
+  /**
+   * A status bar at the foot: the page in sight, what is selected or the
+   * document's language, how large the pages are seen (`zoom: false` leaves
+   * it out), and the host's own things before and after them.
+   */
+  status?: boolean | { start?: ReactNode; end?: ReactNode; zoom?: boolean };
+  /** A ruler over the pages at first: the View tab shows it or not after. */
+  ruler?: boolean;
+  /**
+   * The navigation pane, offered in the View tab: the headings, the words
+   * looked for, and the host's own lines in `groups` (a warning, a question),
+   * each going to its block. `open`: shown at first.
+   */
+  outline?: boolean | { open?: boolean; groups?: readonly OutlineGroup[] };
+  /** Told when the focus mode starts and ends: the host may hide its own things around the editor then. */
+  onFocusMode?: (on: boolean) => void;
   /**
    * How the host's blocks are drawn, and the tools and keys they add, each
    * with its definition in `host.extensions`. Checked when given: a type or a
@@ -138,6 +155,9 @@ export interface NDocumentEditorHandle extends EditorCommands {
 
 const NO_HOST: EditorHost = {};
 const NO_HISTORY: HistoryOptions = {};
+/** How small and how large the pages may be seen. */
+const ZOOM_LEAST = 0.25;
+const ZOOM_MOST = 3;
 /** Pages seen smaller than this are no longer read: `auto` shows the words as one sheet instead. */
 const LEGIBLE = 0.6;
 const never = () => () => {};
@@ -149,7 +169,7 @@ function shortcutKey({ key, keyCode }: KeyboardEvent) {
 
 export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditorProps>(function NDocumentEditor({
   value, documentId, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, ribbon = false, layout = 'page', status = false, styles: ownStyles, extensions, find = true, fonts, history = NO_HISTORY,
-  storePicture, releasePicture, confirmPaste, view = 'auto', zoom, decoratePage, onPages, title, className, style,
+  storePicture, releasePicture, confirmPaste, view = 'auto', zoom, decoratePage, onPages, title, className, style, ruler: startRuler = false, outline = true, onFocusMode,
 }, ref) {
   const root = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -157,7 +177,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   // Drawn on a server, and its scripts not there yet: what would be written then would be lost.
   const ready = useSyncExternalStore(never, () => true, () => false);
   const chooser = useRef<HTMLInputElement>(null);
-  const [asking, setAsking] = useState<'table' | 'crop' | 'page' | 'keys' | null>(null);
+  const [asking, setAsking] = useState<'table' | 'crop' | 'page' | 'header' | 'footer' | 'keys' | null>(null);
   const desk = useRef<HTMLDivElement>(null);
   const board = useRef<HTMLDivElement>(null);
   const printer = useRef<NDocumentPagesHandle>(null);
@@ -170,16 +190,31 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const render = useCallback(() => setTurn((turn) => turn + 1), []);
   // The sheets as large as there is room for, and how tall they stand together.
   const [room, setRoom] = useState<number | null>(null);
+  const [roomHigh, setRoomHigh] = useState<number | null>(null);
   const [tall, setTall] = useState(0);
-  const { width: pageWidth } = useMemo(() => pageGeometry(value.page), [value.page]);
+  const { width: pageWidth, height: pageHeight } = useMemo(() => pageGeometry(value.page), [value.page]);
   const sheetWidth = pageWidth * PX_MM;
   const fit = room === null ? 1 : Math.min(1, room / sheetWidth);
-  const paged = view === 'pages' || (view === 'auto' && (zoom ?? fit) >= LEGIBLE);
-  const scale = paged ? zoom ?? fit : 1;
+  // How it is seen, as the host first said, then as chosen in the View tab and the status bar; the host saying another resets it.
+  const [given, setGiven] = useState({ view, zoom });
+  const [seen, setSeen] = useState<{ view: 'pages' | 'flow' | 'auto'; zoom: number | 'width' | 'page' | undefined }>({ view, zoom });
+  if (given.view !== view || given.zoom !== zoom) { setGiven({ view, zoom }); setSeen({ view, zoom }); }
+  const onePage = Math.min(room === null ? 1 : room / sheetWidth, roomHigh === null ? 1 : roomHigh / (pageHeight * PX_MM));
+  const wanted = typeof seen.zoom === 'number' ? seen.zoom : seen.zoom === 'page' ? onePage : fit;
+  const paged = seen.view === 'pages' || (seen.view === 'auto' && wanted >= LEGIBLE);
+  const scale = paged ? wanted : 1;
+  const [showRuler, setShowRuler] = useState(startRuler);
+  const outlineSetup = typeof outline === 'object' ? outline : {};
+  const [outlined, setOutlined] = useState(Boolean(outlineSetup.open));
+  const [focusMode, setFocusMode] = useState(false);
+  const focusTold = useRef(onFocusMode);
+  focusTold.current = onFocusMode;
+  const firstFocus = useRef(true);
+  useEffect(() => { if (firstFocus.current) { firstFocus.current = false; return; } focusTold.current?.(focusMode); }, [focusMode]);
   const [laid, setLaid] = useState<Laid | null>(null);
   // What `print()` was asked with: it is what is printed, whatever is shown after.
   type Printed = Pick<NDocumentPagesProps, 'value' | 'host' | 'fonts' | 'locale' | 'messages' | 'decoratePage' | 'title' | 'extensions'>;
-  const [printing, setPrinting] = useState<{ answer: (printed: boolean) => void; problems: readonly PageProblem[] | null; drawn: Printed } | null>(null);
+  const [printing, setPrinting] = useState<{ answer: (printed: boolean) => void; problems: readonly PageProblem[] | null; drawn: Printed; preview: boolean; label?: string } | null>(null);
   const toPrint = useRef<Printed>({ value, host, fonts, locale, messages: own, decoratePage, title, extensions });
   useLayoutEffect(() => { toPrint.current = { value, host, fonts, locale, messages: own, decoratePage, title, extensions }; });
   // Every `print()` not answered yet, from the moment it is asked: gone with one, even before it
@@ -271,16 +306,18 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       open: (what) => now(() => {
         const { selection, picture, table } = session.state();
         if (what === 'keys') { setAsking(what); return; }
-        if ((!selection && what !== 'page') || session.composing) return;
+        const paging = what === 'page' || what === 'header' || what === 'footer';
+        if ((!selection && !paging) || session.composing) return;
         if (what === 'picture') chooser.current?.click();
-        else if (what === 'page') { if (!session.options.readOnly) setAsking(what); }
+        else if (paging) { if (!session.options.readOnly) setAsking(what); }
         else if (what === 'table' ? !table : picture && !picture.cell) setAsking(what);
       }),
-      print: () => new Promise((settle) => {
+      print: ({ preview = false, document: other, label }: PrintOptions = {}) => new Promise((settle) => {
         const answer = (printed: boolean) => { if (unanswered.current.delete(answer)) settle(printed); };
         unanswered.current.add(answer);
-        const drawn = toPrint.current;
-        setPrinting((now) => { if (now) { answer(false); return now; } return { answer, problems: null, drawn }; });
+        // Taken now: another document shown, or another copy chosen, after this changes nothing on paper.
+        const drawn = other ? { ...toPrint.current, value: other } : toPrint.current;
+        setPrinting((now) => { if (now) { answer(false); return now; } return { answer, problems: null, drawn, preview, ...(label ? { label } : {}) }; });
       }),
       find: ({ replace = false } = {}) => { look(); setFinding((was) => ({ replace: replace || Boolean(was?.replace), asked: (was?.asked ?? 0) + 1 })); },
       // The browser copies what has the keyboard: the words selected are given it first.
@@ -376,15 +413,21 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   useLayoutEffect(() => {
     const [on, under] = [desk.current, board.current];
     if (!on || !under || typeof ResizeObserver === 'undefined') return;
+    const view = on.ownerDocument.defaultView;
     const look = () => {
-      const { paddingLeft, paddingRight } = getComputedStyle(on);
+      const { paddingLeft, paddingRight, paddingTop, paddingBottom } = getComputedStyle(on);
       setRoom(on.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight));
+      // The height one page is fitted to: the room the pages scroll in, or the window less the editor's bars.
+      const filling = root.current?.dataset.layout === 'fill';
+      const bars = Array.from(root.current?.querySelectorAll<HTMLElement>(':scope > .ne-ribbon, :scope > .ne-toolbar, :scope > .ne-status') ?? []).reduce((sum, bar) => sum + bar.offsetHeight, 0);
+      setRoomHigh(filling ? on.clientHeight - parseFloat(paddingTop) - parseFloat(paddingBottom) : (view?.innerHeight ?? 800) - bars - parseFloat(paddingTop) - parseFloat(paddingBottom));
       setTall(under.offsetHeight);
     };
     look();
     const observer = new ResizeObserver(look);
     for (const element of [on, under]) observer.observe(element);
-    return () => observer.disconnect();
+    view?.addEventListener('resize', look);
+    return () => { observer.disconnect(); view?.removeEventListener('resize', look); };
   }, [right]);
   const onLaid = useCallback((next: Laid) => setLaid((now) => (now?.stamp === next.stamp ? now : next)), []);
   const pages = paged && right ? laid : null;
@@ -412,7 +455,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       return null;
     });
   }, []);
-  const started = printing !== null;
+  // Shown first, it is printed when asked from the preview.
+  const started = printing !== null && !printing.preview;
   useEffect(() => { if (started) void print(false); }, [started, print]);
   /** Where something that does not fit its page is. */
   const show = ({ blockId, row }: PageProblem) => {
@@ -492,7 +536,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     const mod = (event.ctrlKey || event.metaKey) && !event.altKey;
     const take = (run: () => void) => { event.preventDefault(); event.stopPropagation(); run(); };
     if (mod && find && (key === 'f' || (key === 'h' && !readOnly)) && !event.shiftKey) { take(() => commands.find({ replace: key === 'h' })); return; }
-    if (mod && key === 'p' && !event.shiftKey && permissions?.print !== false) { take(() => void commands.print()); return; }
+    if (mod && key === 'p' && !event.shiftKey && permissions?.print !== false) { take(() => void commands.print({ preview: Boolean(ribbon) })); return; }
+    if (key === 'escape' && focusMode && !event.shiftKey && !mod) { take(() => setFocusMode(false)); return; }
     if (mod && event.key === '/' && !event.shiftKey) { take(() => commands.open('keys')); return; }
     if (readOnly) return;
     if (key === 'escape' && painting) { take(() => setPainting(null)); return; }
@@ -603,19 +648,52 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const size: CSSProperties = { ...typeOf(value, fonts), ...sheetSizes(value.page, pages?.room), ...(pages ? { minHeight: pages.height } : {}) };
   const copying = permissions?.copy === false ? { onCopyCapture: refuse, onCutCapture: refuse, onDragStartCapture: refuse } : {};
   const printable = permissions?.print !== false;
+  const close = () => { setAsking(null); session.focus(); };
+  // A zoom chosen is for the pages, however small.
+  const zoomTo = (next: number | 'width' | 'page') => setSeen(() => ({ view: 'pages', zoom: typeof next === 'number' ? Math.min(ZOOM_MOST, Math.max(ZOOM_LEAST, Math.round(next * 100) / 100)) : next }));
+  const viewing: ViewSetup = {
+    paged, scale, zoom: seen.zoom, ruler: showRuler, outline: outline === false ? null : outlined, focus: focusMode, locale,
+    setView: (next) => setSeen((now) => ({ ...now, view: next })),
+    setZoom: zoomTo,
+    zoomBy: (by) => zoomTo(Math.round((scale + by) * 10) / 10),
+    setRuler: setShowRuler,
+    setOutline: (open) => { setOutlined(open); if (!open) session.focus(); },
+    setFocus: (on) => { setFocusMode(on); session.focus(); },
+  };
+  /** A double click on the top or the foot of a page: its lines there, in the page's dialog. */
+  const onDeskDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
+    const on = sheet.current;
+    // Only the margins at the top and the foot are looked at: nothing is written there, a table going on included.
+    if (readOnly || !pages || !on || !(event.target instanceof Element) || event.target.closest('input, button, .ne-handles')) return;
+    const box = on.getBoundingClientRect();
+    if (event.clientX < box.left || event.clientX > box.right) return;
+    const y = (event.clientY - box.top) / (scale || 1);
+    const place = pages.sheets.find(({ top, height }) => y >= top && y < top + height);
+    if (!place) return;
+    const { margins } = pageGeometry(value.page);
+    if (y - place.top < margins.top * PX_MM) setAsking('header');
+    else if (place.top + place.height - y < margins.bottom * PX_MM) setAsking('footer');
+  };
+  const leave = () => { printing?.answer(false); setPrinting(null); if (!readOnly) session.focus(); };
   const bar = typeof toolbar === 'function' ? toolbar(state, commands) : !toolbar || readOnly ? null : ribbon
-    ? <Ribbon state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={ownTools} home={home} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end, below: ribbon.below, file: ribbon.file, checks: ribbon.checks } : {})} />
+    ? <Ribbon state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={ownTools} home={home} viewing={viewing} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end, below: ribbon.below, file: ribbon.file, checks: ribbon.checks } : {})} />
     : <Toolbar state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={Array.from(setup.byType.values()).flatMap(({ tools = [] }) => tools.filter((tool) => tool.tab !== 'selected').map(toolItem))} />;
   const { selected, table } = state;
   const taken = isCellSelection(selection) && table ? `${messages.cells} ${table.cells.rows} × ${table.cells.columns}` : selected && (['paragraphs', 'tables', 'pictures', 'others'] as const).flatMap((kind) => (selected[kind] ? [`${messages[kind]} ${selected[kind]}`] : [])).join(', ');
   const said = taken ? `${messages.selected} ${taken}` : isPictureSelection(selection) ? `${messages.selected} ${messages.pictures} 1` : '';
-  const close = () => { setAsking(null); session.focus(); };
 
   return (
-    <div ref={root} className={className ? `najm-editor ${className}` : 'najm-editor'} style={style} lang={locale} dir={directionOf(locale)} data-read-only={readOnly ? '' : undefined} data-layout={layout === 'fill' ? 'fill' : undefined} onKeyDown={onKeyDown}>
+    <div ref={root} className={className ? `najm-editor ${className}` : 'najm-editor'} style={style} lang={locale} dir={directionOf(locale)} data-read-only={readOnly ? '' : undefined} data-layout={layout === 'fill' ? 'fill' : undefined} data-focus={focusMode ? '' : undefined} onKeyDown={onKeyDown}>
+      {/* Put away, not taken away: the tab chosen and the tools stay as they were. */}
       {bar}
+      {focusMode && <button type="button" className="ne-leave-focus" onClick={() => viewing.setFocus(false)}>{messages.leaveFocus}<kbd dir="ltr">Esc</kbd></button>}
       {finding && <FindBar session={session} document={value} sheet={sheet} replacing={finding.replace} asked={finding.asked} readOnly={readOnly} messages={messages} onClose={() => setFinding(null)} />}
-      <div ref={desk} className="ne-desk" {...copying}>
+      <div className="ne-body">
+      {outlined && outline !== false && !focusMode && (
+        <Outline document={value} host={host} groups={outlineSetup.groups} messages={messages} go={(at) => session.focus(at)} onClose={() => viewing.setOutline(false)} />
+      )}
+      <div ref={desk} className="ne-desk" onDoubleClick={onDeskDoubleClick} {...copying}>
+        {showRuler && paged && <Ruler page={value.page} scale={scale} rightToLeft={directionOf(value.language) === 'rtl'} locale={locale} messages={messages} />}
         {!readOnly && <RangeField session={session} paster={paster} label={said || messages.text} placed={session.placed} />}
         <div className="ne-seen" style={paged && scale !== 1 ? { width: sheetWidth * scale, height: tall * scale } : undefined}>
         <div ref={board} className="ne-board" style={paged ? { width: sheetWidth, ...(scale === 1 ? {} : { transform: `scale(${scale})` }) } : undefined}>
@@ -646,6 +724,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
         <Handles session={session} sheet={sheet} active={!readOnly} />
         {paged && ready && <PageMeasure document={value} host={host} words={pictured} options={drawing} onLaid={onLaid} setup={setup} />}
       </div>
+      </div>
       {hint && (
         <div className="ne-notice" role="status">
           <span>{hint}</span>
@@ -660,7 +739,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       )}
       {toolbar === true && !readOnly && !ribbon && <Tools state={state} commands={commands} messages={messages} own={ownTools.selected ?? undefined} />}
       {status && (
-        <StatusBar sheet={sheet} pages={pages} scale={scale} language={value.language} locale={locale} messages={messages} ready={ready}
+        <StatusBar sheet={sheet} pages={pages} scale={scale} language={value.language} locale={locale} messages={messages} ready={ready} said={said}
+          zoom={paged && !(typeof status === 'object' && status.zoom === false) ? { least: ZOOM_LEAST, most: ZOOM_MOST, set: zoomTo, fitted: seen.zoom === undefined || seen.zoom === 'width' } : null}
           {...(typeof status === 'object' ? { start: status.start, end: status.end } : {})} />
       )}
       {!readOnly && (
@@ -676,15 +756,19 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
         <TableDialog rows={limits.tableRows} columns={limits.tableColumns} messages={messages} onCancel={close} onInsert={(rows, columns, header) => { close(); session.run({ type: 'insertTable', rows, columns, header }); }} />
       )}
       {asking === 'keys' && <KeysDialog keys={keysOf(messages, { find, print: printable, writing: !readOnly })} messages={messages} onClose={close} />}
-      {asking === 'page' && (
-        <PageDialog page={value.page} messages={messages} onCancel={close} accept={(page) => session.result({ type: 'page', page }).status !== 'refused'} onSet={(page) => { close(); session.run({ type: 'page', page }); }} />
+      {(asking === 'page' || asking === 'header' || asking === 'footer') && (
+        <PageDialog page={value.page} messages={messages} onCancel={close} focus={asking === 'page' ? undefined : asking} accept={(page) => session.result({ type: 'page', page }).status !== 'refused'} onSet={(page) => { close(); session.run({ type: 'page', page }); }} />
       )}
-      {printing && (
+      {printing && !printing.preview && (
         <div className="ne-away" aria-hidden="true">
           <NDocumentPages ref={printer} {...printing.drawn} />
         </div>
       )}
-      {printing?.problems && (
+      {printing?.preview && (
+        <PrintPreview drawn={printing.drawn} label={printing.label} printer={printer} found={printing.problems} messages={messages} onCancel={leave}
+          onShow={(problem) => { printing.answer(false); setPrinting(null); show(problem); }} onPrint={(anyway) => void print(anyway)} />
+      )}
+      {printing?.problems && !printing.preview && (
         <PrintDialog problems={printing.problems} messages={messages} onCancel={() => { printing.answer(false); setPrinting(null); if (!readOnly) session.focus(); }}
           onShow={() => { const [first] = printing.problems!; printing.answer(false); setPrinting(null); show(first); }} onPrint={() => void print(true)} />
       )}

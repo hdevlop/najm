@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+The page and printing made predictable (W4 of the editor plan).
+
+- **Layout** (« Mise en page »): margins, orientation and size as menus that
+  say their sizes exactly (« Étroites · 12,7 mm de chaque côté »), the one in
+  use checked, and Page setup for any other; a new page; Header and footer,
+  and the page numbers. Each change is one step to undo. A double click on the
+  top or the foot of a page opens its line in the dialog, unless read-only.
+- **View** (« Affichage »): pages or writing, zoom out and in, 100 %, the page's
+  width and one page, a ruler, the navigation pane and a focus mode. Nothing
+  there changes the document or adds a step; the pages are laid out the same
+  at every zoom. `ruler` shows the ruler at first.
+- **The ruler** is the sheet as seen: its margins grey, a mark every 5 mm and a
+  number every centimetre from where writing starts, in the document's
+  direction. It reads the page only.
+- **The navigation pane** (`outline`): the paragraphs in the Title style, the
+  words looked for in their paragraph, and the host's own lines in `groups`
+  (`OutlineGroup`, `OutlineItem`: a warning, a question), each going to its
+  block. Escape or its × closes it and puts the caret back. `outline={false}`
+  leaves it out.
+- **Focus mode:** the ribbon and the status bar put away (the tab chosen kept),
+  a visible way out, and Escape. `onFocusMode` tells the host, to hide its own.
+- **The status bar** says what is selected in place of the language while
+  something is, and has a zoom slider with its steps, and the percentage, which
+  goes back to the page's width (`status.zoom: false` leaves it out).
+- **Print preview:** `print({ preview: true })` shows the pages first, counted,
+  and sends them only from there; what will not print as it should is said in
+  it before anything is sent. `print({ document, label })` prints another
+  document in place of the one shown, a pupil's copy without its answers, with
+  its name over the preview. Both are taken when asked: what is shown after
+  changes nothing on paper. With the ribbon, Ctrl+P and the File menu's Print
+  preview first; `print()` with nothing given prints at once, as before.
+- **Words:** « Portrait » and « Landscape » in English, the Layout tab
+  « Mise en page » in French. `open('header')` and `open('footer')` open the
+  page's dialog at that line.
+
 Fixes from the review of W0–W3.
 
 - **Styles of paragraph replace one another.** Each style of the gallery first

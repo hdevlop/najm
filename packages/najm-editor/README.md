@@ -277,7 +277,7 @@ default.
   <div style={{ position: 'fixed', inset: 0 }}>
     <NDocumentEditor ref={editor} value={value} onChange={setValue} documentId={id} layout="fill"
       ribbon={{ start: <BackAndFile />, title: <NameField />, end: <><SaveState /><PrintButton /></> }}
-      status={{ end: <ZoomField /> }} />
+      status={{ end: <SaveState /> }} />
   </div>
   ```
 
@@ -286,6 +286,32 @@ default.
   document, call `editor.current.focus()` once it is drawn, as
   `/editor/write` in the playground does: never on a phone, before its keyboard
   is asked for, nor when the reader has gone somewhere else already.
+- **Layout and View.** Layout has the margins, the orientation and the size as
+  Word names them, each with its sizes, and Page setup for others; the header,
+  the footer and the page numbers (a double click on the top or the foot of a
+  page opens them too). View has pages or writing, the zoom (100 %, the page's
+  width, one page), the ruler, the navigation pane and the focus mode. Nothing
+  in View changes the document. The status bar has a zoom slider; the
+  percentage goes back to the page's width. Your own lines go in the
+  navigation pane, each taking the reader to its block:
+
+  ```tsx
+  <NDocumentEditor value={value} onChange={setValue} ribbon status ruler
+    outline={{ groups: [{ key: 'check', label: 'À vérifier', items: [{ key: 'q2', label: 'Question 2 sans barème', blockId: 'q2', tone: 'warning' }] }] }}
+    onFocusMode={(on) => setChromeHidden(on)} />
+  ```
+
+- **Printing a copy.** `print({ preview: true })` shows the pages, counted,
+  before anything goes to the printer, and says first what will not print as
+  it should. Give `document` to print another one, as a pupil's copy without
+  its answers, and `label` to name it over the preview. Both are taken when
+  asked, so opening the key while the pupil's copy is previewed or printed
+  never puts the key on paper:
+
+  ```ts
+  await editor.current.print({ preview: true, document: pupilCopy(value), label: 'Copie de l’élève' });
+  ```
+
 - **Without a ribbon or a bar** (`toolbar={false}`), or with one of the host's
   (`toolbar={(state, commands) => …}`), the same state and commands draw any
   controls: `getState()` and `run()` on the handle.

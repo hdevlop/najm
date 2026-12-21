@@ -3,9 +3,10 @@ import { HIGHLIGHT_CSS, SIZE_SCALE } from '../clipboard/look';
 import type { PictureChange, TableChange } from '../commands/objects';
 import { languageOf } from '../document/direction';
 import { isGapSelection, isTextSelection } from '../document/selection';
-import { HIGHLIGHTS, type EditorDocument, type DocumentPage } from '../document/model';
+import { DEFAULT_MARGINS, HIGHLIGHTS, type EditorDocument, type DocumentPage, type PageMargins } from '../document/model';
+import { SIZES, sameSize } from './PageDialog';
 import { PT_STEPS, type StylePreset } from '../text/edit';
-import { ComboField, GridButton, MenuButton, PaletteButton, type ComboProps, type GridProps, type MenuProps, type PaletteProps } from './controls';
+import { ChoiceButton, ComboField, GridButton, MenuButton, PaletteButton, type ChoiceProps, type ComboProps, type GridProps, type MenuProps, type PaletteProps } from './controls';
 import { ICONS } from './icons';
 import { SHADES, TEXT_COLORS, type EditorMessages } from './messages';
 import { fontFamily, type FontStacks } from './TextContent';
@@ -21,6 +22,8 @@ export type ToolItem =
   | ({ kind: 'menu' } & MenuProps)
   /** A table's size, chosen on a grid. */
   | ({ kind: 'grid' } & GridProps)
+  /** The ways something can be, one checked, and a dialog for any other. */
+  | ({ kind: 'choices' } & ChoiceProps)
   /** Styles of paragraph, each drawn as it looks: as tall as the two rows of a ribbon. */
   | { kind: 'tiles'; label: string; tiles: readonly { key: string; label: string; style?: CSSProperties; pressed: boolean; run: () => void }[]; enabled?: boolean }
   | { kind: 'select'; label: string; value: string; options: readonly { value: string; label: string; style?: CSSProperties }[]; onChange: (value: string) => void; enabled?: boolean }
@@ -33,6 +36,7 @@ export function ToolControl({ item }: { item: ToolItem }) {
   if (item.kind === 'palette') return <PaletteButton {...item} />;
   if (item.kind === 'menu') return <MenuButton {...item} />;
   if (item.kind === 'grid') return <GridButton {...item} />;
+  if (item.kind === 'choices') return <ChoiceButton {...item} />;
   if (item.kind === 'tiles') {
     return (
       <span className="ne-tiles" role="group" aria-label={item.label}>
@@ -64,6 +68,41 @@ export function ToolControl({ item }: { item: ToolItem }) {
 /** A style of paragraph the ribbon offers, under its name. `preview`: how its tile is drawn. */
 export interface NamedStyle { key: string; label: string; preset: StylePreset; preview?: CSSProperties }
 /** What the Home tab knows beyond the selection: the document's own font and size, the fonts and styles offered. */
+/** How the document is seen, and the ways to change it: the View tab's. */
+export interface ViewSetup {
+  paged: boolean; scale: number; zoom: number | 'width' | 'page' | undefined; ruler: boolean;
+  /** Null: the navigation pane is not offered. */
+  outline: boolean | null; focus: boolean; locale: string;
+  setView: (view: 'pages' | 'flow') => void; setZoom: (zoom: number | 'width' | 'page') => void; zoomBy: (by: number) => void;
+  setRuler: (on: boolean) => void; setOutline: (open: boolean) => void; setFocus: (on: boolean) => void;
+}
+
+/** Word's margins, in millimetres: Normal is the editor's own. */
+const MARGIN_PRESETS: readonly { key: 'normal' | 'narrow' | 'moderate' | 'wide'; margins: PageMargins | undefined }[] = [
+  { key: 'normal', margins: undefined },
+  { key: 'narrow', margins: { top: 12.7, right: 12.7, bottom: 12.7, left: 12.7 } },
+  { key: 'moderate', margins: { top: 25.4, right: 19.1, bottom: 25.4, left: 19.1 } },
+  { key: 'wide', margins: { top: 25.4, right: 50.8, bottom: 25.4, left: 50.8 } },
+];
+const sameMargins = (a: PageMargins, b: PageMargins) => a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left;
+
+/** The View tab's tools. */
+export function viewTools(v: ViewSetup, m: EditorMessages) {
+  const button = (label: string, icon: ReactNode, run: () => void, pressed?: boolean, enabled = true): ToolItem => ({ kind: 'button', label, icon, run, pressed, enabled });
+  return {
+    pages: button(m.pagesView, ICONS.pagesView, () => v.setView('pages'), v.paged),
+    flow: button(m.flowView, ICONS.flowView, () => v.setView('flow'), !v.paged),
+    zoomOut: button(m.zoomOut, ICONS.zoomOut, () => v.zoomBy(-0.1), undefined, v.paged && v.scale > 0.25),
+    zoomIn: button(m.zoomIn, ICONS.zoomIn, () => v.zoomBy(0.1), undefined, v.paged && v.scale < 3),
+    actual: button(m.zoomActual, ICONS.actual, () => v.setZoom(1), v.paged && v.zoom === 1),
+    pageWidth: button(m.pageWidth, ICONS.pageWidth, () => v.setZoom('width'), v.paged && (v.zoom === undefined || v.zoom === 'width')),
+    onePage: button(m.onePage, ICONS.onePage, () => v.setZoom('page'), v.paged && v.zoom === 'page'),
+    ruler: button(m.ruler, ICONS.ruler, () => v.setRuler(!v.ruler), v.ruler, v.paged),
+    outline: v.outline === null ? null : button(m.navigation, ICONS.outline, () => v.setOutline(!v.outline), v.outline),
+    focus: button(m.focusMode, ICONS.focus, () => v.setFocus(!v.focus), v.focus),
+  };
+}
+
 export interface HomeSetup {
   defaults?: EditorDocument['defaults'];
   /** The names of the fonts offered, and how each is drawn. */
@@ -236,9 +275,45 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
     pageSetup: button(m.pageSetup, ICONS.page, () => commands.open('page'), { enabled: true }),
     portrait: side('portrait', m.portrait, ICONS.portrait), landscape: side('landscape', m.landscape, ICONS.landscape),
     print: button(m.print, ICONS.print, () => void commands.print(), { enabled: true, keys: SHORTCUT.print }),
+    printPreview: button(m.print, ICONS.print, () => void commands.print({ preview: true }), { enabled: true, keys: SHORTCUT.print }),
+    margins: {
+      kind: 'choices', label: m.marginsMenu, icon: ICONS.margins, enabled: !state.readOnly,
+      choices: MARGIN_PRESETS.map(({ key, margins }) => {
+        const own = margins ?? DEFAULT_MARGINS;
+        const name = { normal: m.marginsNormal, narrow: m.marginsNarrow, moderate: m.marginsModerate, wide: m.marginsWide }[key];
+        return { key, label: name, detail: sayMargins(own, m, locale), checked: sameMargins(page.margins ?? DEFAULT_MARGINS, own), run: () => { commands.run({ type: 'page', page: { margins } }); } };
+      }),
+      more: { label: m.marginsCustom, run: () => commands.open('page') },
+    } satisfies ToolItem as ToolItem,
+    orientation: {
+      kind: 'choices', label: m.orientation, icon: page.orientation === 'landscape' ? ICONS.landscape : ICONS.portrait, enabled: !state.readOnly,
+      choices: (['portrait', 'landscape'] as const).map((value) => ({ key: value, label: m[value], icon: ICONS[value], checked: page.orientation === value, run: () => { commands.run({ type: 'page', page: { orientation: value } }); } })),
+    } satisfies ToolItem as ToolItem,
+    sheetSize: {
+      kind: 'choices', label: m.size, icon: ICONS.sheetSize, enabled: !state.readOnly,
+      choices: Object.entries(SIZES).map(([name, size]) => {
+        const { width, height } = size === 'A4' ? { width: 210, height: 297 } : size;
+        return { key: name, label: name, detail: `${width.toLocaleString(locale)} × ${height.toLocaleString(locale)} mm`, checked: sameSize(size, page.size), run: () => { commands.run({ type: 'page', page: { size } }); } };
+      }),
+      more: { label: m.sizeMore, run: () => commands.open('page') },
+    } satisfies ToolItem as ToolItem,
+    headerFooter: button(m.headerFooter, ICONS.headerFooter, () => commands.open('header'), { enabled: !state.readOnly }),
+    pageNumbers: {
+      kind: 'choices', label: m.pageNumbers, icon: ICONS.numbers, enabled: !state.readOnly,
+      choices: ([[undefined, m.numbersAuto], ['total', m.numbersTotal], ['number', m.numbersOnly], ['none', m.numbersNone]] as const).map(([value, label]) => ({
+        key: value ?? 'auto', label, checked: page.numbers === value, run: () => { commands.run({ type: 'page', page: { numbers: value } }); },
+      })),
+    } satisfies ToolItem as ToolItem,
   };
 }
 export type WritingTools = ReturnType<typeof writingTools>;
+
+/** Margins said exactly: the same on every side, or each in turn. */
+function sayMargins(margins: PageMargins, m: EditorMessages, locale: string) {
+  const say = (mm: number) => mm.toLocaleString(locale);
+  if (margins.top === margins.bottom && margins.top === margins.left && margins.top === margins.right) return m.allSides.replace('{n}', say(margins.top));
+  return m.sides.replace('{top}', say(margins.top)).replace('{bottom}', say(margins.bottom)).replace('{left}', say(margins.left)).replace('{right}', say(margins.right));
+}
 
 /** The tools of the table the selection is in. */
 export function tableTools({ table }: EditorState, commands: EditorCommands, m: EditorMessages) {

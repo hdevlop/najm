@@ -46,9 +46,9 @@
 .najm-editor .ne-file-menu{min-width:240px;max-width:min(360px,calc(100vw - 16px));max-height:min(70vh,520px);overflow:auto}
 .najm-editor .ne-file-menu [role=group]+[role=group]{margin-top:4px;padding-top:4px;border-top:1px solid var(--ne-border,#d1d5db)}
 .najm-editor .ne-file-menu [role=group]>p{margin:4px 12px 2px;font-size:11px;font-weight:600;opacity:.7;text-transform:uppercase}
-.najm-editor .ne-menu.ne-file-menu [role=menuitem]{display:flex;align-items:center;gap:10px;min-height:34px}
-.najm-editor .ne-file-menu [role=menuitem]>span{display:flex;flex:1;flex-direction:column;min-width:0}
-.najm-editor .ne-file-menu [role=menuitem] small{opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.najm-editor .ne-menu.ne-file-menu :is([role=menuitem],[role=menuitemradio]){display:flex;align-items:center;gap:10px;min-height:34px}
+.najm-editor .ne-file-menu :is([role=menuitem],[role=menuitemradio])>span{display:flex;flex:1;flex-direction:column;min-width:0}
+.najm-editor .ne-file-menu :is([role=menuitem],[role=menuitemradio]) small{opacity:.7;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .najm-editor .ne-file-menu [role=menuitem] kbd,.najm-editor .ne-keys kbd{font:11px/1.4 ui-monospace,monospace;opacity:.75}
 .najm-editor .ne-file-menu [role=menuitem]:disabled{opacity:.45;cursor:default}
 .najm-editor .ne-grid-menu{min-width:0;padding:8px}
@@ -104,8 +104,8 @@
 .najm-editor .ne-swatch{display:block;width:16px;height:16px;border-radius:3px;box-shadow:inset 0 0 0 1px rgb(127 127 127 / .6)}
 .najm-editor .ne-palette .ne-none{width:100%;height:28px;margin-top:6px;padding:0 8px;border-color:var(--ne-border,#d1d5db)}
 .najm-editor .ne-menu{display:flex;flex-direction:column;min-width:200px;padding:4px}
-.najm-editor .ne-menu [role=menuitem]{display:block;width:100%;height:auto;min-height:30px;margin:0;padding:4px 12px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
-.najm-editor .ne-menu [role=menuitem]:is(:hover,:focus-visible){background:color-mix(in srgb,var(--ne-accent,#2563eb) 14%,transparent);outline:none}
+.najm-editor .ne-menu :is([role=menuitem],[role=menuitemradio]){display:block;width:100%;height:auto;min-height:30px;margin:0;padding:4px 12px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.najm-editor .ne-menu :is([role=menuitem],[role=menuitemradio]):is(:hover,:focus-visible){background:color-mix(in srgb,var(--ne-accent,#2563eb) 14%,transparent);outline:none}
 .najm-editor .ne-span{display:flex;align-items:stretch;height:62px}
 .najm-editor .ne-tiles{display:flex;align-items:stretch;gap:4px}
 .najm-editor :is(.ne-toolbar,.ne-ribbon) .ne-tiles button{min-width:68px;height:auto;padding:0 10px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font-family:var(--ne-font,"Times New Roman",serif);font-size:14px;white-space:nowrap}
@@ -159,11 +159,21 @@
 /* A table wider than a phone scrolls inside itself; its cells keep their order and what is joined. */
 .najm-editor .ne-sheet[data-view=flow] .ne-table{overflow-x:auto;overscroll-behavior-x:contain}
 .najm-editor .ne-sheet[data-view=flow] .ne-table>table{min-width:calc(var(--ne-columns,1) * 5.5em)}
-.najm-editor[data-layout=fill]>.ne-desk{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding-top:12px}
+.najm-editor[data-layout=fill]>.ne-body{flex:1 1 auto;min-height:0}
+.najm-editor[data-layout=fill]>.ne-body>.ne-desk{overflow:auto;overscroll-behavior:contain;padding-top:12px}
 .najm-editor[data-layout=fill]>.ne-ribbon{flex:none;border-inline:0;border-top:0}
 .najm-editor .ne-status{display:flex;flex:none;align-items:center;gap:4px 16px;min-height:30px;padding:0 10px;background:var(--ne-surface,#f8fafc);border-top:1px solid var(--ne-border,#d1d5db);font-size:12px;white-space:nowrap;overflow:hidden}
 .najm-editor:not([data-layout=fill])>.ne-status{position:sticky;bottom:0;z-index:2;border:1px solid var(--ne-border,#d1d5db)}
 .najm-editor .ne-status .ne-end{margin-inline-start:auto}
+.najm-editor .ne-status .ne-said-here{overflow:hidden;text-overflow:ellipsis}
+.najm-editor .ne-zoom{display:flex;align-items:center;gap:2px;margin-inline-start:auto}
+.najm-editor .ne-status .ne-end+.ne-zoom{margin-inline-start:8px}
+.najm-editor .ne-zoom button{min-width:24px;height:24px;padding:0 4px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.najm-editor .ne-zoom button:hover{background:color-mix(in srgb,var(--ne-accent,#2563eb) 10%,transparent)}
+.najm-editor .ne-zoom button:disabled{opacity:.4;cursor:default}
+.najm-editor .ne-zoom input{width:100px;margin:0 2px;accent-color:var(--ne-accent,#2563eb)}
+.najm-editor .ne-zoom .ne-percent{min-width:48px;font-variant-numeric:tabular-nums}
+@media (max-width:600px){.najm-editor .ne-zoom input{display:none}}
 .najm-editor .ne-page-of{font-variant-numeric:tabular-nums}
 
 /* Stays in sight while the sheet goes under it to each word found. */
@@ -349,3 +359,47 @@
 .najm-editor .ne-page{break-after:page}
 .najm-editor .ne-page:last-child{break-after:auto}
 }
+
+/* W4: the body beside the navigation pane, the ruler, the choices, the focus mode and the print preview. */
+.najm-editor .ne-body{display:flex;align-items:stretch;min-width:0}
+.najm-editor .ne-body>.ne-desk{flex:1 1 auto;min-width:0}
+.najm-editor .ne-ways>button{display:inline-flex;align-items:center;gap:4px}
+.najm-editor .ne-ways-menu [role^=menuitem]>.ne-check{flex:none;width:14px;text-align:center;color:var(--ne-accent,#2563eb);font-weight:700}
+.najm-editor .ne-ways-menu small{white-space:normal}
+.najm-editor .ne-ways-menu{max-width:min(300px,calc(100vw - 16px))}
+.najm-editor .ne-ways-menu [role=menuitemradio][aria-checked=true]{background:color-mix(in srgb,var(--ne-accent,#2563eb) 8%,transparent)}
+.najm-editor .ne-ruler{position:relative;height:22px;margin:0 auto 8px;background:var(--ne-paper,#fff);border:1px solid var(--ne-border,#d1d5db);box-sizing:content-box;overflow:hidden;font:10px/1 system-ui,sans-serif;color:#4b5563;user-select:none}
+.najm-editor[data-layout=fill] .ne-ruler{position:sticky;top:-12px;z-index:2}
+.najm-editor .ne-ruler-margin{position:absolute;top:0;bottom:0;background:color-mix(in srgb,#9ca3af 35%,transparent)}
+.najm-editor .ne-tick{position:absolute;bottom:0;width:1px;height:5px;background:#6b7280}
+.najm-editor .ne-tick.ne-cm{height:8px}
+.najm-editor .ne-ruler[dir=rtl] .ne-tick{transform:translateX(1px)}
+.najm-editor .ne-tick>span{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);font-variant-numeric:tabular-nums}
+.najm-editor .ne-outline{display:flex;flex:none;flex-direction:column;gap:8px;width:260px;max-width:40%;padding:10px;box-sizing:border-box;background:var(--ne-surface,#f8fafc);border-inline-end:1px solid var(--ne-border,#d1d5db);overflow:auto;font:13px/1.4 system-ui,sans-serif;color:var(--ne-text,#1f2937)}
+.najm-editor:not([data-layout=fill]) .ne-outline{position:sticky;top:0;align-self:flex-start;max-height:100vh}
+.najm-editor .ne-outline header{display:flex;align-items:center;justify-content:space-between}
+.najm-editor .ne-outline header p{margin:0;font-weight:600}
+.najm-editor .ne-outline header button{width:28px;height:28px;border:0;border-radius:4px;background:transparent;color:inherit;font-size:18px;cursor:pointer}
+.najm-editor .ne-outline input{width:100%;box-sizing:border-box;height:30px;padding:0 8px;border:1px solid var(--ne-border,#d1d5db);border-radius:4px;font:inherit}
+.najm-editor .ne-outline h3{margin:4px 0;font-size:11px;font-weight:600;text-transform:uppercase;opacity:.7}
+.najm-editor .ne-outline h3 span{font-weight:400}
+.najm-editor .ne-outline ul{margin:0;padding:0;list-style:none}
+.najm-editor .ne-outline li button{display:flex;align-items:flex-start;gap:6px;width:100%;padding:4px 6px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.najm-editor .ne-outline li button:is(:hover,:focus-visible){background:color-mix(in srgb,var(--ne-accent,#2563eb) 12%,transparent);outline:none}
+.najm-editor .ne-outline li button>span{min-width:0;overflow-wrap:anywhere}
+.najm-editor .ne-outline li button>.ne-lines{display:flex;flex-direction:column}
+.najm-editor .ne-outline li button small{opacity:.7}
+.najm-editor .ne-outline li button[data-tone=warning] svg{flex:none;color:#b45309;margin-top:2px}
+.najm-editor .ne-outline mark{background:#fde68a;color:inherit}
+.najm-editor .ne-outline section>p{margin:0;opacity:.7}
+@media (max-width:640px){.najm-editor .ne-outline{position:absolute;z-index:5;inset-block:0;inset-inline-start:0;width:min(320px,90vw);max-width:none;box-shadow:0 4px 16px rgb(0 0 0 / .25)}.najm-editor .ne-body{position:relative}}
+.najm-editor .ne-leave-focus{position:sticky;top:8px;z-index:4;align-self:flex-end;display:inline-flex;align-items:center;gap:8px;margin:8px 12px -40px;height:32px;padding:0 12px;border:1px solid var(--ne-border,#d1d5db);border-radius:16px;background:var(--ne-surface,#f8fafc);color:var(--ne-text,#1f2937);font:13px system-ui,sans-serif;cursor:pointer;box-shadow:0 1px 4px rgb(0 0 0 / .15)}
+.najm-editor[data-focus]>:is(.ne-ribbon,.ne-toolbar,.ne-status){display:none}
+.najm-editor .ne-print-preview{margin-bottom:12px}
+.najm-editor .ne-leave-focus kbd{font:11px ui-monospace,monospace;opacity:.7}
+.najm-editor .ne-dialog .ne-print-preview{display:flex;flex-direction:column;gap:8px;min-width:min(320px,80vw)}
+.najm-editor .ne-print-about{display:flex;align-items:baseline;gap:12px;margin:0}
+.najm-editor .ne-print-pages{max-height:min(60vh,520px);overflow:auto;padding:8px;background:var(--ne-desk,#e5e7eb);border-radius:4px}
+.najm-editor .ne-print-pages .ne-desk{padding:0;background:none;overflow:visible}
+.najm-editor .ne-print-preview .ne-note p{margin:0 0 4px;font-weight:600}
+.najm-editor .ne-print-preview .ne-note ul{margin:0;padding-inline-start:18px}

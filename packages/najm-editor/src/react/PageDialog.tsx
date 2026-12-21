@@ -1,19 +1,24 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { DEFAULT_MARGINS, type DocumentPage, type PageMargins } from '../document/model';
 import { Dialog } from './Dialog';
 import type { EditorMessages } from './messages';
 
-const SIZES = { A4: 'A4', A5: { width: 148, height: 210 }, Letter: { width: 215.9, height: 279.4 } } as const;
-const sameSize = (a: DocumentPage['size'], b: DocumentPage['size']) => a === b || (a !== 'A4' && b !== 'A4' && a.width === b.width && a.height === b.height);
+export const SIZES = { A4: 'A4', A5: { width: 148, height: 210 }, Letter: { width: 215.9, height: 279.4 } } as const;
+export const sameSize = (a: DocumentPage['size'], b: DocumentPage['size']) => a === b || (a !== 'A4' && b !== 'A4' && a.width === b.width && a.height === b.height);
 const SIDES = [['top', 'marginTop'], ['bottom', 'marginBottom'], ['left', 'marginLeft'], ['right', 'marginRight']] as const;
 
 /** The sheet, its margins and what runs on its pages. */
-export function PageDialog({ page, accept, onSet, onCancel, messages: m }: {
+export function PageDialog({ page, accept, onSet, onCancel, messages: m, focus }: {
   page: DocumentPage;
+  /** The line the keys go to at first, as after a double click on it. */
+  focus?: 'header' | 'footer';
   /** Whether the document takes it: margins may leave no room to write. */
   accept: (page: Partial<DocumentPage>) => boolean;
   onSet: (page: Partial<DocumentPage>) => void; onCancel: () => void; messages: EditorMessages;
 }) {
+  const form = useRef<HTMLFormElement>(null);
+  // Once the dialog is open, which gives the keys to its first field: the line asked for has them.
+  useEffect(() => { if (focus) form.current?.querySelector<HTMLInputElement>(`input[name=${focus}]`)?.focus(); }, [focus]);
   const named = Object.entries(SIZES).find(([, size]) => sameSize(size, page.size))?.[0] ?? '';
   const [size, setSize] = useState(named);
   const [orientation, setOrientation] = useState(page.orientation);
@@ -28,13 +33,13 @@ export function PageDialog({ page, accept, onSet, onCancel, messages: m }: {
   };
   const right = accept(next);
   const line = (name: 'header' | 'footer', label: string) => (
-    <label>{label}<input type="text" dir="auto" maxLength={200} value={lines[name]} onChange={({ target }) => setLines({ ...lines, [name]: target.value })} /></label>
+    <label>{label}<input type="text" name={name} dir="auto" maxLength={200} value={lines[name]} onChange={({ target }) => setLines({ ...lines, [name]: target.value })} /></label>
   );
   return (
     <Dialog title={m.pageSetup} onCancel={onCancel}>
-      <form method="dialog" onSubmit={(event) => { event.preventDefault(); if (right) onSet(next); }}>
+      <form ref={form} method="dialog" onSubmit={(event) => { event.preventDefault(); if (right) onSet(next); }}>
         <p className="ne-fields">
-          <label>{m.paperSize}<select autoFocus value={size} onChange={({ target }) => setSize(target.value)}>
+          <label>{m.paperSize}<select autoFocus={!focus} value={size} onChange={({ target }) => setSize(target.value)}>
             {!named && page.size !== 'A4' && <option value="">{`${page.size.width} × ${page.size.height} mm`}</option>}
             {Object.keys(SIZES).map((name) => <option key={name}>{name}</option>)}
           </select></label>

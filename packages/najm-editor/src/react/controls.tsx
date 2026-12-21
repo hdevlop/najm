@@ -247,6 +247,60 @@ export function MenuButton({ label, optionsLabel, icon, run, enabled = true, key
   );
 }
 
+export interface ChoiceProps {
+  label: string; icon: ReactNode; enabled?: boolean;
+  /** Each way it can be, the one it is checked; `detail` says it exactly, as « 25 mm de chaque côté ». */
+  choices: readonly { key: string; label: string; detail?: string; checked?: boolean; icon?: ReactNode; run: () => void }[];
+  /** Any other way, in a dialog. */
+  more?: { label: string; run: () => void };
+}
+
+/** A button that opens the ways something can be, the one it is now checked: margins, orientation, a sheet's size. */
+export function ChoiceButton({ label, icon, enabled = true, choices, more }: ChoiceProps) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState<{ keys: boolean } | null>(null);
+  const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const all = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role^=menuitem]:enabled'));
+    const at = all.indexOf(event.target as HTMLElement);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? all.length - 1 : (at + (event.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length;
+    all[next]?.focus();
+  };
+  const choose = (run: () => void) => { setOpen(null); run(); };
+  return (
+    <span className="ne-ways">
+      <button ref={button} type="button" data-wide="" aria-haspopup="menu" aria-expanded={Boolean(open)} title={label} disabled={!enabled}
+        onMouseDown={(event) => event.preventDefault()} onClick={(event) => setOpen(open ? null : { keys: event.detail === 0 })}>
+        {icon}<span>{label}</span>{ICONS.caret}
+      </button>
+      {open && button.current && (
+        <Floating anchor={button.current} className="ne-menu ne-file-menu ne-ways-menu" role="menu" aria-label={label}
+          focus={open.keys ? '[aria-checked=true], [role^=menuitem]:enabled' : undefined} onClose={(back) => { setOpen(null); if (back) button.current?.focus(); }}>
+          <div onKeyDown={onKey}>
+            <div role="group" aria-label={label}>
+              {choices.map((choice) => (
+                <button key={choice.key} type="button" role="menuitemradio" aria-checked={Boolean(choice.checked)} data-key={choice.key}
+                  onMouseDown={(event) => event.preventDefault()} onClick={() => choose(choice.run)}>
+                  <span className="ne-check" aria-hidden="true">{choice.checked ? '✓' : ''}</span>{choice.icon}
+                  <span><span>{choice.label}</span>{choice.detail && <small dir="auto">{choice.detail}</small>}</span>
+                </button>
+              ))}
+            </div>
+            {more && (
+              <div role="group" aria-label={more.label}>
+                <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => choose(more.run)}>
+                  <span className="ne-check" aria-hidden="true" /><span><span>{more.label}</span></span>
+                </button>
+              </div>
+            )}
+          </div>
+        </Floating>
+      )}
+    </span>
+  );
+}
+
 export interface GridProps {
   label: string; icon: ReactNode; enabled?: boolean;
   /** How many rows and columns the grid offers; more through `more`. */

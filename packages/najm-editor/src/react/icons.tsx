@@ -24,5 +24,13 @@ export const ICONS = {
   copy: icon('M5.5 5.5h8v9h-8zM10.5 5.5v-3h-8v9h3'), painter: icon('M2.5 2h9v3.5h-9zM11.5 3.5H14v3.5H8v2M7 9h2v5.5H7z'),
   clear: icon('M3 3.5h8M7 3.5 5 12.5M9.5 9.5l4 4M13.5 9.5l-4 4'), grow: icon('M2 13.5 5.5 3l3.5 10.5M3.2 10h4.6M12 3v5M9.5 5.5h5'), shrink: icon('M2 13.5 5.5 3l3.5 10.5M3.2 10h4.6M9.5 5.5h5'),
   highlight: icon('M3.5 11 9.5 3l3 2.3-6 8M3.5 11l3 2.3M3.5 11l-1 2.5h3'), color: icon('M4 11.5 8 2l4 9.5M5.4 8.2h5.2'), caret: icon('m5 6.5 3 3 3-3'),
+  margins: icon('M3 1.5h10v13H3zM5.5 1.5v13M10.5 1.5v13M3 4h10M3 12h10'), sheetSize: icon('M4 1.5h8v13H4zM1.5 4v8M1 4h1M1 12h1'),
+  headerFooter: icon('M3 1.5h10v13H3zM5 3.8h6M5 12.2h6'), zoomIn: icon('M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 1 0 0-9M10.3 10.3 14 14M5 7h4M7 5v4'),
+  zoomOut: icon('M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 1 0 0-9M10.3 10.3 14 14M5 7h4'), actual: icon('M2.5 2.5h11v11h-11zM5.5 6l1-1v6M9.5 6l1-1v6'),
+  pageWidth: icon('M4 2h8v12H4zM1.5 8h4M3 6.5 1.5 8 3 9.5M14.5 8h-4M13 6.5 14.5 8 13 9.5'), onePage: icon('M5 2h6v12H5zM8 .8v1.2M8 14v1.2'),
+  ruler: icon('M1.5 5h13v6h-13zM4 5v2.5M6.5 5v1.5M9 5v2.5M11.5 5v1.5'), focus: icon('M2 5.5V2h3.5M10.5 2H14v3.5M14 10.5V14h-3.5M5.5 14H2v-3.5'),
+  outline: icon('M2 3h1M5.5 3H14M4 6.5h1M7.5 6.5H14M4 10h1M7.5 10H14M2 13.5h1M5.5 13.5H14'), pagesView: icon('M3.5 1.5h9v6h-9zM3.5 9.5h9v5h-9z'),
+  warning: icon('M8 2 1.5 13.5h13zM8 6.5v3.5M8 12h.01'),
+  flowView: icon('M2 3h12M2 6h12M2 9h12M2 12h8'),
   ltr: icon('M11 2H7a2.5 2.5 0 0 0 0 5h1M8 2v7M11 2v7M3 12.5h10m-2.5-2 2.5 2-2.5 2'), rtl: icon('M11 2H7a2.5 2.5 0 0 0 0 5h1M8 2v7M11 2v7M13 12.5H3m2.5-2-2.5 2 2.5 2'),
 };

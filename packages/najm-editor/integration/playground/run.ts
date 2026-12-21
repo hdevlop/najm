@@ -133,7 +133,9 @@ await check('the invoice block: its action, one step back, and on paper', async 
   await tool('Undo').click();
   assert.equal(await sheet.locator('.invoice-total').count(), 1);
   await sheet.getByText('Payment within 30 days').click();
+  // With the ribbon, Ctrl+P shows the pages first.
   await page.keyboard.press('Control+p');
+  await page.getByRole('dialog', { name: 'Print preview' }).getByRole('button', { name: 'Print', exact: true }).click();
   await page.waitForFunction(() => (window as unknown as { sent?: string }).sent, null, { timeout: 20_000 });
   assert.match(await page.evaluate(() => (window as unknown as { sent: string }).sent), /class="invoice-total"/u);
   assert.deepEqual(noise, []);
@@ -158,6 +160,7 @@ async function writing(width: number, height: number, locale = 'fr', phone = tru
   const context = await browser.newContext({ viewport: { width, height }, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'], ...(phone ? { hasTouch: true, isMobile: true } : {}) });
   await context.addInitScript(([l, i]) => { if (!sessionStorage.getItem('set')) { sessionStorage.setItem('set', '1'); localStorage.setItem('najm-write:settings', JSON.stringify({ id: i, theme: 'light', locale: l })); } }, [locale, id]);
   if (phone) await context.addInitScript(KEYBOARD);
+  await context.addInitScript(() => { if (window !== window.top) window.print = () => { (window.top as Window & { sent?: string }).sent = document.documentElement.outerHTML; window.dispatchEvent(new Event('afterprint')); }; });
   const page = await context.newPage();
   const noise: string[] = [];
   page.on('console', (message) => { if (message.type() === 'error' && !/WebSocket|_next\/hmr|webpack-hmr|api\/theme/u.test(message.text())) noise.push(message.text()); });
@@ -587,6 +590,88 @@ await check('the writing screen keeps what is written: nothing for a blank page,
     await page.waitForFunction(() => !document.querySelector('.ne-sheet')!.textContent!.includes('Contrôle de mathématiques'));
   })());
 
+  assert.deepEqual(noise, []);
+  await close();
+});
+
+await check('the page made predictable: margins and orientation undone, zooms that move nothing, the ruler, navigation, focus and back; a preview, then paper', async () => {
+  const { page, noise, close } = await writing(1366, 768, 'fr', false, 'w4');
+  const ribbon = page.locator('.ne-ribbon');
+  const tab = (name: string) => ribbon.getByRole('tab', { name, exact: true }).click();
+  const tool = (name: string) => ribbon.locator('.ne-panel').getByRole('button', { name, exact: true });
+  // The document open now, under the id the page gave it.
+  const saved = () => page.evaluate(() => localStorage.getItem(`najm-write:doc:${JSON.parse(localStorage.getItem('najm-write:settings')!).id}`));
+  await step('a document of two pages and more', (async () => {
+    await page.locator('.ne-sheet').click();
+    await ribbon.getByRole('button', { name: 'Fichier' }).click();
+    await page.getByRole('menu', { name: 'Fichier' }).getByRole('menuitem', { name: /Devoir bilingue/u }).click();
+    await page.waitForFunction(() => document.querySelectorAll('.ne-bands .ne-edge').length >= 2, null, { timeout: 15_000 });
+    await page.locator('.ne-sheet [data-ne-field]').first().click();
+    await page.keyboard.press('End');
+    await page.keyboard.type('.');
+    await page.waitForFunction(() => /Enregistré/u.test(document.querySelector('.ne-strip')!.textContent!), null, { timeout: 10_000 });
+    await page.waitForFunction(() => { const id = JSON.parse(localStorage.getItem('najm-write:settings')!).id; return localStorage.getItem(`najm-write:doc:${id}`) !== null; }, null, { timeout: 10_000 });
+  })());
+  const sheetsOf = () => page.evaluate(() => {
+    const sheet = document.querySelector('.ne-sheet')!;
+    const scale = sheet.getBoundingClientRect().width / (sheet as HTMLElement).offsetWidth;
+    const edges = [...document.querySelectorAll('.ne-bands .ne-edge')].map((edge) => (edge as HTMLElement).offsetTop);
+    return [...sheet.querySelectorAll(':scope > [data-block]')].map((block) => `${(block as HTMLElement).dataset.block}:${edges.filter((edge) => edge <= (block.getBoundingClientRect().top - sheet.getBoundingClientRect().top) / scale + 1).length}`);
+  });
+  await step('Mise en page: landscape, then back by one undo', (async () => {
+    await tab('Mise en page');
+    await tool('Orientation').click();
+    await page.getByRole('menuitemradio', { name: 'Paysage' }).click();
+    await page.waitForFunction(() => document.querySelector<HTMLElement>('.ne-board')!.offsetWidth > 1000);
+    await page.keyboard.press('Control+z');
+    await page.waitForFunction(() => document.querySelector<HTMLElement>('.ne-board')!.offsetWidth < 1000);
+    await page.waitForFunction(() => /Enregistré/u.test(document.querySelector('.ne-strip')!.textContent!), null, { timeout: 10_000 });
+    assert.equal(JSON.parse(JSON.parse((await saved())!).text).page.orientation, 'portrait');
+  })());
+  const before = await saved();
+  const first = await sheetsOf();
+  await step('Affichage: 100 %, 150 % and one page leave every block on its page', (async () => {
+    await tab('Affichage');
+    for (const zoom of ['100 %', 'Zoom avant', 'Une page']) {
+      await tool(zoom).click();
+      await page.waitForTimeout(300);
+      assert.deepEqual(await sheetsOf(), first, zoom);
+    }
+    await page.locator('.ne-zoom input[type=range]').fill('150');
+    await page.waitForTimeout(300);
+    assert.deepEqual(await sheetsOf(), first, '150 %');
+    await page.locator('.ne-zoom .ne-percent').click();
+  })());
+  await step('the ruler, the navigation pane, focus and back', (async () => {
+    await tool('Règle').click();
+    assert.match((await page.locator('.ne-ruler').getAttribute('aria-label'))!, /^Règle : zone d’écriture de 160 mm, marges de 25 mm et 25 mm$/u);
+    await tool('Navigation').click();
+    const pane = page.locator('.ne-outline');
+    await pane.getByRole('searchbox').fill('divisible');
+    assert.ok(await pane.locator('section[aria-label=Résultats] li').count() >= 2);
+    await pane.locator('section[aria-label=Résultats] li button').first().click();
+    assert.equal(await page.evaluate(() => getSelection()!.toString()), 'divisible');
+    await tool('Mode Focus').click();
+    assert.equal(await ribbon.isVisible(), false);
+    await page.keyboard.press('Escape');
+    assert.equal(await ribbon.isVisible(), true);
+    assert.equal(await saved(), before, 'seeing it another way saved something');
+  })());
+  await step('a preview, counted, then paper: the same pages, in a PDF', (async () => {
+    const pages = await page.locator('.ne-bands .ne-edge').count();
+    await page.keyboard.press('Control+p');
+    const dialog = page.getByRole('dialog', { name: 'Aperçu avant impression' });
+    await dialog.getByText(`${pages} pages`).waitFor();
+    await dialog.getByRole('button', { name: 'Imprimer', exact: true }).click();
+    await page.waitForFunction(() => (window as unknown as { sent?: string }).sent, null, { timeout: 20_000 });
+    const sent = await page.evaluate(() => (window as unknown as { sent: string }).sent);
+    assert.doesNotMatch(sent.slice(sent.indexOf('<body')), /ne-ribbon|ne-status|ne-outline|ne-ruler|ne-dialog|contenteditable|ne-said/u);
+    const paper = await page.context().newPage();
+    await paper.setContent(sent, { waitUntil: 'load' });
+    const pdf = await paper.pdf({ preferCSSPageSize: true });
+    assert.equal(pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/gu)?.length, pages, 'pages in the PDF');
+    await paper.close();
+  })());
   assert.deepEqual(noise, []);
   await close();
 });

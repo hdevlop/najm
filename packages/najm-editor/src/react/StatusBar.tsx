@@ -18,8 +18,12 @@ export function languageName(language: string, locale: string): string {
  * sight out of how many, and the document's language. The page is the one a
  * third of the way down what is seen of the sheet, followed as it scrolls.
  */
-export function StatusBar({ sheet, pages, scale, language, locale, messages, ready, start, end }: {
+export function StatusBar({ sheet, pages, scale, language, locale, messages, ready, said, zoom, start, end }: {
   sheet: RefObject<HTMLDivElement | null>; pages: Laid | null; scale: number; language: string; locale: string; messages: EditorMessages; ready: boolean;
+  /** What is selected, said in place of the language while there is something. */
+  said?: string;
+  /** How large the pages are seen, changed here; null where it cannot be, as in the writing view. */
+  zoom?: { least: number; most: number; set: (zoom: number | 'width') => void; fitted: boolean } | null;
   start?: ReactNode; end?: ReactNode;
 }) {
   const [page, setPage] = useState(1);
@@ -52,8 +56,17 @@ export function StatusBar({ sheet, pages, scale, language, locale, messages, rea
     <div className="ne-status" role="group" aria-label={messages.status}>
       {start !== undefined && <div className="ne-own">{start}</div>}
       {count > 0 && <span className="ne-page-of">{messages.pageOf.replace('{page}', String(Math.min(page, count))).replace('{pages}', String(count))}</span>}
-      {ready && <span lang={locale}>{languageName(language, locale)}</span>}
+      {said ? <span className="ne-said-here">{said}</span> : ready && <span lang={locale}>{languageName(language, locale)}</span>}
       {end !== undefined && <div className="ne-own ne-end">{end}</div>}
+      {zoom && (
+        <div className="ne-zoom" role="group" aria-label={messages.zoom}>
+          <button type="button" aria-label={messages.zoomOut} title={messages.zoomOut} disabled={scale <= zoom.least} onClick={() => zoom.set(Math.round((scale - 0.1) * 10) / 10)}>−</button>
+          <input type="range" aria-label={messages.zoom} min={Math.round(zoom.least * 100)} max={Math.round(zoom.most * 100)} step={5} value={Math.round(scale * 100)}
+            aria-valuetext={`${Math.round(scale * 100)} %`} onChange={({ target }) => zoom.set(Number(target.value) / 100)} />
+          <button type="button" aria-label={messages.zoomIn} title={messages.zoomIn} disabled={scale >= zoom.most} onClick={() => zoom.set(Math.round((scale + 0.1) * 10) / 10)}>+</button>
+          <button type="button" className="ne-percent" aria-label={`${messages.zoomReset} (${Math.round(scale * 100)} %)`} title={messages.zoomReset} aria-pressed={zoom.fitted} onClick={() => zoom.set('width')}>{`${Math.round(scale * 100).toLocaleString(locale)} %`}</button>
+        </div>
+      )}
     </div>
   );
 }

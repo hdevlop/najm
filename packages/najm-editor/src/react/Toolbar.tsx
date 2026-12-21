@@ -1,9 +1,11 @@
 import type { EditorCommand } from '../commands/commands';
 import type { TextCommand } from '../text/edit';
-import type { DocumentPage } from '../document/model';
+import type { DocumentPage, EditorDocument } from '../document/model';
 import { ToolControl, writingTools, type ToolItem } from './items';
 import type { EditorMessages } from './messages';
 import type { EditorState } from './session';
+
+export interface PrintOptions { preview?: boolean; document?: EditorDocument; label?: string }
 
 export interface EditorCommands {
   undo: () => boolean;
@@ -21,9 +23,16 @@ export interface EditorCommands {
   /** A picture's file put after what is selected, or in the cell. False when it cannot be read or put there. */
   insertPicture: (file: Blob) => Promise<boolean>;
   /** Asks for a new table's size, a picture's file, the part of the picture selected to keep, or how the pages are; or lists the keys. */
-  open: (what: 'table' | 'picture' | 'crop' | 'page' | 'keys') => void;
+  /** A dialog: `header` and `footer` open the page's, at that line. */
+  open: (what: 'table' | 'picture' | 'crop' | 'page' | 'header' | 'footer' | 'keys') => void;
   /** The browser's printer window, after asking when something will not be on paper as it should. False when nothing was sent to it. */
-  print: () => Promise<boolean>;
+  /**
+   * `preview`: the pages shown first, counted, and sent only when asked from
+   * there. `document`: another printed in its place, as a pupil's copy without
+   * its answers; `label` says which, over the preview. Either is taken as it is
+   * when asked: what is shown or chosen after changes nothing on paper.
+   */
+  print: (options?: PrintOptions) => Promise<boolean>;
   /** Opens the search, or shows what it finds next; with `replace`, the words to put in too. */
   find: (options?: { replace?: boolean }) => void;
   /** What is selected, to the clipboard: as Ctrl+C and Ctrl+X. False when the browser would not. */
