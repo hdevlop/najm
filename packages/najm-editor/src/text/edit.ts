@@ -22,8 +22,15 @@ export type TextCommand =
    * A style of paragraph, as one step: its layout on each paragraph reached,
    * and the formatting it names on all of their words. `null` takes a format
    * away; what it does not name, the words keep.
+   *
+   * `among`: the styles offered with it, as a gallery offers them. What any of
+   * them sets is then the styles' to say: on each paragraph, a format all its
+   * words share is taken for the style's and replaced by this one's (or taken
+   * away); one only some words have is the writer's own and stays, the others
+   * taking this style's. Of the paragraph's own fields, those the style it had
+   * set go, and this one's are set; the rest, the writer's, stay.
    */
-  | { preset: StylePreset }
+  | { preset: StylePreset; among?: readonly StylePreset[] }
   /** The paragraphs one step further in, or back. */
   | { indent: -1 | 1 }
   /** Set on every paragraph reached; undefined takes a field away. */
@@ -38,6 +45,12 @@ export interface StylePreset {
   paragraph?: Omit<ParagraphLayout, 'annotations' | 'pageBreak' | 'list' | 'direction'>;
   style?: { [Key in StyleKey]?: TextStyle[Key] | null };
 }
+/**
+ * A style of paragraph offered by its key, as Word's gallery offers them.
+ * `next`: the style Enter at the end of one of its paragraphs goes on in, as
+ * Word's « style for the following paragraph ». None: `normal`.
+ */
+export interface ParagraphStyle { key: string; preset: StylePreset; next?: string }
 
 /** What a selection's words share, and the layout of the paragraph it starts in. */
 export type TextState = {
@@ -65,6 +78,66 @@ const paragraphAt = (text: string, offset: number) => text.slice(0, offset).spli
 const said = <T extends object>(value: T) => Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
 const sameStyle = (a: TextStyle, b: TextStyle) => STYLE_KEYS.every((key) => a[key] === b[key]);
 const styleOf = (run: TextStyle = {}): TextStyle => said(Object.fromEntries(STYLE_KEYS.map((key) => [key, run[key]])) as TextStyle);
+/** Formats a style says as one: an exact size and a step of size are both the size. */
+const groupOf = (key: StyleKey): readonly StyleKey[] => (key === 'pt' || key === 'size' ? ['size', 'pt'] : [key]);
+
+/** Whether a paragraph of this layout, its words of this shared style, has all a style sets. */
+export function holdsStyle({ paragraph = {}, style = {} }: StylePreset, layout: ParagraphLayout, words: TextStyle): boolean {
+  return Object.entries(paragraph).every(([key, value]) => (layout as Record<string, unknown>)[key] === value)
+    && Object.entries(style).every(([key, value]) => (words as Record<string, unknown>)[key] === (value ?? undefined));
+}
+
+/** The style the gallery shows for a paragraph: the last that holds, past Normal; none when only Normal does. */
+export function heldStyle<Style extends ParagraphStyle>(styles: readonly Style[], layout: ParagraphLayout, words: TextStyle): Style | undefined {
+  return styles.findLast((each) => each.key !== 'normal' && holdsStyle(each.preset, layout, words));
+}
+
+/**
+ * The style Enter goes on in at `offset`: at the end of a paragraph whose style
+ * names another to follow it, that one; none anywhere else, where the new
+ * paragraph is like the one it comes from.
+ */
+export function nextStyle<Style extends ParagraphStyle>(block: TextBlock, offset: number, styles: readonly Style[]): Style | undefined {
+  const text = textOf(block.paragraphs);
+  if (offset < text.length && text[offset] !== '\n') return undefined;
+  const from = text.lastIndexOf('\n', offset - 1) + 1;
+  const held = heldStyle(styles, layoutOf(block, paragraphAt(text, offset)), textState(block, { start: from, end: offset }).style);
+  const key = held?.next ?? 'normal';
+  return held && key !== held.key ? styles.find((each) => each.key === key) : undefined;
+}
+
+/** Enter at a caret where a paragraph's style says the next one: the new paragraph in it, as the gallery would set it there. */
+export function breakInto(block: TextBlock, offset: number, next: ParagraphStyle, styles: readonly ParagraphStyle[]): TextBlock {
+  const text = textOf(block.paragraphs);
+  const from = text.lastIndexOf('\n', offset - 1) + 1;
+  // The new paragraph had the style of the one it comes from, which it leaves.
+  const had = heldStyle(styles, layoutOf(block, paragraphAt(text, offset)), textState(block, { start: from, end: offset }).style)?.preset;
+  const broken = replaceText(block, { start: offset, end: offset }, '\n');
+  return formatText(broken, { start: offset + 1, end: offset + 1 }, { preset: next.preset, among: styles.map((each) => each.preset) }, had);
+}
+
+/** The style of `among` a paragraph has: the last that holds and sets anything. */
+function hadStyle(among: readonly StylePreset[], layout: ParagraphLayout, words: TextStyle): StylePreset | undefined {
+  const sets = ({ paragraph = {}, style = {} }: StylePreset) => [...Object.values(paragraph), ...Object.values(style)].some((value) => value !== undefined && value !== null);
+  return among.findLast((each) => sets(each) && holdsStyle(each, layout, words));
+}
+
+/** A paragraph's layout under a style chosen among others: what the one it had set, gone; what this one says, set. */
+function restyledLayout(now: ParagraphLayout, preset: StylePreset, had: StylePreset | undefined): ParagraphLayout {
+  const gone = Object.fromEntries(Object.entries(had?.paragraph ?? {}).filter(([key, value]) => value !== undefined && (now as Record<string, unknown>)[key] === value).map(([key]) => [key, undefined]));
+  return { ...gone, ...preset.paragraph };
+}
+
+/** A style with every field the others set and it does not taken away: what choosing it in a gallery of them does to a caret's words. */
+export function wholePreset(preset: StylePreset, among: readonly StylePreset[]): Required<StylePreset> {
+  const paragraph: Record<string, undefined> = {};
+  const style: Record<string, null> = {};
+  for (const each of among) {
+    for (const key of Object.keys(each.paragraph ?? {})) paragraph[key] = undefined;
+    for (const key of Object.keys(each.style ?? {}) as StyleKey[]) for (const one of groupOf(key)) style[one] = null;
+  }
+  return { paragraph: { ...paragraph, ...preset.paragraph }, style: { ...style, ...preset.style } } as Required<StylePreset>;
+}
 
 function layoutOf(block: TextBlock, index: number): ParagraphLayout {
   const { index: _index, ...layout } = block.layout?.find((item) => item.index === index) ?? { index };
@@ -158,9 +231,9 @@ export function presetStyle(style: TextStyle, preset: NonNullable<StylePreset['s
   return own;
 }
 
-/** A style of paragraph on the words of the paragraphs it reaches: what it names, set or taken away. */
-function presetWords(block: TextBlock, { start, end }: TextRange, style: NonNullable<StylePreset['style']>): TextBlock {
-  const keys = STYLE_KEYS.filter((key) => key in style);
+/** A style of paragraph on the words of the paragraphs it reaches: what it names, set or taken away; among others, as `TextCommand` says. */
+function presetWords(block: TextBlock, { start, end }: TextRange, { style = {} }: StylePreset, among?: readonly StylePreset[]): TextBlock {
+  const keys = among ? Object.keys(wholePreset({ style }, among).style) as StyleKey[] : STYLE_KEYS.filter((key) => key in style);
   if (!keys.length) return block;
   const text = textOf(block.paragraphs);
   // From the start of the first paragraph to the end of the last.
@@ -169,7 +242,29 @@ function presetWords(block: TextBlock, { start, end }: TextRange, style: NonNull
   const to = after < 0 ? text.length : after;
   const runs: TextRun[] = [];
   for (const run of block.runs ?? []) addRun(runs, run.start, Math.min(from, run.end), run);
-  for (const piece of textPieces(block, { start: from, end: to })) addRun(runs, piece.start, piece.end, presetStyle(styleOf(piece), style));
+  if (!among) for (const piece of textPieces(block, { start: from, end: to })) addRun(runs, piece.start, piece.end, presetStyle(styleOf(piece), style));
+  else {
+    const groups = [...new Set(keys.map((key) => groupOf(key).join()))].map((group) => group.split(',') as StyleKey[]);
+    for (let at = from; at <= to;) {
+      const stop = text.indexOf('\n', at) < 0 || text.indexOf('\n', at) > to ? to : text.indexOf('\n', at);
+      // What the words show, as the gallery reads them: not the line's end.
+      const words = textPieces(block, { start: at, end: stop }).filter((piece) => /[^\n\u2028]/u.test(text.slice(piece.start, piece.end)));
+      const shared = groups.filter((group) => words.every((piece) => group.every((key) => piece[key] === words[0][key])));
+      const restyled = (piece: TextStyle): TextStyle => {
+        const own = styleOf(piece) as Record<string, unknown>;
+        for (const group of groups) {
+          // A format only some words have is the writer's own: it stays.
+          if (!shared.includes(group) && group.some((key) => own[key] !== undefined)) continue;
+          for (const key of group) delete own[key];
+          for (const key of group) if (style[key] !== undefined && style[key] !== null) own[key] = style[key];
+        }
+        return own as TextStyle;
+      };
+      // The paragraph's end goes with it.
+      for (const piece of textPieces(block, { start: at, end: Math.min(stop + 1, to) })) addRun(runs, piece.start, piece.end, restyled(piece));
+      at = stop + 1;
+    }
+  }
   for (const run of block.runs ?? []) addRun(runs, Math.max(to, run.start), run.end, run);
   return withLooks(block, runs, block.layout ?? []);
 }
@@ -180,16 +275,22 @@ export function wholeCharacters(text: string, { start, end }: TextRange): TextRa
   return { start: edge(start) ? start : caretStop(text, start, -1), end: edge(end) ? end : caretStop(text, end, 1) };
 }
 
-export function formatText(block: TextBlock, range: TextRange, command: TextCommand): TextBlock {
+/** `had`: for a style chosen among others, the one the paragraphs had, where their words no longer say it. */
+export function formatText(block: TextBlock, range: TextRange, command: TextCommand, had?: StylePreset): TextBlock {
   const text = textOf(block.paragraphs);
   const { start, end } = wholeCharacters(text, range);
   if (!isCharacterCommand(command) || 'clear' in command) {
     const layouts = new Map(block.layout?.map(({ index, ...item }) => [index, item]));
+    // What a paragraph's words share, as the gallery reads them.
+    const wordsOf = (index: number) => {
+      const from = text.split('\n').slice(0, index).reduce((at, line) => at + line.length + 1, 0);
+      return textState(block, { start: from, end: from + text.split('\n')[index].length }).style;
+    };
     for (let index = paragraphAt(text, start); index <= paragraphAt(text, Math.max(start, end - 1)); index++) {
       const now: ParagraphLayout = layouts.get(index) ?? {};
       const change: ParagraphLayout = 'paragraph' in command ? command.paragraph
         // Only what the style says: the rest of the paragraph's layout stays.
-        : 'preset' in command ? command.preset.paragraph ?? {}
+        : 'preset' in command ? (command.among ? restyledLayout(now, command.preset, had ?? hadStyle(command.among, now, wordsOf(index))) : command.preset.paragraph ?? {})
         : 'indent' in command ? { indent: Math.min(INDENT_MOST, Math.max(0, (now.indent ?? 0) + command.indent)) || undefined }
           : Object.fromEntries(PARAGRAPH_LOOK.map((key) => [key, undefined]));
       // A line height is said one way: a step said takes the exact one away, and the other way round.
@@ -199,7 +300,7 @@ export function formatText(block: TextBlock, range: TextRange, command: TextComm
       else layouts.delete(index);
     }
     block = withLooks(block, block.runs ?? [], Array.from(layouts, ([index, item]) => ({ index, ...item })).sort((a, b) => a.index - b.index));
-    if ('preset' in command) return command.preset.style ? presetWords(block, { start, end }, command.preset.style) : block;
+    if ('preset' in command) return command.preset.style || command.among ? presetWords(block, { start, end }, command.preset, command.among) : block;
     if (!('clear' in command)) return block;
   }
   if (start === end) return block;
@@ -259,7 +360,9 @@ export function replaceText(block: TextBlock, { start, end }: TextRange, input: 
     for (const [index, item] of looks) layouts.set(first + index, item);
   } else if (added) {
     const { title, pageBreak, annotations, ...shared } = layouts.get(first) ?? {};
-    for (let index = first + 1; index <= first + added; index++) layouts.set(index, { ...shared });
+    // A heading cut in two, or pushed down by Enter at its start, is one on both sides, as in Word; Enter at its end goes on in plain words.
+    const atEnd = end === old.length || old[end] === '\n';
+    for (let index = first + 1; index <= first + added; index++) layouts.set(index, atEnd ? { ...shared } : said({ ...shared, title }));
     // Enter at a paragraph's very start leaves an empty one over it: what was said of its words goes down with them.
     if (annotations && (!start || old[start - 1] === '\n')) {
       layouts.set(first, said({ ...shared, title, pageBreak }));

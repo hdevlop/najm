@@ -7,7 +7,7 @@ import {
 } from '../document/selection';
 import { caretStop, textOf } from '../document/text';
 import { cellText, cellsIn, clearCells, wholeCells, wholeTable, withCellText, type CellArea, type CellPlace } from '../text/cells';
-import { formatText, joinTexts, plainText, replaceText, sliceText, textState } from '../text/edit';
+import { breakInto, formatText, joinTexts, nextStyle, plainText, replaceText, sliceText, textState } from '../text/edit';
 import {
   alignColumns, blankTable, canMerge, cellPictureWidth, cellPictures, cellRoom, evenWidths, fillCells, freeCell, headerAllowed, insertLine, mergeAt, mergeCells, ownerCell, removeLine,
   resizeColumn, resizeRow, setBorders, shadeCells, splitCell, widthsOf, withCellPictures,
@@ -226,6 +226,8 @@ export function inCell({ document, flow, host }: Context, selection: InCell, com
     case 'breakParagraph': {
       const empty = start === end && (!start || value[start - 1] === '\n') && (start === value.length || value[start] === '\n');
       if (empty && textState(text, selection).paragraph.list) return written(formatText(text, selection, { paragraph: { list: undefined } }), start, 'format');
+      const next = start === end && command.styles ? nextStyle(text, start, command.styles) : undefined;
+      if (next) return written(breakInto(text, start, next, command.styles!), start + 1, 'write');
       return written(replaceText(text, selection, '\n'), start + 1, 'write');
     }
     default: return 'place';

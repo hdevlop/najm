@@ -5,7 +5,7 @@ export type { MathExpression } from './math/expressions';
 export { addBrackets, addStructure, addWords, equationAt, equationProblem, eraseBefore, placeEquation, readEquation, typeWords, writeEquation } from './math/equation';
 export type { EquationKind, EquationPath, EquationPlace, EquationRow, EquationState, EquationStructure, TextEquation } from './math/equation';
 
-export type { StyleKey, StylePreset, TextCommand, TextFragment, TextRange, TextState, Toggle } from './text/edit';
+export type { ParagraphStyle, StyleKey, StylePreset, TextCommand, TextFragment, TextRange, TextState, Toggle } from './text/edit';
 export type { CellArea, CellPlace } from './text/cells';
 export type { FindOptions } from './text/find';
 

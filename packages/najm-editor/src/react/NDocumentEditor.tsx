@@ -269,7 +269,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const options = { onChange, onRefused, host, readOnly, history };
   const [session] = useState(() => new EditorSession(value, options, render));
   const [paster] = useState(() => new Paster(session, {}, render));
-  useLayoutEffect(() => { session.options = options; paster.options = { storePicture, releasePicture, confirmPaste }; });
+  useLayoutEffect(() => { session.options = { ...options, styles: offered }; paster.options = { storePicture, releasePicture, confirmPaste }; });
   // Only what came from outside is read whole: a change made here was checked as it was made, by
   // the same host. A host with other rules has the document read again.
   const problems = useMemo(() => (session.right && value === session.document && session.checkedWith === host ? [] : checkDocument(value, host)), [value, host]);
@@ -286,6 +286,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   useEffect(() => () => paster.cancel(), [paster]);
 
   const messages = useMemo(() => messagesFor(locale, own), [locale, own]);
+  // The gallery's styles, which Enter at the end of a paragraph in one of them goes on from.
+  const offered = useMemo(() => [...BUILT_IN_STYLES(messages).filter((each) => !ownStyles?.some((mine) => mine.key === each.key)), ...(ownStyles ?? [])], [messages, ownStyles]);
   const messagesRef = useRef(messages);
   messagesRef.current = messages;
   const setup = useMemo(() => setUpExtensions(extensions, host), [extensions, host]);
@@ -674,7 +676,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const home: HomeSetup = {
     defaults: value.defaults, fonts: fonts ? Object.keys(fonts) : DEFAULT_FONTS, stacks: fonts, locale, painting: Boolean(painting), back: () => session.focus(),
     limits: { tableRows: limits.tableRows, tableColumns: limits.tableColumns },
-    styles: [...BUILT_IN_STYLES(messages).filter((each) => !ownStyles?.some((mine) => mine.key === each.key)), ...(ownStyles ?? [])],
+    styles: offered,
     paint: (keep) => {
       const now = Date.now();
       // A second press soon after the first is a double one: it keeps painting.

@@ -8,7 +8,7 @@ import {
 import { caretStop } from '../document/text';
 import { cellText, cellsState, clearCells, formatCells, sliceCells, wholeCells, wholeTable, withCellText } from '../text/cells';
 import { blankTable, cellPictures } from '../text/grid';
-import { breakPage, formatText, isCharacterCommand, plainText, replaceText, sharedState, sliceText, textState, toggledOn, withoutLayout, type TextCommand, type TextState } from '../text/edit';
+import { breakInto, breakPage, formatText, nextStyle, isCharacterCommand, plainText, replaceText, sharedState, sliceText, textState, toggledOn, withoutLayout, type ParagraphStyle, type TextCommand, type TextState } from '../text/edit';
 import type { FindOptions } from '../text/find';
 import { copyPieces, putBlocks, putWords, removeRange, wordsOf, type Changed, type DocumentContent } from './content';
 import { findInDocument, replaceMatches, sameMatch, type FindMatch } from './find';
@@ -28,7 +28,8 @@ export type EditorCommand =
   | { type: 'delete'; direction?: 1 | -1; typed?: boolean }
   | { type: 'format'; format: TextCommand }
   /** Enter: a new paragraph; on an empty item of a list, the list's end. */
-  | { type: 'breakParagraph' }
+  /** `styles`: the ones offered; at the end of a paragraph in one of them, the new paragraph is in the style it names next. */
+  | { type: 'breakParagraph'; styles?: readonly ParagraphStyle[] }
   /** What follows the caret begins a new page; at the start of one that does, it no longer does. */
   | { type: 'breakPage' }
   /** Every place the words are found, or `only` that one. */
@@ -365,6 +366,8 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
         const { start } = selection;
         const empty = (!start || value[start - 1] === '\n') && (start === value.length || value[start] === '\n');
         if (empty && textState(text, selection).paragraph.list) return applyCommand(document, selection, { type: 'format', format: { paragraph: { list: undefined } } }, host);
+        const next = command.styles && nextStyle(text, start, command.styles);
+        if (next) return placed({ blocks: blocks.with(index, breakInto(text, start, next, command.styles!)), place: { index, offset: start + 1 } }, 'write');
       }
       return applyCommand(document, selection, { type: 'insertText', text: '\n' }, host);
     }

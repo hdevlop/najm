@@ -5,7 +5,7 @@ import { languageOf } from '../document/direction';
 import { isGapSelection, isTextSelection } from '../document/selection';
 import { DEFAULT_MARGINS, HIGHLIGHTS, type EditorDocument, type DocumentPage, type LineSpacing, type PageMargins, type ParagraphLayout } from '../document/model';
 import { SIZES, sameSize } from './PageDialog';
-import { PT_STEPS, toggledOn, type StylePreset, type Toggle } from '../text/edit';
+import { heldStyle, PT_STEPS, toggledOn, type ParagraphStyle, type Toggle } from '../text/edit';
 import { ChoiceButton, ComboField, GridButton, MenuButton, PaletteButton, type ChoiceProps, type ComboProps, type GridProps, type MenuProps, type PaletteProps } from './controls';
 import { ICONS } from './icons';
 import { SHADES, TEXT_COLORS, type EditorMessages } from './messages';
@@ -66,7 +66,8 @@ export function ToolControl({ item }: { item: ToolItem }) {
 }
 
 /** A style of paragraph the ribbon offers, under its name. `preview`: how its tile is drawn. */
-export interface NamedStyle { key: string; label: string; preset: StylePreset; preview?: CSSProperties }
+/** A style of the gallery: its name, how its tile looks, and (`next`) the one Enter at the end of its paragraphs goes on in; none, Normal. */
+export interface NamedStyle extends ParagraphStyle { label: string; preview?: CSSProperties }
 /** What the Home tab knows beyond the selection: the document's own font and size, the fonts and styles offered. */
 /** How the document is seen, and the ways to change it: the View tab's. */
 export interface ViewSetup {
@@ -150,17 +151,6 @@ export const BUILT_IN_STYLES = (m: EditorMessages): NamedStyle[] => [
   { key: 'title', label: m.title, preset: { paragraph: { title: true } }, preview: { fontWeight: 700, fontSize: '1.2em' } },
 ];
 
-/** Every field the styles offered set, each to be taken away: on the paragraph, and on its words. */
-function ownedByStyles(styles: readonly NamedStyle[]) {
-  const paragraph: Record<string, undefined> = {};
-  const style: Record<string, null> = {};
-  for (const { preset } of styles) {
-    for (const key of Object.keys(preset.paragraph ?? {})) paragraph[key] = undefined;
-    for (const key of Object.keys(preset.style ?? {})) style[key] = null;
-  }
-  return { paragraph: paragraph as NonNullable<StylePreset['paragraph']>, style: style as NonNullable<StylePreset['style']> };
-}
-
 /** The writing's tools, by name: the small bar and the ribbon set them out each its own way. */
 export function writingTools(state: EditorState, commands: EditorCommands, m: EditorMessages, page: DocumentPage, home?: HomeSetup) {
   const { text, selection } = state;
@@ -194,17 +184,14 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
   const styles = home?.styles ?? BUILT_IN_STYLES(m);
   // Something to copy: more than a caret.
   const ranged = Boolean(selection) && !isGapSelection(selection) && !(isTextSelection(selection) && selection.start === selection.end);
-  /** Whether a style of paragraph is the one the caret's paragraph has: all it sets, set. */
-  const holds = ({ preset }: NamedStyle) => Object.entries(preset.paragraph ?? {}).every(([key, value]) => (paragraph as Record<string, unknown>)[key] === value)
-    && Object.entries(preset.style ?? {}).every(([key, value]) => (style as Record<string, unknown>)[key] === (value ?? undefined));
-  const current = styles.findLast((each) => each.key !== 'normal' && holds(each))?.key ?? (styles.some((each) => each.key === 'normal') ? 'normal' : undefined);
+  // The one the caret's paragraph has: all it sets, set.
+  const current = heldStyle(styles, paragraph, style)?.key ?? (styles.some((each) => each.key === 'normal') ? 'normal' : undefined);
   /**
    * A style of paragraph replaces the one there was: what any style offered
    * sets is taken away first, then its own is set, as one step. Formatting no
    * style sets (a colour, a font, underlining) stays.
    */
-  const owned = ownedByStyles(styles);
-  const whole = ({ preset }: NamedStyle): StylePreset => ({ paragraph: { ...owned.paragraph, ...preset.paragraph }, style: { ...owned.style, ...preset.style } });
+  const among = styles.map((each) => each.preset);
   /** One of Word's sizes up or down from the size the words are drawn at, set or inherited: several sizes each go from their own. */
   const stepPt = (by: 1 | -1) => (mixedSize ? { size: by } : { pt: (by > 0 ? PT_STEPS.find((step) => step > pt) : PT_STEPS.findLast((step) => step < pt)) ?? pt });
   return {
@@ -259,7 +246,7 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
     } satisfies ToolItem as ToolItem,
     styles: {
       kind: 'tiles', label: m.styles, enabled: on,
-      tiles: styles.map((each) => ({ key: each.key, label: each.label, style: each.preview, pressed: on && each.key === current, run: () => { commands.format({ preset: whole(each) }); } })),
+      tiles: styles.map((each) => ({ key: each.key, label: each.label, style: each.preview, pressed: on && each.key === current, run: () => { commands.format({ preset: each.preset, among }); } })),
     } satisfies ToolItem as ToolItem,
     bold: toggle('bold', <b>B</b>), italic: toggle('italic', <i>I</i>), underline: toggle('underline', <u>U</u>),
     strike: toggle('strike', <s>ab</s>), subscript: toggle('subscript', <span>x<sub>2</sub></span>), superscript: toggle('superscript', <span>x<sup>2</sup></span>),

@@ -16,11 +16,12 @@ describe('words written', () => {
     expect(right(replaceText(text, { start: 0, end: 13 }, ''))).toEqual(block(['']));
   });
 
-  it('begin paragraphs that go on with the list, not with the heading, the page or the marks', () => {
+  it('begin paragraphs that go on with the list, not with the page or the marks; with the heading only before its end', () => {
     const text = block(['Titre'], { layout: [{ index: 0, title: true, pageBreak: true, list: 'number', annotations: { 'school.points': 2 } }] });
     expect(right(replaceText(text, { start: 5, end: 5 }, '\nsuite')).layout).toEqual([{ index: 0, title: true, pageBreak: true, list: 'number', annotations: { 'school.points': 2 } }, { index: 1, list: 'number' }]);
-    // At its very start, the marks go down with its words.
-    expect(right(replaceText(text, { start: 0, end: 0 }, '\n')).layout).toEqual([{ index: 0, list: 'number', title: true, pageBreak: true }, { index: 1, list: 'number', annotations: { 'school.points': 2 } }]);
+    // At its very start, the marks go down with its words; a heading stays one on both sides, as in the middle.
+    expect(right(replaceText(text, { start: 0, end: 0 }, '\n')).layout).toEqual([{ index: 0, list: 'number', title: true, pageBreak: true }, { index: 1, list: 'number', title: true, annotations: { 'school.points': 2 } }]);
+    expect(right(replaceText(text, { start: 2, end: 2 }, '\n')).layout).toEqual([{ index: 0, title: true, pageBreak: true, list: 'number', annotations: { 'school.points': 2 } }, { index: 1, list: 'number', title: true }]);
     const three = block(['a', 'b', 'c'], { layout: [{ index: 1, align: 'center' }, { index: 2, align: 'right' }] });
     expect(right(replaceText(three, { start: 1, end: 3 }, ''))).toEqual(block(['a', 'c'], { layout: [{ index: 1, align: 'right' }] }));
   });

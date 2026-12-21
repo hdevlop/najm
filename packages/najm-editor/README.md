@@ -88,7 +88,7 @@ receives the next one with what was done (`operation`, `base`, `selection`).
 | `status` | A status bar at the foot: the page in sight out of how many and the document's language, with `{ start, end }` for your own things. |
 | `extensions` | How the host's own blocks are drawn and the tools they add (below). Keep the same list between renders. |
 | `fonts` | The CSS of each font name your documents use. Their names, in order, are the ribbon's list of fonts. |
-| `styles` | Your own styles for the ribbon's gallery, after Normal and Title: `{ key, label, preset }`, where `preset` sets a paragraph's layout and its words' look in one step. The same `key` replaces a built-in one. |
+| `styles` | Your own styles for the ribbon's gallery, after Normal and Title: `{ key, label, preset, next? }`, where `preset` sets a paragraph's layout and its words' look in one step, and `next` is the key of the style Enter at the end of one of its paragraphs goes on in (none: `normal`). The same `key` replaces a built-in one. Choosing a style replaces what a whole paragraph shares and keeps a format only some of its words have. The document keeps the formatting, never the style's name. |
 | `find` | `false` leaves Ctrl+F and Ctrl+H to the browser. |
 | `history` | `steps` kept (100), the `pause` that parts two stretches of typing (1000 ms) and the steps to `start` from. Or `{ undo, redo, canUndo, canRedo }` of a host that keeps the steps itself. |
 | `storePicture` | Puts a pasted or chosen picture in your own store and gives its `src`. Without it, the picture is in the document. |

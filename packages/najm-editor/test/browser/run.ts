@@ -3473,6 +3473,48 @@ await check('styles of paragraph: one replaces another, Normal takes back what t
   assert.deepEqual([style.bold, style.pt], [true, 13]);
 });
 
+await check('styles: a word of the writer’s own keeps its look; Enter at the end of a title goes on in Normal, in its middle a title on both sides; a style names the one after it', async () => {
+  const styles: NamedStyle[] = [
+    { key: 'subtitle', label: 'Subtitle', preset: { paragraph: { before: 12 }, style: { bold: true, pt: 13 } }, preview: { fontWeight: 700 }, next: 'instruction' },
+    { key: 'instruction', label: 'Instruction', preset: { style: { italic: true } }, preview: { fontStyle: 'italic' }, next: 'instruction' },
+  ];
+  const value = doc([text('p', ['Lire le texte', 'Devoir'], { runs: [{ start: 0, end: 4, italic: true }], layout: [{ index: 1, title: true, align: 'center' }] })]);
+  await show({ a: { value, ribbon: true, styles } });
+  const pressed = () => ribbon().locator('.ne-tiles [aria-pressed=true]').innerText();
+  // The italic word is the writer's: a subtitle, then Normal, leave it.
+  await focus('p', 2);
+  await tile('Subtitle').click();
+  assert.deepEqual((await block('p')).runs?.filter((run) => run.start < 13).map(({ start, italic, bold }) => ({ start, italic, bold })), [{ start: 0, italic: true, bold: true }, { start: 4, italic: undefined, bold: true }]);
+  // Enter at its end: the instruction it names next, in italics, without its spacing.
+  await focus('p', 13);
+  await page.keyboard.press('Enter');
+  assert.equal(await pressed(), 'Instruction');
+  await page.keyboard.type('Consigne');
+  let now = await block('p');
+  assert.deepEqual([now.paragraphs[1], now.layout?.find((item) => item.index === 1), now.runs?.find((run) => run.start === 14)?.italic], ['Consigne', undefined, true]);
+  // Enter again: an instruction goes on as one.
+  await page.keyboard.press('Enter');
+  assert.equal(await pressed(), 'Instruction');
+  await page.keyboard.press('Backspace');
+  // Back through the steps: Enter into the next style is one of them.
+  const back = async () => { await page.keyboard.press('Control+z'); return (await block('p')).paragraphs; };
+  assert.deepEqual([await back(), await back(), await back(), await back()], [
+    ['Lire le texte', 'Consigne', '', 'Devoir'], ['Lire le texte', 'Consigne', 'Devoir'], ['Lire le texte', '', 'Devoir'], ['Lire le texte', 'Devoir']]);
+  assert.equal((await block('p')).layout?.[0]?.before, 12);
+  // After a title, Normal, the centring the writer gave it going on; in its middle, a title on both sides.
+  await focus('p', 20);
+  await page.keyboard.press('Enter');
+  assert.equal(await pressed(), 'Normal');
+  now = await block('p');
+  assert.deepEqual(now.layout?.filter((item) => item.index >= 1), [{ index: 1, title: true, align: 'center' }, { index: 2, align: 'center' }]);
+  await page.keyboard.press('Control+z');
+  await focus('p', 17);
+  await page.keyboard.press('Enter');
+  now = await block('p');
+  assert.deepEqual([now.paragraphs.slice(1, 3), now.layout?.filter((item) => item.index >= 1)], [['Dev', 'oir'], [{ index: 1, title: true, align: 'center' }, { index: 2, title: true, align: 'center' }]]);
+  assert.equal(await pressed(), 'Title');
+});
+
 // Where this page's ribbon puts the Clipboard away; the playground's, with more of its own, from 1024 px.
 for (const width of [680, 768]) {
   await check(`a group put away at ${width} px: the menu of one of its tools opens in it, by pointer or keys, and a choice closes it as one step`, async () => {

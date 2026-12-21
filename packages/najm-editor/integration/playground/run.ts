@@ -741,6 +741,30 @@ await check('formatting marks and a box: the marks change no line nor page and a
   await close();
 });
 
+await check('styles: Enter after a subtitle goes on in an instruction, typed in italics; after a title, in Normal', async () => {
+  const { page, noise, close } = await writing(1366, 768, 'fr', false);
+  const tile = (name: string) => page.locator('.ne-ribbon .ne-tiles').getByRole('button', { name, exact: true });
+  const pressed = () => page.locator('.ne-ribbon .ne-tiles [aria-pressed=true]').innerText();
+  const sheet = page.locator('.ne-sheet');
+  await sheet.getByText('Je range les nombres par ordre décroissant.').click();
+  await page.keyboard.press('End');
+  await tile('Sous-titre').click();
+  assert.equal(await pressed(), 'Sous-titre');
+  await page.keyboard.press('Enter');
+  assert.equal(await pressed(), 'Consigne');
+  await page.keyboard.type('Écris chaque nombre en lettres.');
+  const typed = sheet.locator('[data-paragraph]').filter({ hasText: 'Écris chaque nombre en lettres.' });
+  assert.equal(await typed.locator('span', { hasText: 'Écris' }).first().evaluate((span) => getComputedStyle(span).fontStyle), 'italic');
+  // A title: Enter goes on in Normal.
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('Titre du devoir');
+  await tile('Titre').click();
+  await page.keyboard.press('Enter');
+  assert.equal(await pressed(), 'Normal');
+  assert.deepEqual(noise, []);
+  await close();
+});
+
 for (const width of [360, 412]) {
   await check(`W4 review on a phone ${width} px wide: one view said by both switches, navigation leaves what it found in sight, every word of the bar fits in four languages`, async () => {
     for (const locale of ['fr', 'en', 'ar', 'es']) {

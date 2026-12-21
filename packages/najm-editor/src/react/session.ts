@@ -9,8 +9,8 @@ import {
 } from '../document/selection';
 import { paragraphStart } from '../document/text';
 import { EMPTY_HISTORY, recordStep, redoStep, sameSelection, undoStep, type DocumentHistory, type HistoryStep } from '../history/history';
-import { wholeCells, type CellPlace } from '../text/cells';
-import { changeStyle, isCharacterCommand, presetStyle, type TextCommand, type TextRange, type TextState } from '../text/edit';
+import { cellText, wholeCells, type CellPlace } from '../text/cells';
+import { changeStyle, isCharacterCommand, nextStyle, presetStyle, textState, wholePreset, type ParagraphStyle, type TextCommand, type TextRange, type TextState } from '../text/edit';
 import { blocksOn } from './measure';
 import { placeRange } from './selection';
 
@@ -64,6 +64,8 @@ export type SessionOptions = {
   host: EditorHost;
   readOnly: boolean;
   history: HistoryOptions | HostHistory;
+  /** The styles of paragraph offered: Enter at the end of a paragraph in one goes on in the one it names next. */
+  styles?: readonly ParagraphStyle[];
 };
 const hostHistory = (history: SessionOptions['history']) => ('undo' in history ? history : null);
 export const whole = (blockId: string): RangeSelection => ({ anchor: { blockId, whole: true }, focus: { blockId, whole: true } });
@@ -387,16 +389,39 @@ export class EditorSession {
     // What is written where no text is takes the id of the place: the field stays the same one, and the browser in it.
     let id = isGapSelection(at) ? this.fieldOf(at) : undefined;
     const newId = () => { const own = id ?? (host.newId ?? randomId)(); id = undefined; return own; };
-    return applyCommand(document, at, command.type === 'insertText' && !command.style && pending ? { ...command, style: pending } : command, { ...host, newId });
+    const own = command.type === 'insertText' && !command.style && pending ? { ...command, style: pending }
+      : command.type === 'breakParagraph' && !command.styles && this.options.styles ? { ...command, styles: this.options.styles } : command;
+    return applyCommand(document, at, own, { ...host, newId });
   }
 
   /** A command carried out. Whether the document changed: what it selects is selected even when it did not. */
   run(command: EditorCommand, at: DocumentSelection | null = this.selection): boolean {
     if (this.options.readOnly || !this.right) return false;
+    const next = command.type === 'breakParagraph' ? this.nextTyping(at) : undefined;
     const done = this.commit(this.result(command, at));
-    // A style taken at the caret goes with the words typed there, not with the next paragraph's.
-    if (done && (command.type === 'breakParagraph' || (command.type === 'insertText' && command.text.includes('\n')))) this.pending = undefined;
+    // A style taken at the caret goes with the words typed there, not with the next paragraph's; but the style that follows a paragraph's says its own.
+    if (done && (command.type === 'breakParagraph' || (command.type === 'insertText' && command.text.includes('\n')))) this.pending = next;
     return done;
+  }
+
+  /**
+   * What words typed after Enter at `at` look like. At a paragraph's end, as
+   * its last words, as in Word, in the style its own names next where it names
+   * another; elsewhere, the words that went down say it.
+   */
+  private nextTyping(at: DocumentSelection | null): TextStyle | undefined {
+    const { styles = [] } = this.options;
+    const where = settleSelection(this.document, at, this.options.host);
+    if (!isTextSelection(where) || where.start !== where.end) return undefined;
+    const table = where.cell ? this.document.blocks.find((block) => block.id === where.blockId) : undefined;
+    const text = table?.kind === 'table' ? cellText(table, where.cell!) : textAt(flowOf(this.document, this.options.host), where);
+    if (!text) return undefined;
+    const value = valueOf(text);
+    if (where.start < value.length && value[where.start] !== '\n') return undefined;
+    const before = textState(text, where).style;
+    const next = nextStyle(text, where.start, styles);
+    const words = next ? presetStyle(before, wholePreset(next.preset, styles.map((each) => each.preset)).style) : before;
+    return Object.keys(words).length ? words : undefined;
   }
 
   commit(result: CommandResult): boolean {
@@ -428,7 +453,8 @@ export class EditorSession {
       if (!('clear' in format)) return true;
     }
     // A style of paragraph at a caret: on the words there are, and on those typed next, as on an empty line.
-    const typing = caret && 'preset' in format && format.preset.style ? presetStyle(text.style, format.preset.style) : undefined;
+    const named = 'preset' in format ? (format.among ? wholePreset(format.preset, format.among).style : format.preset.style) : undefined;
+    const typing = caret && named ? presetStyle(text.style, named) : undefined;
     const done = this.run({ type: 'format', format });
     if (typing && this.selection && sameSelection(this.selection, selection)) {
       this.pending = typing;

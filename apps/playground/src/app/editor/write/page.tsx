@@ -113,9 +113,9 @@ const FONTS: FontStacks = {
   'Traditional Arabic': '"Traditional Arabic", "Noto Naskh Arabic", serif',
   'Simplified Arabic': '"Simplified Arabic", "Noto Sans Arabic", sans-serif',
 };
-/** Two styles of the page's own, after Normal and Title: as School adds « Sous-titre » and « Consigne ». */
+/** Two styles of the page's own, after Normal and Title: as School adds « Sous-titre » and « Consigne ». Enter after a subtitle goes on in an instruction. */
 const stylesOf = (words: (typeof WORDS)[Locale]): NamedStyle[] => [
-  { key: 'subtitle', label: words.subtitle, preset: { style: { bold: true, pt: 13 } }, preview: { fontWeight: 700 } },
+  { key: 'subtitle', label: words.subtitle, preset: { style: { bold: true, pt: 13 } }, preview: { fontWeight: 700 }, next: 'instruction' },
   { key: 'instruction', label: words.instruction, preset: { style: { italic: true } }, preview: { fontStyle: 'italic' } },
 ];
 

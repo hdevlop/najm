@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+Styles of paragraph (W5 of the editor plan, its fourth part). Presets over the
+formatting there is: a document still holds no style names.
+
+- **Chosen among others** (`{ preset, among }`, as the gallery now sends it):
+  on each paragraph, a format all its words share is the style's and is
+  replaced; one only some words have is the writer's own and stays, the other
+  words taking the style's. An exact size and a step of size count as one.
+  Of the paragraph's fields, those the style it had set go, and the new
+  one's are set; the writer's own, as a centring, stay. Before, choosing a
+  style took away every format any style offered sets, from all the words.
+  `{ preset }` alone does as it did.
+- **Enter at the end of a paragraph in a style** goes on in the style it
+  names next (`NamedStyle.next`, type `ParagraphStyle`; none: Normal), in
+  text and table cells, one step to undo: after a title, a Normal paragraph;
+  after a host's « Sous-titre » that names « Consigne », an instruction typed
+  in italics. Words typed after Enter at a paragraph's end look like its last
+  words, as in Word, restyled where the style changes.
+- **A heading cut by Enter** in its middle, or pushed down by Enter at its
+  start, is a heading on both sides, as in Word; before, the second part lost
+  it.
+- `breakParagraph` takes the styles offered (`styles`); the editor gives it
+  its gallery's.
+
 Paragraph aids (W5 of the editor plan, its third part).
 
 - **Formatting marks**, Word's « Show/Hide ¶ »: Home › Paragraph, View › Show
