@@ -132,6 +132,24 @@ function changedKeys(command: CharacterCommand): readonly (typeof STYLE_KEYS)[nu
   return 'highlight' in command ? ['highlight'] : STYLE_KEYS;
 }
 
+/**
+ * Words' formatting under a style of paragraph: what it names set, or taken
+ * away where it says `null`; the rest as it was. So are the words typed at a
+ * caret after it, where there were none yet to take it.
+ */
+export function presetStyle(style: TextStyle, preset: NonNullable<StylePreset['style']>): TextStyle {
+  const own: TextStyle = { ...style };
+  for (const key of STYLE_KEYS) {
+    if (!(key in preset)) continue;
+    const value = preset[key];
+    if (value === null || value === undefined) delete own[key];
+    else (own as Record<string, unknown>)[key] = value;
+  }
+  // An exact size replaces a step, as it does everywhere.
+  if ('pt' in preset && own.pt) delete own.size;
+  return own;
+}
+
 /** A style of paragraph on the words of the paragraphs it reaches: what it names, set or taken away. */
 function presetWords(block: TextBlock, { start, end }: TextRange, style: NonNullable<StylePreset['style']>): TextBlock {
   const keys = STYLE_KEYS.filter((key) => key in style);
@@ -143,17 +161,7 @@ function presetWords(block: TextBlock, { start, end }: TextRange, style: NonNull
   const to = after < 0 ? text.length : after;
   const runs: TextRun[] = [];
   for (const run of block.runs ?? []) addRun(runs, run.start, Math.min(from, run.end), run);
-  for (const piece of textPieces(block, { start: from, end: to })) {
-    const own: TextStyle = { ...styleOf(piece) };
-    for (const key of keys) {
-      const value = style[key];
-      if (value === null || value === undefined) delete own[key];
-      else (own as Record<string, unknown>)[key] = value;
-    }
-    // An exact size replaces a step, as it does everywhere.
-    if (keys.includes('pt') && own.pt) delete own.size;
-    addRun(runs, piece.start, piece.end, own);
-  }
+  for (const piece of textPieces(block, { start: from, end: to })) addRun(runs, piece.start, piece.end, presetStyle(styleOf(piece), style));
   for (const run of block.runs ?? []) addRun(runs, Math.max(to, run.start), run.end, run);
   return withLooks(block, runs, block.layout ?? []);
 }

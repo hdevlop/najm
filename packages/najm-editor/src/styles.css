@@ -87,7 +87,9 @@
 .najm-editor .ne-combo input::placeholder{color:var(--ne-muted,#6b7280)}
 .najm-editor :is(.ne-toolbar,.ne-ribbon) .ne-combo>button{display:inline-grid;place-items:center;flex:none;width:18px;min-width:18px;height:100%;padding:0;border:0;border-radius:0 6px 6px 0}
 .najm-editor .ne-popup:is(.ne-list,.ne-palette,.ne-menu){border:1px solid var(--ne-border,#d1d5db);background:var(--ne-surface,#f8fafc);color:var(--ne-text,#1f2937);font:13px/1.4 system-ui,sans-serif}
-.najm-editor .ne-list{max-height:min(60vh,280px);min-width:180px;padding:4px;overflow:auto}
+.najm-editor .ne-list{max-height:min(60vh,280px,var(--ne-room,100vh));min-width:180px;padding:4px;overflow:auto;overscroll-behavior:contain}
+/* The room a popup has in the part of the window seen, as above a phone's keyboard: set by the popup itself. */
+.najm-editor .ne-popup:is(.ne-palette,.ne-menu){max-height:var(--ne-room,none);overflow:auto;overscroll-behavior:contain}
 .najm-editor .ne-list [role=option]{padding:5px 10px;border-radius:4px;white-space:nowrap;cursor:pointer}
 .najm-editor .ne-list [role=option][aria-selected=true]{background:color-mix(in srgb,var(--ne-accent,#2563eb) 18%,transparent)}
 .najm-editor .ne-split{display:inline-flex;flex:none;align-items:center}

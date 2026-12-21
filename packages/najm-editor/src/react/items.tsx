@@ -101,6 +101,17 @@ export const BUILT_IN_STYLES = (m: EditorMessages): NamedStyle[] => [
   { key: 'title', label: m.title, preset: { paragraph: { title: true } }, preview: { fontWeight: 700, fontSize: '1.2em' } },
 ];
 
+/** Every field the styles offered set, each to be taken away: on the paragraph, and on its words. */
+function ownedByStyles(styles: readonly NamedStyle[]) {
+  const paragraph: Record<string, undefined> = {};
+  const style: Record<string, null> = {};
+  for (const { preset } of styles) {
+    for (const key of Object.keys(preset.paragraph ?? {})) paragraph[key] = undefined;
+    for (const key of Object.keys(preset.style ?? {})) style[key] = null;
+  }
+  return { paragraph: paragraph as NonNullable<StylePreset['paragraph']>, style: style as NonNullable<StylePreset['style']> };
+}
+
 /** The writing's tools, by name: the small bar and the ribbon set them out each its own way. */
 export function writingTools(state: EditorState, commands: EditorCommands, m: EditorMessages, page: DocumentPage, home?: HomeSetup) {
   const { text, selection } = state;
@@ -134,14 +145,23 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
   const holds = ({ preset }: NamedStyle) => Object.entries(preset.paragraph ?? {}).every(([key, value]) => (paragraph as Record<string, unknown>)[key] === value)
     && Object.entries(preset.style ?? {}).every(([key, value]) => (style as Record<string, unknown>)[key] === (value ?? undefined));
   const current = styles.findLast((each) => each.key !== 'normal' && holds(each))?.key ?? (styles.some((each) => each.key === 'normal') ? 'normal' : undefined);
+  /**
+   * A style of paragraph replaces the one there was: what any style offered
+   * sets is taken away first, then its own is set, as one step. Formatting no
+   * style sets (a colour, a font, underlining) stays.
+   */
+  const owned = ownedByStyles(styles);
+  const whole = ({ preset }: NamedStyle): StylePreset => ({ paragraph: { ...owned.paragraph, ...preset.paragraph }, style: { ...owned.style, ...preset.style } });
+  /** One of Word's sizes up or down from the size the words are drawn at, set or inherited: several sizes each go from their own. */
+  const stepPt = (by: 1 | -1) => (mixedSize ? { size: by } : { pt: (by > 0 ? PT_STEPS.find((step) => step > pt) : PT_STEPS.findLast((step) => step < pt)) ?? pt });
   return {
     undo: button(m.undo, ICONS.undo, commands.undo, { enabled: state.canUndo, keys: SHORTCUT.undo, why: undefined, mirror: true }),
     redo: button(m.redo, ICONS.redo, commands.redo, { enabled: state.canRedo, keys: SHORTCUT.redo, why: undefined, mirror: true }),
     title: button(m.title, <b>T</b>, () => commands.format({ paragraph: { title: paragraph.title ? undefined : true } }), { pressed: Boolean(paragraph.title) }),
     smaller: button(m.smaller, <small>A−</small>, () => commands.format({ size: -1 }), { keys: SHORTCUT.smaller }),
     larger: button(m.larger, 'A+', () => commands.format({ size: 1 }), { keys: SHORTCUT.larger }),
-    grow: button(m.larger, ICONS.grow, () => commands.format({ size: 1 }), { keys: SHORTCUT.larger }),
-    shrink: button(m.smaller, ICONS.shrink, () => commands.format({ size: -1 }), { keys: SHORTCUT.smaller }),
+    grow: button(m.larger, ICONS.grow, () => commands.format(stepPt(1)), { keys: SHORTCUT.larger }),
+    shrink: button(m.smaller, ICONS.shrink, () => commands.format(stepPt(-1)), { keys: SHORTCUT.smaller }),
     clear: button(m.clearFormat, ICONS.clear, () => commands.format({ clear: true })),
     fontName: {
       kind: 'combo', label: m.fontName, value: font, state: fontState, enabled: on, filter: true, width: 150, back,
@@ -186,7 +206,7 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
     } satisfies ToolItem as ToolItem,
     styles: {
       kind: 'tiles', label: m.styles, enabled: on,
-      tiles: styles.map((each) => ({ key: each.key, label: each.label, style: each.preview, pressed: on && each.key === current, run: () => { commands.format({ preset: each.preset }); } })),
+      tiles: styles.map((each) => ({ key: each.key, label: each.label, style: each.preview, pressed: on && each.key === current, run: () => { commands.format({ preset: whole(each) }); } })),
     } satisfies ToolItem as ToolItem,
     bold: toggle('bold', <b>B</b>), italic: toggle('italic', <i>I</i>), underline: toggle('underline', <u>U</u>),
     bullets: list('bullet', m.bullets, ICONS.bullets), numbers: list('number', m.numbers, ICONS.numbers),

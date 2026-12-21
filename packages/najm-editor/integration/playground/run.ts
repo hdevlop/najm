@@ -240,7 +240,7 @@ for (const width of [360, 412]) {
 for (const width of [768, 1024]) {
   await check(`${width} px wide: groups folded in order, French names whole, Arabic menus mirrored`, async () => {
     for (const locale of ['fr', 'ar']) {
-      const { page, noise, close } = await writing(width, 800, locale, false);
+      const { page, noise, close } = await writing(width, 800, locale, false, `folded-${locale}`);
       const ribbon = page.locator('.ne-ribbon');
       await ribbon.locator('.ne-panel').waitFor();
       assert.equal(await page.locator('.ne-dock').count(), 0, 'the ribbon, not the phone’s tools');
@@ -258,6 +258,25 @@ for (const width of [768, 1024]) {
         if (locale === 'ar') assert.ok(Math.abs(popup.right - button.right) <= 2, `mirrored: ${popup.right} ${button.right}`);
         else assert.ok(Math.abs(popup.left - button.left) <= 2, `${popup.left} ${button.left}`);
         await page.keyboard.press('Escape');
+      }
+      if (locale === 'fr') {
+        // The Paste choices, in the Clipboard group put away: opened in it, chosen, as one step.
+        const sheet = page.locator('.ne-sheet');
+        await sheet.click();
+        await page.keyboard.type('texte');
+        await page.waitForFunction(() => document.querySelector('.ne-strip [role=status]')?.textContent === 'Enregistré', null, { timeout: 10_000 });
+        await page.evaluate(() => navigator.clipboard.writeText(' collé'));
+        const group = ribbon.getByRole('button', { name: 'Presse-papiers', exact: true });
+        assert.equal(await group.count(), 1, 'the Clipboard group put away');
+        await group.click();
+        await ribbon.locator('[title="Options de collage"]').click();
+        const choices = page.locator('.ne-popup.ne-menu [role=menuitem]:visible');
+        assert.deepEqual(await choices.allInnerTexts(), ['Conserver la mise en forme', 'Fusionner avec la mise en forme de destination', 'Conserver uniquement le texte']);
+        await choices.filter({ hasText: 'Conserver uniquement le texte' }).click();
+        await page.waitForFunction(() => document.querySelector('.ne-sheet')!.textContent!.includes('texte collé'));
+        assert.equal(await page.locator('.ne-popup').count(), 0, 'closed with the choice');
+        await page.keyboard.press('Control+z');
+        await page.waitForFunction(() => document.querySelector('.ne-sheet')!.textContent!.trim() === 'texte');
       }
       assert.deepEqual(noise, []);
       await close();
@@ -418,6 +437,156 @@ await check('the File menu and Word: a file written in Word looked at, cancelled
   })());
 
   assert.deepEqual(asked, [], 'something was sent');
+  assert.deepEqual(noise, []);
+  await close();
+});
+
+await check('the writing screen keeps what is written: nothing for a blank page, a reload at once, a save refused then retried, a template untouched, a Word file asked in another document', async () => {
+  const { page, noise, close } = await writing(1366, 768, 'fr', false, 'keep');
+  const sheet = page.locator('.ne-sheet');
+  const ribbon = page.locator('.ne-ribbon');
+  const said = () => page.locator('.ne-strip [role=status]').innerText();
+  const retry = page.locator('.ne-strip').getByRole('button', { name: 'Réessayer', exact: true });
+  const menu = async (item: string | RegExp) => {
+    await ribbon.getByRole('button', { name: 'Fichier' }).click();
+    await page.getByRole('menu', { name: 'Fichier' }).getByRole('menuitem', { name: item }).first().click();
+  };
+  const saved = () => page.waitForFunction(() => document.querySelector('.ne-strip [role=status]')?.textContent === 'Enregistré', null, { timeout: 10_000 });
+  const reload = async () => {
+    await page.reload({ waitUntil: 'networkidle', timeout: 180_000 });
+    await sheet.waitFor();
+    await page.addStyleTag({ content: 'nextjs-portal{display:none!important}' });
+    await page.waitForTimeout(300);
+  };
+  const stored = () => page.evaluate(() => Object.keys(localStorage).filter((key) => /^najm-write:(doc|unsaved):/u.test(key)).sort());
+  const kept = (id: string) => page.evaluate((key) => JSON.parse(localStorage.getItem(`najm-write:doc:${key}`) ?? 'null') as { text: string; title: string } | null, id);
+  const full = (on: boolean) => page.evaluate((value) => { (window as unknown as { full?: boolean }).full = value; }, on);
+
+  await step('a blank page opened, then reloaded: nothing written', (async () => {
+    assert.deepEqual(await stored(), []);
+    await reload();
+    assert.deepEqual(await stored(), []);
+  })());
+
+  await step('reloaded at once after an edit: the edit is there', (async () => {
+    await sheet.click();
+    await page.keyboard.type('Version 1');
+    await page.keyboard.press('Control+s');
+    await saved();
+    await page.keyboard.type(' et 2');
+    await reload();
+    assert.equal((await sheet.innerText()).trim(), 'Version 1 et 2');
+    assert.equal(await said(), 'Enregistré');
+    assert.match((await kept('keep'))!.text, /Version 1 et 2/u);
+    assert.deepEqual(await stored(), ['najm-write:doc:keep']);
+  })());
+
+  await step('a save and a name refused: said, with Retry, and the draft stays open; retried, kept through a switch and a reload', (async () => {
+    // The browser refusing to keep a document, as when it is full: the rest of the page's keys still kept.
+    await page.evaluate(() => {
+      const set = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key: string, value: string) {
+        if ((window as unknown as { full?: boolean }).full && key.startsWith('najm-write:doc:')) throw new DOMException('Storage full', 'QuotaExceededError');
+        return set.call(this, key, value);
+      };
+    });
+    await full(true);
+    await sheet.click();
+    await page.keyboard.press('Control+End');
+    await page.keyboard.type(' et 3');
+    await retry.waitFor({ timeout: 5000 });
+    assert.equal(await said(), 'Échec de l’enregistrement');
+    await page.getByRole('textbox', { name: 'Nom du document' }).fill('Gardé');
+    await menu('Nouveau document');
+    await page.waitForTimeout(300);
+    assert.match(await sheet.innerText(), /Version 1 et 2 et 3/u, 'another document took its place');
+    assert.equal(await retry.count(), 1);
+    assert.equal((await kept('keep'))!.title, 'Sans titre');
+    await full(false);
+    await retry.click();
+    await saved();
+    assert.equal(await retry.count(), 0);
+    assert.deepEqual([JSON.parse((await kept('keep'))!.text).blocks[0].paragraphs[0], (await kept('keep'))!.title], ['Version 1 et 2 et 3', 'Gardé']);
+    await menu('Nouveau document');
+    await page.waitForFunction(() => !document.querySelector('.ne-sheet')!.textContent!.includes('Version'));
+    await menu(/Gardé/u);
+    await page.waitForFunction(() => document.querySelector('.ne-sheet')!.textContent!.includes('Version 1 et 2 et 3'));
+    await reload();
+    assert.equal((await sheet.innerText()).trim(), 'Version 1 et 2 et 3');
+  })());
+
+  await step('a template untouched: the same again after a reload, and from the recent documents', (async () => {
+    await menu('Devoir bilingue (exemple)');
+    await sheet.getByText('Mathématiques').first().waitFor();
+    await saved();
+    const first = (await sheet.innerText()).slice(0, 80);
+    await reload();
+    assert.equal((await sheet.innerText()).slice(0, 80), first);
+    await menu('Nouveau document');
+    await page.waitForFunction(() => !document.querySelector('.ne-sheet')!.textContent!.includes('Mathématiques'));
+    await menu(/Mathématiques · 6e A/u);
+    await page.waitForFunction(() => document.querySelector('.ne-sheet')!.textContent!.includes('Mathématiques'));
+    assert.equal((await sheet.innerText()).slice(0, 80), first);
+  })());
+
+  await step('a Word file asked in one document, read once another is shown, back to the first included: offered to neither; asked again, it goes in at the caret, one step to undo', (async () => {
+    const docx = { name: 'w3-word.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: fixture('w3-word.docx') };
+    const openWord = async () => {
+      const chooser = page.waitForEvent('filechooser');
+      await menu(/Ouvrir un fichier Word/u);
+      await (await chooser).setFiles(docx);
+    };
+    const slow = () => page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function () {
+        await new Promise<void>((done) => { (window as unknown as { resume?: () => void }).resume = done; });
+        File.prototype.arrayBuffer = read;
+        return read.call(this);
+      };
+    });
+    const release = async () => {
+      await page.evaluate(() => { const own = window as unknown as { resume?: () => void }; own.resume?.(); own.resume = undefined; });
+      await page.waitForTimeout(1500);
+    };
+    const offered = () => page.getByRole('dialog', { name: /w3-word/u }).count();
+    const template = (await sheet.innerText()).slice(0, 80);
+    // In the template, then a new document: not offered there.
+    await slow();
+    await openWord();
+    await page.waitForFunction(() => Boolean((window as unknown as { resume?: () => void }).resume));
+    await menu('Nouveau document');
+    await page.waitForFunction(() => !document.querySelector('.ne-sheet')!.textContent!.includes('Mathématiques'));
+    await sheet.click();
+    await page.keyboard.type('Brouillon B');
+    await release();
+    assert.equal(await offered(), 0, 'offered to another document');
+    assert.equal((await sheet.innerText()).trim(), 'Brouillon B');
+    // In B, then the template, then B again: not offered to B either.
+    await slow();
+    await openWord();
+    await page.waitForFunction(() => Boolean((window as unknown as { resume?: () => void }).resume));
+    await menu(/Mathématiques · 6e A/u);
+    await page.waitForFunction(() => document.querySelector('.ne-sheet')!.textContent!.includes('Mathématiques'));
+    await menu(/Sans titre/u);
+    await page.waitForFunction(() => document.querySelector('.ne-sheet')!.textContent!.includes('Brouillon B'));
+    await release();
+    assert.equal(await offered(), 0, 'offered after going and coming back');
+    assert.equal((await sheet.innerText()).trim(), 'Brouillon B');
+    // Asked in the template and read there: inserted at the caret, one step to undo.
+    await menu(/Mathématiques · 6e A/u);
+    await page.waitForFunction(() => document.querySelector('.ne-sheet')!.textContent!.includes('Mathématiques'));
+    await sheet.getByText('Mathématiques').first().click();
+    await page.keyboard.press('Control+End');
+    await openWord();
+    const dialog = page.getByRole('dialog', { name: /Ouvrir · w3-word\.docx/u });
+    await dialog.getByRole('button', { name: 'Insérer au curseur' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.match(await sheet.innerText(), /Contrôle de mathématiques/u);
+    assert.equal((await sheet.innerText()).slice(0, 80), template);
+    await page.keyboard.press('Control+z');
+    await page.waitForFunction(() => !document.querySelector('.ne-sheet')!.textContent!.includes('Contrôle de mathématiques'));
+  })());
+
   assert.deepEqual(noise, []);
   await close();
 });

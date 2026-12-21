@@ -3,8 +3,10 @@ import { ICONS } from './icons';
 
 /**
  * Over the page, under what opened it, in the window's own coordinates: no
- * bar it is in cuts it off. A press elsewhere closes it; so does Escape, the
- * focus going back to what opened it.
+ * bar it is in cuts it off. It stays in the part of the window that is seen:
+ * over what opened it when there is more room there, as above a phone's
+ * keyboard, and scrolled inside when neither side holds it whole. A press
+ * elsewhere closes it; so does Escape, `back` true: the focus goes back.
  */
 export function Floating({ anchor, onClose, className, children, focus, ...rest }: {
   anchor: HTMLElement; onClose: (back: boolean) => void; className: string; children: ReactNode; role?: string; id?: string; 'aria-label'?: string;
@@ -15,10 +17,34 @@ export function Floating({ anchor, onClose, className, children, focus, ...rest 
   const own = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<CSSProperties>({ visibility: 'hidden' });
   useLayoutEffect(() => {
-    const box = anchor.getBoundingClientRect();
-    const view = anchor.ownerDocument.documentElement.clientWidth;
-    const rightToLeft = getComputedStyle(anchor).direction === 'rtl';
-    setPlace(rightToLeft ? { top: box.bottom + 2, right: Math.max(4, view - box.right) } : { top: box.bottom + 2, left: Math.max(4, Math.min(box.left, view - 4 - (own.current?.offsetWidth ?? 0))) });
+    const doc = anchor.ownerDocument;
+    const win = doc.defaultView;
+    const visual = win?.visualViewport;
+    const placeIt = () => {
+      const element = own.current;
+      if (!element) return;
+      const box = anchor.getBoundingClientRect();
+      const view = doc.documentElement.clientWidth;
+      const rightToLeft = getComputedStyle(anchor).direction === 'rtl';
+      // The room it may take is the page's own (`--ne-room`), set here only: React never draws it.
+      element.style.removeProperty('--ne-room');
+      const tall = element.offsetHeight;
+      const seenTop = visual ? visual.offsetTop : 0;
+      const seenBottom = visual ? visual.offsetTop + visual.height : win?.innerHeight ?? 0;
+      const below = seenBottom - box.bottom - 6;
+      const above = box.top - seenTop - 6;
+      const up = tall > below && above > below;
+      const room = Math.max(48, up ? above : below);
+      if (tall > room) element.style.setProperty('--ne-room', `${Math.floor(room)}px`);
+      const top = up ? box.top - 2 - Math.min(tall, room) : box.bottom + 2;
+      setPlace(rightToLeft ? { top, right: Math.max(4, view - box.right) } : { top, left: Math.max(4, Math.min(box.left, view - 4 - element.offsetWidth)) });
+    };
+    placeIt();
+    // A keyboard that comes or goes, a phone turned: placed again.
+    visual?.addEventListener('resize', placeIt);
+    visual?.addEventListener('scroll', placeIt);
+    win?.addEventListener('resize', placeIt);
+    return () => { visual?.removeEventListener('resize', placeIt); visual?.removeEventListener('scroll', placeIt); win?.removeEventListener('resize', placeIt); };
   }, [anchor]);
   // In the same step as it is shown: a key pressed at once goes to it, not past it.
   useLayoutEffect(() => {
@@ -99,8 +125,10 @@ export function ComboField({ label, value, state, hint, options, filter = false,
       if (event.repeat) return;
       choose(open && active >= 0 && listed[active] ? listed[active].value : draft === null ? null : parse(draft));
     } else if (event.key === 'Escape') {
-      // Nothing set; the editor gives the words the keyboard back.
+      // Nothing set; the words have the keyboard again, their selection as it was.
+      event.preventDefault();
       reset();
+      back();
     }
   };
   return (
@@ -113,7 +141,7 @@ export function ComboField({ label, value, state, hint, options, filter = false,
       <button type="button" tabIndex={-1} aria-hidden="true" disabled={!enabled}
         onMouseDown={(event) => { event.preventDefault(); input.current?.focus(); if (open) reset(); else opening(); }}>{ICONS.caret}</button>
       {open && input.current && listed.length > 0 && (
-        <Floating anchor={input.current} onClose={reset} className="ne-list" role="listbox" id={`${id}-list`} aria-label={label}>
+        <Floating anchor={input.current} onClose={(escaped) => { reset(); if (escaped) back(); }} className="ne-list" role="listbox" id={`${id}-list`} aria-label={label}>
           <div ref={list}>
             {listed.map((option, index) => (
               <div key={option.value} id={`${id}-${index}`} role="option" data-index={index} aria-selected={index === active} style={option.style}

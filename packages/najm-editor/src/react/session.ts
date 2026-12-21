@@ -10,7 +10,7 @@ import {
 import { paragraphStart } from '../document/text';
 import { EMPTY_HISTORY, recordStep, redoStep, sameSelection, undoStep, type DocumentHistory, type HistoryStep } from '../history/history';
 import { wholeCells, type CellPlace } from '../text/cells';
-import { changeStyle, isCharacterCommand, type TextCommand, type TextRange, type TextState } from '../text/edit';
+import { changeStyle, isCharacterCommand, presetStyle, type TextCommand, type TextRange, type TextState } from '../text/edit';
 import { blocksOn } from './measure';
 import { placeRange } from './selection';
 
@@ -427,7 +427,14 @@ export class EditorSession {
       this.pending = changeStyle(text.style, format);
       if (!('clear' in format)) return true;
     }
-    return this.run({ type: 'format', format });
+    // A style of paragraph at a caret: on the words there are, and on those typed next, as on an empty line.
+    const typing = caret && 'preset' in format && format.preset.style ? presetStyle(text.style, format.preset.style) : undefined;
+    const done = this.run({ type: 'format', format });
+    if (typing && this.selection && sameSelection(this.selection, selection)) {
+      this.pending = typing;
+      this.render();
+    }
+    return done;
   }
 
   insert(text: string): boolean {

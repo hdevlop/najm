@@ -32,7 +32,7 @@ import { useWord, type WordWords } from './word';
 type Id = string;
 type Locale = 'fr' | 'ar' | 'en' | 'es';
 /** A document as opened: `stamp` changes each time one is opened, even the same again. */
-type Opened = { id: Id; document: EditorDocument; title: string; isNew: boolean; stamp: number };
+type Opened = { id: Id; document: EditorDocument; title: string; isNew: boolean; stamp: number; owed?: boolean };
 let opening = 0;
 type Theme = 'charcoal' | 'light';
 
@@ -126,7 +126,11 @@ type Kept = { text: string; title: string };
 const read = <T,>(name: string): T | null => {
   try { const text = localStorage.getItem(`${KEY}:${name}`); return text ? JSON.parse(text) as T : null; } catch { return null; }
 };
-const write = (name: string, value: unknown) => { try { localStorage.setItem(`${KEY}:${name}`, JSON.stringify(value)); } catch { /* full or refused: the page goes on */ } };
+/** A document and its name: throws when the browser does not keep it (full, refused), so that it is said and tried again. */
+const store = (name: string, value: unknown) => { localStorage.setItem(`${KEY}:${name}`, JSON.stringify(value)); };
+/** The page's own settings, the caret, the list of documents: lost, they cost nothing written. */
+const write = (name: string, value: unknown) => { try { store(name, value); } catch { /* full or refused: the page goes on */ } };
+const forget = (name: string) => { try { if (localStorage.getItem(`${KEY}:${name}`) !== null) localStorage.removeItem(`${KEY}:${name}`); } catch { /* refused */ } };
 
 const blank = () => createDocument({ language: 'fr', blocks: [] });
 const fresh = (id: Id): EditorDocument => (id === 'sample' ? sample() : blank());
@@ -135,10 +139,22 @@ type Recent = { id: Id; title: string; at: number };
 const recentList = () => (read<Recent[]>('recent') ?? []).filter((each) => typeof each?.id === 'string');
 const remember = (id: Id, title: string) => write('recent', [{ id, title, at: Date.now() }, ...recentList().filter((each) => each.id !== id)].slice(0, 8));
 function load(id: Id, words: (typeof WORDS)[Locale], made?: EditorDocument): Opened {
-  const kept = made ? null : read<Kept>(`doc:${id}`);
+  // What the page was left with, unsaved (see `leaving`): it is the document now, kept as such.
+  const left = made ? null : read<Kept>(`unsaved:${id}`);
+  let owed = false;
+  if (left) {
+    try { store(`doc:${id}`, left); forget(`unsaved:${id}`); } catch { owed = true; }
+  }
+  const kept = made ? null : left ?? read<Kept>(`doc:${id}`);
   const opened = kept && openDocument(kept.text);
-  if (kept && opened && opened.status === 'ready') return { id, document: opened.document, title: kept.title, isNew: false, stamp: ++opening };
-  return { id, document: made ?? fresh(id), title: id === 'sample' || made?.blocks.length ? words.sampleTitle : words.untitled, isNew: true, stamp: ++opening };
+  if (kept && opened && opened.status === 'ready') return { id, document: opened.document, title: kept.title, isNew: false, stamp: ++opening, owed };
+  const title = id === 'sample' || made?.blocks.length ? words.sampleTitle : words.untitled;
+  const document = made ?? fresh(id);
+  // A template is kept as it is given, untouched: its id would reopen nothing otherwise. A blank page is not written.
+  if (made?.blocks.length) {
+    try { store(`doc:${id}`, { text: serializeDocument(document), title } satisfies Kept); } catch { owed = true; }
+  }
+  return { id, document, title, isNew: true, stamp: ++opening, owed };
 }
 const newId = () => `doc-${Date.now().toString(36)}`;
 
@@ -185,18 +201,57 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
 
   const titleRef = useRef(title);
   titleRef.current = title;
-  // One save owner: this hook, for this document's id.
+  const valueRef = useRef(value);
+  valueRef.current = value;
+  // One save owner: this hook, for this document's id. A refusal fails the save: said, and tried again.
   const { status, flush } = useAutosave(value, async (document) => {
-    write(`doc:${id}`, { text: serializeDocument(document), title: titleRef.current } satisfies Kept);
+    store(`doc:${id}`, { text: serializeDocument(document), title: titleRef.current } satisfies Kept);
+    // Kept as it is shown: what was put aside on leaving is behind it.
+    if (document === valueRef.current) forget(`unsaved:${id}`);
   }, { key: id, delay: 600 });
+  /** The document's record is not as shown: its name, or a template's first copy, was refused. */
+  const [owed, setOwed] = useState(Boolean(open.owed));
+  const owedRef = useRef(owed);
+  owedRef.current = owed;
+  const statusRef = useRef(status);
+  statusRef.current = status;
+  /** Everything of this document kept: its words, then its record if that is owed. False when the browser refused. */
+  const keep = useCallback(async () => {
+    if (!(await flush())) return false;
+    if (!owedRef.current) return true;
+    try {
+      store(`doc:${id}`, { text: serializeDocument(valueRef.current), title: titleRef.current } satisfies Kept);
+      forget(`unsaved:${id}`);
+    } catch { return false; }
+    owedRef.current = false;
+    setOwed(false);
+    return true;
+  }, [flush, id]);
+  /** Said, with Retry: the words, or the record of the document, not kept. */
+  const failed = status === 'failed' || (owed && status !== 'saving');
 
   // The name is not the document: changing it is kept at once and is no step to undo.
   const rename = (next: string) => {
     setTitle(next);
+    titleRef.current = next;
     remember(id, next);
     const kept = read<Kept>(`doc:${id}`);
-    write(`doc:${id}`, { text: kept?.text ?? serializeDocument(value), title: next } satisfies Kept);
+    try { store(`doc:${id}`, { text: kept?.text ?? serializeDocument(value), title: next } satisfies Kept); } catch { owedRef.current = true; setOwed(true); }
   };
+
+  // Leaving with something unsaved (a reload, a tab closed, a phone putting the page away): what is
+  // shown is put aside at once, by its own key so that no save on its way writes over it, and is the
+  // document when it is opened again. Nothing is written for a document as it was saved.
+  useEffect(() => {
+    const leaving = () => {
+      if (statusRef.current === 'saved' && !owedRef.current) { forget(`unsaved:${id}`); return; }
+      write(`unsaved:${id}`, { text: serializeDocument(valueRef.current), title: titleRef.current } satisfies Kept);
+    };
+    const hidden = () => { if (document.visibilityState === 'hidden') leaving(); };
+    window.addEventListener('pagehide', leaving);
+    document.addEventListener('visibilitychange', hidden);
+    return () => { window.removeEventListener('pagehide', leaving); document.removeEventListener('visibilitychange', hidden); };
+  }, [id]);
 
   // Where the caret was in each document, to put it back on reopening.
   const keepCaret = useCallback(() => {
@@ -230,16 +285,18 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
   async function switchTo(next: Id, made?: EditorDocument) {
     setMenu(false);
     keepCaret();
-    // What was written is kept before another document is shown.
-    if (!(await flush())) return;
+    // What was written is kept before another document is shown: refused, this one stays, with Retry.
+    if (!(await keep())) return;
     const loaded = load(next, words, made);
     remember(loaded.id, loaded.title);
     setTitle(loaded.title);
+    owedRef.current = Boolean(loaded.owed);
+    setOwed(Boolean(loaded.owed));
     setOpen(loaded);
   }
   useEffect(() => { remember(id, titleRef.current); }, [id]);
 
-  const wordFiles = useWord({ editor, value, title, words: words.word });
+  const wordFiles = useWord({ editor, value, title, words: words.word, opened: open.stamp });
   const recent = recentList().filter((each) => each.id !== id).slice(0, 5);
   const when = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' });
   const file: FileMenu = {
@@ -247,9 +304,9 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
     actions: [
       { key: 'new', label: words.newDoc, run: () => void switchTo(newId(), blank()) },
       { key: 'open', label: words.openWord, run: wordFiles.open, enabled: !wordFiles.busy },
-      status === 'failed'
-        ? { key: 'save', label: words.retry, detail: words.failed, run: () => void flush() }
-        : { key: 'save', label: words.saveNow, run: () => void flush(), enabled: status === 'dirty', keys: 'Ctrl+S' },
+      failed
+        ? { key: 'save', label: words.retry, detail: words.failed, run: () => void keep() }
+        : { key: 'save', label: words.saveNow, run: () => void keep(), enabled: status === 'dirty', keys: 'Ctrl+S' },
       { key: 'copy', label: words.saveCopy, run: wordFiles.saveCopy, enabled: !wordFiles.busy },
     ],
     recent: recent.map((each) => ({ key: each.id, label: each.title || words.untitled, detail: when.format(each.at), run: () => void switchTo(each.id) })),
@@ -258,11 +315,11 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
   // Ctrl+S: saved now, not the browser's own « save the page ».
   useEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') { event.preventDefault(); void flush(); }
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') { event.preventDefault(); void keep(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [flush]);
+  }, [keep]);
 
   // The File menu closes on Escape, on a press elsewhere, or once used.
   useEffect(() => {
@@ -282,7 +339,7 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
   };
   useEffect(() => { if (menu) menuButton.current?.parentElement?.querySelector<HTMLElement>('[role=menuitem]')?.focus(); }, [menu]);
 
-  const saying = status === 'saving' ? words.saving : status === 'failed' ? words.failed : status === 'dirty' ? words.dirty : words.saved;
+  const saying = status === 'saving' ? words.saving : failed ? words.failed : status === 'dirty' ? words.dirty : words.saved;
   const control = 'h-7 rounded border border-[color:var(--ne-border)] bg-[color:var(--ne-field)] px-1 text-xs';
 
   const settings = (
@@ -354,7 +411,7 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
           end: (
             <>
               <span role="status" className="px-2 text-xs opacity-80">{saying}</span>
-              {status === 'failed' && <button type="button" onClick={() => void flush()}>{words.retry}</button>}
+              {failed && <button type="button" onClick={() => void keep()}>{words.retry}</button>}
               {!narrow && <button type="button" aria-label={words.print} title={words.print} onClick={() => void editor.current?.print()}>{words.print}</button>}
               {narrow && fileMenu}
             </>

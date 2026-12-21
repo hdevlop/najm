@@ -95,14 +95,21 @@ export function useKeepInSight(root: RefObject<HTMLElement | null>, sheet: RefOb
   return soon;
 }
 
+/** The block at the top of what is seen, and in it the paragraph: where a long block is being read. */
+type Anchor = { id: string; paragraph: string | null; offset: number };
+const paragraphIn = (block: HTMLElement, at: string) => block.querySelector<HTMLElement>(`:scope > [data-paragraph="${CSS.escape(at)}"]`);
+
 /**
  * From writing to the A4 pages and back, the same place in sight: the caret
- * when the words have it, otherwise the block that was at the top. Applied
- * again while the pages are laid out, for a moment after the change.
+ * when the words have it, otherwise the paragraph that was at the top, as far
+ * from it as it was. Applied again while the pages are laid out, for a moment
+ * after the change.
  */
 export function useViewAnchor(sheet: RefObject<HTMLElement | null>, paged: boolean, laid: unknown) {
-  const anchor = useRef<{ id: string; offset: number } | null>(null);
+  const anchor = useRef<Anchor | null>(null);
   const until = useRef(0);
+  /** Where the editor last put the view, and how tall what scrolls was then. */
+  const placed = useRef<{ top: number; height: number } | null>(null);
   const first = useRef(paged);
   useEffect(() => {
     const on = sheet.current;
@@ -112,11 +119,26 @@ export function useViewAnchor(sheet: RefObject<HTMLElement | null>, paged: boole
     const note = () => {
       frame = 0;
       const now = sheet.current;
-      if (!now || Date.now() < until.current) return;
-      const { top } = viewOf(scrollerOf(now));
+      if (!now) return;
+      const scroller = scrollerOf(now);
+      if (Date.now() < until.current) {
+        // While the pages are laid out, what moves the view is the layout: not where the reader is.
+        // Moved with nothing laid since, it is the reader: their place from now on.
+        const by = placed.current;
+        if (!by || scroller.scrollHeight !== by.height || Math.abs(scroller.scrollTop - by.top) <= 1) return;
+        until.current = 0;
+      }
+      const { top } = viewOf(scroller);
       for (const block of Array.from(now.querySelectorAll<HTMLElement>(':scope > [data-block]'))) {
         const box = block.getBoundingClientRect();
-        if (box.bottom > top) { anchor.current = { id: block.dataset.block!, offset: box.top - top }; return; }
+        if (box.bottom <= top) continue;
+        // In a block of text begun above the view, the paragraph read in it. Its first is the block's own
+        // start, which a page turn may push down: the block is what is kept then.
+        const paragraph = Array.from(block.querySelectorAll<HTMLElement>(':scope > [data-paragraph]')).find((each) => each.getBoundingClientRect().bottom > top);
+        anchor.current = paragraph && paragraph.dataset.paragraph !== '0'
+          ? { id: block.dataset.block!, paragraph: paragraph.dataset.paragraph!, offset: paragraph.getBoundingClientRect().top - top }
+          : { id: block.dataset.block!, paragraph: null, offset: box.top - top };
+        return;
       }
     };
     const scrolled = () => { if (!frame) frame = doc.defaultView?.requestAnimationFrame(note) ?? 0; };
@@ -130,13 +152,15 @@ export function useViewAnchor(sheet: RefObject<HTMLElement | null>, paged: boole
     const scroller = scrollerOf(on);
     const { top, bottom } = viewOf(scroller);
     const caret = on.contains(on.ownerDocument.activeElement) ? caretBox(on) : null;
-    if (caret) {
-      // A third of the way down: room to see what comes after.
-      scroller.scrollBy({ top: caret.top - top - (bottom - top) / 3 });
-      return;
-    }
-    const block = anchor.current && on.querySelector<HTMLElement>(`:scope > [data-block="${CSS.escape(anchor.current.id)}"]`);
-    if (block) scroller.scrollBy({ top: block.getBoundingClientRect().top - top - Math.max(0, anchor.current!.offset) });
+    const kept = anchor.current;
+    const block = !caret && kept && on.querySelector<HTMLElement>(`:scope > [data-block="${CSS.escape(kept.id)}"]`);
+    const paragraph = block && kept!.paragraph !== null ? paragraphIn(block, kept!.paragraph) : null;
+    // A third of the way down: room to see what comes after.
+    if (caret) scroller.scrollBy({ top: caret.top - top - (bottom - top) / 3 });
+    // A paragraph cut by the top stays cut as it was; a block is shown from its start.
+    else if (paragraph) scroller.scrollBy({ top: paragraph.getBoundingClientRect().top - top - kept!.offset });
+    else if (block) scroller.scrollBy({ top: block.getBoundingClientRect().top - top - Math.max(0, kept!.offset) });
+    placed.current = { top: scroller.scrollTop, height: scroller.scrollHeight };
   };
   useLayoutEffect(() => {
     if (first.current === paged) return;

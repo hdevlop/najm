@@ -2,6 +2,29 @@
 
 ## Unreleased
 
+Fixes from the review of W0–W3.
+
+- **Styles of paragraph replace one another.** Each style of the gallery first
+  takes away what any style offered sets, then sets its own, as one step:
+  Normal after « Sous-titre » is Normal again, and so is Title. Formatting no
+  style sets (a colour, a font, underlining) stays.
+- **A style on an empty line** (or an empty cell) goes to the words typed
+  next, as a format does at a caret.
+- **Grow and Shrink** go through Word's sizes from the size the words are drawn
+  at, inherited included: 12 → 14 → 16, not 13,5 → 15,5. Words of several
+  sizes still go each from its own; Ctrl+] and Ctrl+[ are unchanged.
+- **Escape in the font or its size** gives the words the keyboard again, their
+  selection as it was; a press elsewhere still leaves them be.
+- **A group put away** stays open while one of its tools opens its menu, list
+  or grid, and closes once something is chosen; Escape closes that menu first.
+- **Lists and menus over a phone's keyboard:** placed in the part of the window
+  that is seen (the visual viewport), above their field when there is more
+  room there, and scrolled inside when neither side holds them; placed again
+  when the keyboard comes or goes.
+- **From writing to the A4 pages and back** in one long block of text, the
+  paragraph read stays at the top, not the block's start; a scroll made just
+  after a change of view counts.
+
 File, Insert, Paste and Review where Word has them (W3 of the editor plan).
 
 - **A File menu** (`ribbon.file`), first on the line of the tabs: the host's

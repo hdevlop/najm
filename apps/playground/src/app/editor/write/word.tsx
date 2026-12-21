@@ -15,7 +15,8 @@ export type WordWords = {
   incomplete: string; pictures: string; blocks: string; saveWithout: string; savedCopy: string; failed: Partial<Record<DocxReason, string>> & { other: string };
 };
 
-type Proposal = { name: string; read: ImportedDocx };
+/** `opened`: the opening of the document it was asked in; it is for that one only. */
+type Proposal = { name: string; read: ImportedDocx; opened: number };
 type Work = { label: string; stop: AbortController; done: number };
 
 /**
@@ -23,18 +24,31 @@ type Work = { label: string; stop: AbortController; done: number };
  * opened is only looked at, with what it loses, until it takes the document's
  * place or goes in at the caret, as one step to undo. The file itself is never
  * changed; the draft stays as it was when it is cancelled, or fails.
+ *
+ * Everything is for the document it was asked in (`opened`, its opening's
+ * stamp): another document opened stops what is on its way and puts away
+ * what was being asked; an answer that comes after is dropped.
  */
-export function useWord({ editor, value, title, words }: {
-  editor: RefObject<NDocumentEditorHandle | null>; value: EditorDocument; title: string; words: WordWords;
+export function useWord({ editor, value, title, words, opened }: {
+  editor: RefObject<NDocumentEditorHandle | null>; value: EditorDocument; title: string; words: WordWords; opened: number;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const running = useRef<AbortController | null>(null);
+  const now = useRef(opened);
   const [work, setWork] = useState<Work | null>(null);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [note, setNote] = useState<{ text: string; alert?: boolean } | null>(null);
   /** What the copy would be without, for this document as it was: agreed to for that one only. */
-  const [incomplete, setIncomplete] = useState<{ of: EditorDocument; omissions: DocxOmissions; said: string } | null>(null);
+  const [incomplete, setIncomplete] = useState<{ of: EditorDocument; omissions: DocxOmissions; said: string; opened: number } | null>(null);
   useEffect(() => () => running.current?.abort(), []);
+  // Another document: nothing of the last one's goes on, or is offered to this one.
+  useEffect(() => {
+    if (now.current === opened) return;
+    now.current = opened;
+    running.current?.abort();
+    running.current = null;
+    setWork(null); setProposal(null); setIncomplete(null); setNote(null);
+  }, [opened]);
   useEffect(() => { if (!note || note.alert) return; const timer = setTimeout(() => setNote(null), 5000); return () => clearTimeout(timer); }, [note]);
 
   async function run(label: string, task: (options: { signal: AbortSignal; onProgress: (done: number) => void }) => Promise<void>) {
@@ -53,14 +67,18 @@ export function useWord({ editor, value, title, words }: {
     }
   }
 
-  const open = (file: File) => run(words.reading, async (options) => {
-    const { importDocx } = await word();
-    const read = await importDocx(await file.arrayBuffer(), { ...options, preparePicture: redrawPicture });
-    options.signal.throwIfAborted();
-    setProposal({ name: file.name, read });
-  });
+  const open = (file: File) => {
+    const asked = now.current;
+    return run(words.reading, async (options) => {
+      const { importDocx } = await word();
+      const read = await importDocx(await file.arrayBuffer(), { ...options, preparePicture: redrawPicture });
+      options.signal.throwIfAborted();
+      if (asked !== now.current) return;
+      setProposal({ name: file.name, read, opened: asked });
+    });
+  };
 
-  const saveCopy = (leaveOut?: DocxOmissions) => run(words.writingWord, async (options) => {
+  const saveCopy = (leaveOut?: DocxOmissions) => { const asked = now.current; return run(words.writingWord, async (options) => {
     const { exportDocx, DocxError } = await word();
     let bytes: Uint8Array;
     try {
@@ -70,7 +88,7 @@ export function useWord({ editor, value, title, words }: {
       const pictures = error.detail.pictures?.length ?? 0;
       const blocks = error.detail.blocks?.length ?? 0;
       const said = [blocks && `${blocks} ${words.blocks}`, pictures && `${pictures} ${words.pictures}`].filter(Boolean).join(' · ');
-      setIncomplete({ of: value, omissions: error.detail, said });
+      if (asked === now.current) setIncomplete({ of: value, omissions: error.detail, said, opened: asked });
       return;
     }
     options.signal.throwIfAborted();
@@ -78,10 +96,11 @@ export function useWord({ editor, value, title, words }: {
     Object.assign(window.document.createElement('a'), { href: url, download: `${title.trim() || 'document'}.docx` }).click();
     URL.revokeObjectURL(url);
     setNote({ text: words.savedCopy });
-  });
+  }); };
 
   function accept(into: boolean) {
-    if (!proposal) return;
+    // Asked in another document: never put in this one.
+    if (!proposal || proposal.opened !== now.current) { setProposal(null); return; }
     const { document } = proposal.read;
     const put = editor.current?.run(into ? { type: 'insertContent', content: { blocks: document.blocks } } : { type: 'replaceDocument', document });
     if (!put) { setNote({ text: words.notTaken, alert: true }); return; }
@@ -99,8 +118,8 @@ export function useWord({ editor, value, title, words }: {
     <>
       <input ref={input} type="file" hidden accept={`${TYPE},.docx,.doc`} aria-hidden="true" tabIndex={-1}
         onChange={({ target }) => { const file = target.files?.[0]; target.value = ''; if (file) void open(file); }} />
-      {proposal && <WordProposal proposal={proposal} words={words} accept={accept} cancel={cancel} />}
-      {incomplete && (
+      {proposal?.opened === opened && <WordProposal proposal={proposal} words={words} accept={accept} cancel={cancel} />}
+      {incomplete?.opened === opened && (
         <Ask title={words.incomplete} onCancel={() => setIncomplete(null)}>
           <p className="text-sm">{incomplete.said}</p>
           <div className="mt-4 flex justify-end gap-2">

@@ -66,6 +66,17 @@ function useFit(key: string, steps: number) {
   return { ref, level, width };
 }
 
+/**
+ * Whether a press in a group put away used a tool: not when it only opened, or
+ * closed, the menu, list or grid of one (its arrow, a font's list), which is
+ * still to be chosen from.
+ */
+const usedTool = (target: Element) => {
+  if (target.closest('[role=option]')) return true;
+  const pressed = target.closest('button');
+  return Boolean(pressed && !pressed.hasAttribute('aria-haspopup') && !pressed.closest('.ne-combo'));
+};
+
 /** A group put away: a button, and its two rows under it until a tool is used, Escape, or a press elsewhere. */
 function FoldedGroup({ group, rows }: { group: RibbonGroup; rows: ReactNode }) {
   const button = useRef<HTMLButtonElement>(null);
@@ -79,6 +90,8 @@ function FoldedGroup({ group, rows }: { group: RibbonGroup; rows: ReactNode }) {
     // Escape closes it wherever the focus is: in it, the focus goes back to its button.
     const escape = (event: globalThis.KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      // A menu or list opened from one of its tools closes first, on its own.
+      if (event.target instanceof Element && event.target.closest('.ne-popup') !== popup.current && popup.current?.contains(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
       if (popup.current?.contains(event.target as Node)) button.current?.focus();
@@ -103,7 +116,7 @@ function FoldedGroup({ group, rows }: { group: RibbonGroup; rows: ReactNode }) {
       </button>
       {place && (
         <div ref={popup} className="ne-popup ne-toolbar" role="group" aria-label={group.label} style={place}
-          onClick={(event) => { if (event.target instanceof Element && event.target.closest('button')) setPlace(null); }}>
+          onClick={(event) => { if (event.target instanceof Element && usedTool(event.target)) setPlace(null); }}>
           {rows}
         </div>
       )}

@@ -9,6 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { chromium, type CDPSession } from 'playwright-core';
 import type { Block, DocumentSelection, EditorDocument, ImageBlock, TableBlock, TextBlock } from '../../src';
+import type { NamedStyle } from '../../src/react';
 import type { Page as Fixture, Shown } from './fixture';
 
 const root = resolve(import.meta.dir, '../..');
@@ -2846,6 +2847,216 @@ await check('a block of the host’s is read, printed and previewed as drawn, an
   await focus('p', 5);
   await page.keyboard.type('!');
   assert.deepEqual((await valueOf()).blocks[1], other.blocks[1]);
+});
+
+// ---- The review of W0–W3: the Home tab, groups put away, a phone ---------------
+
+const combo = (label: string) => ribbon().getByRole('combobox', { name: label, exact: true });
+const tile = (label: string) => ribbon().locator('.ne-tiles').getByRole('button', { name: label, exact: true });
+const inWords = () => page.evaluate(() => [document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable, getSelection()!.toString()] as const);
+const STYLES = [
+  { key: 'subtitle', label: 'Subtitle', preset: { style: { bold: true, pt: 13 } }, preview: { fontWeight: 700 } },
+  { key: 'instruction', label: 'Instruction', preset: { style: { italic: true } }, preview: { fontStyle: 'italic' } },
+] as const satisfies NamedStyle[];
+
+await check('the font and its size: Escape gives the words back, selected as they were; a press elsewhere leaves them be', async () => {
+  await show({ a: { value: sample(), ribbon: true } });
+  const before = await valueOf();
+  for (const [label, typed] of [['Font size', '18'], ['Font', 'Ari']] as const) {
+    await focus('p2', 0, 12);
+    await combo(label).click();
+    await page.keyboard.type(typed);
+    await page.keyboard.press('Escape');
+    await settled();
+    assert.deepEqual(await inWords(), [true, 'Cordialement'], label);
+    // The next key is the words', not the field's.
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable), true, label);
+  }
+  assert.equal(await combo('Font size').inputValue(), '12');
+  // Open, then a press outside the editor: closed, nothing set, the focus not taken back.
+  await focus('p2', 0, 12);
+  await combo('Font').click();
+  await page.keyboard.type('Ari');
+  await page.mouse.click(1390, 990);
+  await settled();
+  assert.equal(await page.locator('.ne-list').count(), 0);
+  assert.equal((await inWords())[0], false);
+  assert.deepEqual(await valueOf(), before);
+});
+
+await check('Grow and Shrink: through Word’s sizes from the size drawn, inherited or set, in a title too', async () => {
+  await show({ a: { value: sample(), ribbon: true } });
+  await focus('p2', 0, 12);
+  const sizes: string[] = [];
+  for (let step = 0; step < 4; step++) { await tool('Larger text').first().click(); sizes.push(await combo('Font size').inputValue()); }
+  await tool('Smaller text').first().click();
+  sizes.push(await combo('Font size').inputValue());
+  assert.deepEqual(sizes, ['14', '16', '18', '20', '18']);
+  assert.deepEqual((await block('p2')).runs?.map(({ start, end, pt, size }) => ({ start, end, pt, size })), [{ start: 0, end: 12, pt: 18, size: undefined }]);
+  // A title is drawn larger: it goes on from there.
+  await focus('p1', 0, 6);
+  assert.equal(await combo('Font size').inputValue(), '16');
+  await tool('Larger text').first().click();
+  assert.equal(await combo('Font size').inputValue(), '18');
+});
+
+await check('styles of paragraph: one replaces another, Normal takes back what they set, the rest stays, one step each; an empty line or cell types in the one chosen', async () => {
+  const value = doc([
+    text('p', ['Premier', ''], { runs: [{ start: 0, end: 7, color: 'c00000', underline: true }] }),
+    { id: 'grid', kind: 'table', rows: [['', 'x']], align: ['left', 'left'], header: false } as TableBlock,
+  ]);
+  await show({ a: { value, ribbon: true, styles: STYLES } });
+  const look = async () => (await block('p')).runs?.find((run) => run.start === 0);
+  const pressed = () => ribbon().locator('.ne-tiles [aria-pressed=true]').innerText();
+  await focus('p', 0, 7);
+  await tile('Subtitle').click();
+  assert.deepEqual([await pressed(), await look()], ['Subtitle', { start: 0, end: 7, color: 'c00000', underline: true, bold: true, pt: 13 }]);
+  await tile('Normal').click();
+  assert.deepEqual([await pressed(), await look()], ['Normal', { start: 0, end: 7, color: 'c00000', underline: true }]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual([await pressed(), (await look())?.bold, (await look())?.pt], ['Subtitle', true, 13]);
+  await tile('Title').click();
+  assert.deepEqual([await pressed(), await look(), (await block('p')).layout?.[0]?.title], ['Title', { start: 0, end: 7, color: 'c00000', underline: true }, true]);
+  await tile('Normal').click();
+  assert.deepEqual([await pressed(), (await block('p')).layout ?? []], ['Normal', []]);
+  // An empty line: no words to take it, the next ones typed do.
+  await focus('p', 8);
+  await tile('Instruction').click();
+  assert.equal(await pressed(), 'Instruction');
+  await page.keyboard.type('Consigne');
+  assert.deepEqual((await block('p')).runs?.filter((run) => run.start >= 8), [{ start: 8, end: 16, italic: true }]);
+  // An empty cell, the same.
+  await select({ blockId: 'grid', cell: { row: 0, column: 0 }, start: 0, end: 0 });
+  await tile('Subtitle').click();
+  await page.keyboard.type('Ab');
+  await select({ blockId: 'grid', cell: { row: 0, column: 0 }, start: 0, end: 2 });
+  const { style } = (await stateOf()).text!;
+  assert.deepEqual([style.bold, style.pt], [true, 13]);
+});
+
+// Where this page's ribbon puts the Clipboard away; the playground's, with more of its own, from 1024 px.
+for (const width of [680, 768]) {
+  await check(`a group put away at ${width} px: the menu of one of its tools opens in it, by pointer or keys, and a choice closes it as one step`, async () => {
+    await page.setViewportSize({ width, height: 900 });
+    try {
+      await show({ a: { value: sample(), ribbon: true } });
+      const before = await valueOf();
+      await page.bringToFront();
+      await page.evaluate(() => navigator.clipboard.writeText('collé'));
+      const group = ribbon().getByRole('button', { name: 'Clipboard', exact: true });
+      const choices = () => page.locator('.ne-popup.ne-menu [role=menuitem]:visible');
+      const opened = async () => { await focus('p2', 12); if (await group.count()) await group.click(); };
+      assert.equal(await group.count(), 1, 'the Clipboard group is put away');
+      // By pointer.
+      await opened();
+      await ribbon().locator('[aria-label="Paste options"]').click();
+      assert.deepEqual(await choices().allInnerTexts(), ['Keep the formatting', 'Match the destination formatting', 'Keep the text only']);
+      await choices().filter({ hasText: 'Keep the text only' }).click();
+      await page.waitForFunction(() => window.page.places.a.value.blocks.some((item) => item.kind === 'text' && item.paragraphs.join('').includes('collé')));
+      assert.equal(await page.locator('.ne-popup').count(), 0, 'the group closed with the choice');
+      await page.keyboard.press('Control+z');
+      assert.deepEqual(await valueOf(), before, 'one step');
+      // By keys: the arrow, then the menu's own.
+      await opened();
+      await ribbon().locator('[aria-label="Paste options"]').focus();
+      await page.keyboard.press('Enter');
+      await choices().first().waitFor();
+      assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('role')), 'menuitem');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('ArrowDown');
+      await page.keyboard.press('Enter');
+      await page.waitForFunction(() => window.page.places.a.value.blocks.some((item) => item.kind === 'text' && item.paragraphs.join('').includes('collé')));
+      assert.equal(await page.locator('.ne-popup').count(), 0);
+      // Escape in its menu closes the menu, then the group.
+      await opened();
+      await ribbon().locator('[aria-label="Paste options"]').focus();
+      await page.keyboard.press('Enter');
+      await choices().first().waitFor();
+      await page.keyboard.press('Escape');
+      assert.deepEqual([await choices().count(), await page.locator('.ne-popup.ne-toolbar').count()], [0, 1]);
+      await page.keyboard.press('Escape');
+      assert.equal(await page.locator('.ne-popup').count(), 0);
+    } finally {
+      await page.setViewportSize({ width: 1400, height: 1000 });
+    }
+  });
+}
+
+for (const width of [360, 412]) {
+  await check(`a phone ${width} px wide with its keyboard open: the font list over the keyboard, its last font reached by touch`, async () => {
+    await page.setViewportSize({ width, height: 780 });
+    const faked = await page.evaluate(() => {
+      const fake = Object.assign(new EventTarget(), { covered: 0 });
+      const sides: Record<string, () => number> = { height: () => innerHeight - fake.covered, width: () => innerWidth, offsetTop: () => 0, offsetLeft: () => 0, pageTop: () => scrollY, pageLeft: () => scrollX, scale: () => 1 };
+      for (const [key, get] of Object.entries(sides)) Object.defineProperty(fake, key, { get });
+      try { Object.defineProperty(window, 'visualViewport', { get: () => fake, configurable: true }); } catch { return false; }
+      (window as unknown as { keyboard: (tall: number) => void }).keyboard = (tall) => { fake.covered = tall; fake.dispatchEvent(new Event('resize')); };
+      return window.visualViewport === (fake as unknown);
+    });
+    assert.equal(faked, true);
+    try {
+      const fonts = { 'Times New Roman': 'serif', Arial: 'sans-serif', Calibri: 'sans-serif', Cambria: 'serif', Georgia: 'serif', 'Comic Sans MS': 'cursive', 'Courier New': 'monospace', 'Traditional Arabic': 'serif', 'Simplified Arabic': 'sans-serif' };
+      await show({ a: { value: writing(), ribbon: true, layout: 'fill', height: 780, fonts } });
+      await dock().waitFor();
+      await focus('w', 3);
+      await page.evaluate(() => (window as unknown as { keyboard: (tall: number) => void }).keyboard(300));
+      await settled();
+      await dock().getByRole('button', { name: 'More' }).click();
+      await drawer().locator('.ne-combo button').first().click();
+      const list = page.locator('.ne-list');
+      await list.waitFor();
+      const seen = 780 - 300;
+      const box = await list.evaluate((item) => { const { top, bottom } = item.getBoundingClientRect(); return { top, bottom }; });
+      assert.ok(box.top >= 0 && box.bottom <= seen + 1, `the list from ${box.top} to ${box.bottom}, the keyboard from ${seen}`);
+      const last = list.getByRole('option', { name: 'Simplified Arabic' });
+      await last.scrollIntoViewIfNeeded();
+      const end = await last.evaluate((item) => item.getBoundingClientRect().bottom);
+      assert.ok(end <= seen + 1, `the last font at ${end}`);
+      await last.click();
+      assert.equal((await stateOf()).text?.style.font, 'Simplified Arabic', 'a caret: for the words typed next');
+      await page.keyboard.type('ب');
+      assert.ok((await block('w')).runs?.some((run) => run.font === 'Simplified Arabic'), 'the font chosen');
+    } finally {
+      await page.evaluate(() => { delete (window as { visualViewport?: unknown }).visualViewport; });
+      await page.setViewportSize({ width: 1400, height: 1000 });
+    }
+  });
+}
+
+await check('writing and the A4 pages: in one long block, the paragraph read stays at the top, scrolled at once after a change of view included, nothing written', async () => {
+  await page.setViewportSize({ width: 412, height: 780 });
+  try {
+    const long = doc([text('long', Array.from({ length: 100 }, (_, index) => `Paragraphe ${index + 1} avec du texte pour le devoir.`))]);
+    await show({ a: { value: long, ribbon: true, layout: 'fill', height: 780, view: 'flow' } });
+    const desk = page.locator('#a .ne-desk');
+    const view = (next: 'flow' | 'pages') => page.evaluate((to) => window.page.places.a.setView(to), next);
+    const topmost = () => page.evaluate(() => {
+      const top = document.querySelector('#a .ne-desk')!.getBoundingClientRect().top;
+      const first = Array.from(document.querySelectorAll('#a .ne-sheet [data-paragraph]')).find((item) => item.getBoundingClientRect().top >= top - 1)!;
+      return Number(/\d+/u.exec(first.textContent!)![0]);
+    });
+    // Just after a change of view, while the pages would still be laid out: where the reader goes is kept.
+    await view('pages');
+    await settled();
+    await view('flow');
+    await settled();
+    await desk.evaluate((item) => { item.scrollTop = 1060; });
+    await settled(); await settled();
+    const read = await topmost();
+    assert.ok(read > 25, `${read}`);
+    await view('pages');
+    await page.waitForFunction(() => (window.page.places.a.editor.getState().pages ?? 0) > 1);
+    await page.waitForTimeout(400);
+    assert.ok(Math.abs(await topmost() - read) <= 2, `on the pages, ${await topmost()} for ${read}`);
+    await view('flow');
+    await page.waitForTimeout(400);
+    assert.ok(Math.abs(await topmost() - read) <= 2, `written again, ${await topmost()} for ${read}`);
+    assert.equal(await page.evaluate(() => document.activeElement instanceof HTMLElement && document.activeElement.isContentEditable), false, 'focused');
+    assert.deepEqual(await valueOf(), long);
+  } finally {
+    await page.setViewportSize({ width: 1400, height: 1000 });
+  }
 });
 
 const react = await page.evaluate(() => window.page.react);
