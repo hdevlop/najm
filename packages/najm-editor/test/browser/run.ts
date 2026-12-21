@@ -1081,6 +1081,52 @@ await check('a document opened again from an older copy keeps what was written h
   }
 });
 
+await check('an editor taken away does nothing more, whatever is kept of it', async () => {
+  const words = async () => (await block('p')).paragraphs[0];
+  // Its steps kept by the host, drawn anew for each document.
+  await show({ a: { value: doc([text('p', ['Texte A'])]), documentId: 'A', ownSteps: true, remount: true } });
+  await focus('p', 7);
+  await page.keyboard.type('!');
+  assert.equal(await words(), 'Texte A!');
+  await page.evaluate(() => { (window as unknown as { old?: unknown }).old = window.page.places.a.editor; });
+  await page.evaluate((other) => window.page.places.a.setDocument('B', JSON.parse(other)), JSON.stringify(doc([text('p', ['Texte B'])])));
+  await page.waitForFunction(() => window.page.places.a.editor !== (window as unknown as { old: unknown }).old);
+  const told = (await placeOf()).operations.length;
+  const answers = await page.evaluate(async () => {
+    const old = (window as unknown as { old: import('../../src/react').NDocumentEditorHandle }).old;
+    const late = <T,>(promise: Promise<T>) => Promise.race([promise, new Promise<string>((done) => { setTimeout(() => done('waiting'), 3000); })]);
+    return [old.undo(), old.redo(), old.insertText('x'), old.run({ type: 'insertText', text: 'y' }), await late(old.print()), await late(old.insertPicture(new Blob()))];
+  });
+  assert.deepEqual(answers, [false, false, false, false, false, false]);
+  assert.deepEqual([await words(), (await placeOf()).operations.length], ['Texte B', told], 'B is untouched, the host told nothing');
+  // B's own editor works.
+  await focus('p', 7);
+  await page.keyboard.type('?');
+  assert.equal(await words(), 'Texte B?');
+});
+
+await check('saving turned off while a save is on its way still sends what was written before', async () => {
+  const set = (next: { value?: string; enabled?: boolean }) => page.evaluate((change) => window.page.saver.set(change), next);
+  for (const keyed of [false, true]) {
+    await page.evaluate((own) => window.page.showSaver({ doc: 'A', value: 'Original', enabled: true, keyed: own }, { hold: true }), keyed);
+    await set({ value: 'Original!' });
+    await page.waitForFunction(() => window.page.saver.saves.length === 1);
+    await set({ value: 'Original! next' });
+    await set({ enabled: false });
+    for (let turn = 0; turn < 6; turn++) {
+      await page.waitForTimeout(120);
+      if (!(await page.evaluate(() => window.page.saver.waiting.length))) break;
+      await page.evaluate(() => window.page.saver.answer());
+    }
+    assert.deepEqual(await page.evaluate(() => [...window.page.saver.done]), ['A:Original!', 'A:Original! next'], `keyed ${keyed}`);
+    assert.equal(await page.evaluate(() => window.page.saver.autosave!.status), 'saved');
+    // Written after it turned off: kept for `flush`, not sent by itself.
+    await set({ value: 'later' });
+    await page.waitForTimeout(200);
+    assert.deepEqual([await page.evaluate(() => window.page.saver.saves.length), await page.evaluate(() => window.page.saver.autosave!.status)], [2, 'dirty']);
+  }
+});
+
 await check('an undo back to what was saved, then another document, is saved too', async () => {
   const set = (next: { doc?: 'A' | 'B'; value?: string }) => page.evaluate((change) => window.page.saver.set(change), next);
   for (const remount of [false, true]) {
@@ -1863,14 +1909,16 @@ await check('what is printed is what was asked, whatever is shown while it is ma
   const pupil = doc([text('p', ['Copie de l’élève'])]);
   const key = doc([text('p', ['Corrigé : la réponse est 42'])]);
   const answer = () => page.waitForFunction(() => (window as unknown as { answer?: unknown }).answer !== undefined).then(() => page.evaluate(() => (window as unknown as { answer?: unknown }).answer));
-  const ask = (run: string) => page.evaluate((how) => { const own = window as unknown as { answer?: unknown }; own.answer = undefined; const printing = how === 'pages' ? window.page.preview!.print() : window.page.places.a.editor.print(); void printing.then((value) => { own.answer = value; }, (error: Error) => { own.answer = error.name; }); }, run);
+  // Nothing printed before is read for this: a print left over would say so here.
+  const ask = async (run: string) => { assert.equal(await page.evaluate(() => (window as unknown as { sent?: string }).sent?.slice(0, 300)), undefined, 'a print left over from before'); return askNow(run); };
+  const askNow = (run: string) => page.evaluate((how) => { const own = window as unknown as { answer?: unknown }; own.answer = undefined; const printing = how === 'pages' ? window.page.preview!.print() : window.page.places.a.editor.print(); void printing.then((value) => { own.answer = value; }, (error: Error) => { own.answer = error.name; }); }, run);
   // The pages: asked for the pupil's copy, then shown the key at once.
   await showPages(pupil);
   await ask('pages');
   await page.evaluate((other) => window.page.setPreview(JSON.parse(other)), JSON.stringify(key));
   assert.deepEqual(await answer(), []);
   let sent = await printed();
-  assert.ok(sent.includes('Copie de l’élève') && !sent.includes('42'), 'the pupil’s copy, not the key');
+  assert.ok(sent.includes('Copie de l’élève') && !sent.includes('42'), `the pages: the pupil’s copy, not the key: ${sent.slice(0, 300)}`);
   await settled();
   assert.match(await page.locator('#preview').innerText(), /Corrigé/u, 'the key is shown once it is printed');
   // The editor: the same, asked and then given the key.
@@ -1879,7 +1927,7 @@ await check('what is printed is what was asked, whatever is shown while it is ma
   await page.evaluate((other) => window.page.places.a.set(JSON.parse(other)), JSON.stringify(key));
   assert.equal(await answer(), true);
   sent = await printed();
-  assert.ok(sent.includes('Copie de l’élève') && !sent.includes('42'), 'the pupil’s copy, not the key');
+  assert.ok(sent.includes('Copie de l’élève') && !sent.includes('42'), `the editor: the pupil’s copy, not the key: ${sent.slice(0, 300)}`);
 });
 
 await check('an editor closed while it asks about printing answers that nothing was printed', async () => {

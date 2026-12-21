@@ -45,6 +45,17 @@ And from a review of that one:
   print of its data (`content`) as well as its id: another block, or this one
   changed, under the same id is asked about again.
 
+And from a review of that one:
+
+- **An editor gone, every command:** each command of a kept handle answers as
+  having done nothing once its editor is taken away: `undo` and `redo` with a
+  host's own steps no longer bring one document's content into the next, and
+  `print()` answers `false` at once. Every command states its answer, so a new
+  one cannot forget.
+- **Saving turned off:** what was shown when `enabled` turned false is sent,
+  even with a save on its way then. An edit made while it is off is `dirty`
+  until `flush`, no longer `saved`.
+
 ## 0.2.1 - 2026-12-20
 
 Fixes found in a second review, of 0.2.0.

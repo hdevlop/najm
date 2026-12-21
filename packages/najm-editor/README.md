@@ -73,7 +73,8 @@ receives the next one with what was done (`operation`, `base`, `selection`).
   the same words, so undo never brings one document's content into the other.
   (A `key` on the editor does the same by drawing it anew.) A dialog left open
   in the last document is closed, and an `update` an extension kept from it
-  answers `false`, as does anything asked of an editor taken away.
+  answers `false`. So does every command of a handle kept after its editor is
+  taken away, `undo` with a host's own steps included; `print()` answers `false`.
 
 | Prop | What it does |
 | --- | --- |
@@ -243,6 +244,10 @@ sent after a newer one. With `key`, a document left with something unsaved or
 on its way, or a component drawn anew for it, is taken up again where it was:
 the save goes on, and a failure is said to the hook showing it now. Two tabs
 are ordered by the server only: send a revision and refuse an older one there.
+
+`enabled: false` stops saving by itself. What was shown when it turned false is
+still sent, after any save on its way; what is written later is `dirty` until
+`flush`.
 
 A document opened again may come from the server before this page's saves
 have arrived there. That older copy is not saved over what was written:

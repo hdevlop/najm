@@ -225,7 +225,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   }, [session]);
   const commands = useMemo<NDocumentEditorHandle>(() => {
     const now = <T,>(run: () => T) => { look(); return run(); };
-    return {
+    return detachable(session, {
       undo: () => now(() => session.travel('undo')), redo: () => now(() => session.travel('redo')),
       format: (command) => now(() => session.format(command)), insertText: (text) => now(() => session.insert(text)),
       run: (command) => now(() => !session.composing && session.run(command)), selectMore: () => now(() => session.selectMore()),
@@ -254,7 +254,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       }),
       find: ({ replace = false } = {}) => { look(); setFinding((was) => ({ replace: replace || Boolean(was?.replace), asked: (was?.asked ?? 0) + 1 })); },
       focus: (at) => session.focus(at), getState: () => now(() => session.state()), getHistory: () => session.getHistory(),
-    };
+    });
   }, [session, paster, look]);
   useImperativeHandle(ref, () => commands, [commands]);
 
@@ -584,6 +584,24 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     </div>
   );
 });
+
+/**
+ * What each command answers once its editor is gone, kept by a host or called by a late answer:
+ * nothing is done, nothing is printed, and no host is told. Null: it only reads, and still may.
+ * Every command says its own, so that a new one cannot forget.
+ */
+const GONE: { [Name in keyof NDocumentEditorHandle]: NDocumentEditorHandle[Name] | null } = {
+  undo: () => false, redo: () => false, format: () => false, insertText: () => false, run: () => false, selectMore: () => false, resize: () => false,
+  insertPicture: () => Promise.resolve(false), print: () => Promise.resolve(false), open: () => {}, find: () => {}, focus: () => {},
+  getState: null, getHistory: null,
+};
+function detachable(session: EditorSession, handle: NDocumentEditorHandle): NDocumentEditorHandle {
+  const guarded = Object.entries(handle).map(([name, command]: [string, (...args: unknown[]) => unknown]) => {
+    const gone = GONE[name as keyof NDocumentEditorHandle] as ((...args: unknown[]) => unknown) | null;
+    return [name, gone ? (...args: unknown[]) => (session.attached ? command(...args) : gone(...args)) : command];
+  });
+  return Object.fromEntries(guarded) as unknown as NDocumentEditorHandle;
+}
 
 const pushed = (shift: Shift | undefined) => (shift?.push === undefined ? undefined : { marginTop: shift.push });
 const NO_SHIFTS: ReadonlyMap<string, Shift> = new Map();

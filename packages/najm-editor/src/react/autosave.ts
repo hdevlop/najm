@@ -24,7 +24,7 @@ export interface AutosaveOptions {
   delay?: number;
   /** How long writing that goes on waits for a save at most. */
   maxWait?: number;
-  /** False: nothing is saved by itself. What was left unsaved when it turns false is sent first. */
+  /** False: nothing is saved by itself, and an edit is `dirty` until `flush`. What was shown when it turns false is sent first. */
   enabled?: boolean;
   /**
    * Which document it is. When it changes, the hook is about another one: what
@@ -49,6 +49,8 @@ type Session<T> = {
   status: SaveStatus; error: unknown;
   /** What the host gave when it took this document up again: what it opened, not an edit. */
   opened: { value: T } | null;
+  /** What was shown when the document was left or saving turned off: sent even while saving by itself is off. */
+  owed: { value: T; stamp: number } | null;
   running: Promise<boolean> | null; timer: ReturnType<typeof setTimeout> | undefined;
   /** When its value was given: a save of an older one is not sent after a newer one. */
   stamp: number;
@@ -102,7 +104,7 @@ function release<T>(session: Session<T>) {
 export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, { delay = 500, maxWait = 3000, enabled = true, key }: AutosaveOptions = {}): Autosave<T> {
   const [shown, setShown] = useState<{ key: unknown; status: SaveStatus; error: unknown }>({ key, status: 'saved', error: undefined });
   const live = useRef(true);
-  const start = (): Session<T> => ({ key, value, saved: value, save, enabled, delay, maxWait, since: 0, all: false, asked: false, owner: null, status: 'saved', error: undefined, opened: null, running: null, timer: undefined, stamp: ++byKey.clock });
+  const start = (): Session<T> => ({ key, value, saved: value, save, enabled, delay, maxWait, since: 0, all: false, asked: false, owner: null, status: 'saved', error: undefined, opened: null, owed: null, running: null, timer: undefined, stamp: ++byKey.clock });
   const current = useRef<Session<T> | null>(null);
   current.current ??= start();
   /** Without a `key`, the lane of this hook's own. */
@@ -123,12 +125,16 @@ export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, {
       session.asked ||= asked;
       if (session.running) return session.running;
       const saving = async () => {
-        while (session.value !== session.saved) {
+        for (;;) {
+          // Saving by itself off and not asked: only what was shown when it turned off.
+          const held = !session.enabled && !session.asked;
+          const next = held ? session.owed : { value: session.value, stamp: session.stamp };
+          if (!next || next.value === session.saved) break;
           // The value and the save given in the same draw: one document's.
-          const { value: sent, save: send } = session;
+          const { value: sent, stamp } = next;
+          const { save: send, key: name } = session;
           session.since = 0;
           tell(session, 'saving');
-          const { key: name, stamp } = session;
           const keyed = name !== undefined;
           const lane = keyed ? byKey.lanes.get(name) ?? { tail: Promise.resolve() } : own.current.lane;
           const sending = lane.tail.then(() => {
@@ -143,8 +149,13 @@ export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, {
             if (keyed && lane.tail === after) byKey.lanes.delete(name);
           }
           session.saved = sent;
-          if (session.value !== sent && (!session.all || (!session.enabled && !session.asked))) { plan(session); return false; }
+          // What was owed is sent, or something as new: nothing more is owed.
+          if (session.owed && stamp >= session.owed.stamp) session.owed = null;
+          if (!held && session.value !== sent && !session.all) { plan(session); return false; }
         }
+        session.owed = null;
+        // Saving by itself off, with edits made since: they wait for it, or for `flush`.
+        if (session.value !== session.saved) { tell(session, 'dirty'); return false; }
         tell(session, 'saved');
         return true;
       };
@@ -194,7 +205,11 @@ export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, {
     // After the switch above: the session of this draw's document.
     const session = current.current!;
     // A save on its way counts too: what is shown now may be back to what was saved before it, by an undo.
-    return () => { if (session.enabled && (session.running || session.value !== session.saved)) void engine.run(session, true, false); };
+    return () => {
+      if (!session.enabled || (!session.running && session.value === session.saved)) return;
+      session.owed = { value: session.value, stamp: session.stamp };
+      void engine.run(session, true, false);
+    };
   }, [key, enabled, engine]);
   // What this draw gives, kept for the next save.
   useEffect(() => { Object.assign(current.current!, { save, delay, maxWait, enabled }); });
@@ -207,7 +222,12 @@ export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, {
     }
     if (session.value !== value) session.stamp = ++byKey.clock;
     session.value = value;
-    if (!enabled) { clearTimeout(session.timer); return; }
+    if (!enabled) {
+      // Nothing is saved by itself, and what is not saved is said: the page may not be left without it.
+      clearTimeout(session.timer);
+      if (!session.running) tell(session, value === session.saved ? 'saved' : 'dirty');
+      return;
+    }
     if (session.running) return;
     if (value !== session.saved) { engine.plan(session); return; }
     // Undone back to what is saved.
@@ -222,7 +242,7 @@ export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, {
   const was = same ? shown : { status: 'saved' as const, error: undefined };
   const opened = ours && session.opened !== null && session.opened.value === value;
   // A new document is saved as it comes; an edit just given is not, before anything else has run.
-  const status: SaveStatus = was.status === 'saved' && enabled && ours && !opened && value !== session.saved ? 'dirty' : was.status;
+  const status: SaveStatus = was.status === 'saved' && ours && !opened && value !== session.saved ? 'dirty' : was.status;
   const { error } = was;
   const draft = opened ? session.value : undefined;
   return useMemo(() => ({ status, error, dirty: status !== 'saved', flush, draft }), [status, error, flush, draft]);

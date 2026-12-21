@@ -437,7 +437,8 @@ export class EditorSession {
   /** The step before, or after, as one change of the document. */
   travel(operation: 'undo' | 'redo'): boolean {
     const { readOnly, host, history: kept } = this.options;
-    if (this.composing || readOnly || !this.right) return false;
+    // Gone, its steps are not the document's shown now: a host's own steps included.
+    if (!this.attached || this.composing || readOnly || !this.right) return false;
     const steps = hostHistory(kept);
     if (steps) {
       if (!(operation === 'undo' ? steps.canUndo : steps.canRedo)) return false;
