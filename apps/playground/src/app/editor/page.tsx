@@ -3,6 +3,7 @@
 import { DocumentError, keepHistory, openDocument, openHistory, serializeDocument, type EditorDocument, type HistoryKey } from 'najm-editor';
 import { NDocumentEditor, NDocumentPages, useAutosave, type NDocumentEditorHandle } from 'najm-editor/react';
 import 'najm-editor/styles.css';
+import Link from 'next/link';
 import { useRef, useState } from 'react';
 import letter from './letter.json';
 import { WordFiles } from './word';
@@ -114,6 +115,9 @@ function LetterEditor({ name, locale, reopen }: { name: string; locale: string; 
 export default function EditorPage() {
   return (
     <main className="flex flex-wrap gap-6 p-6">
+      <p className="w-full text-sm">
+        The letter · <Link href="/editor/documents" className="underline">Several documents</Link> · <Link href="/editor/invoice" className="underline">The invoice</Link>
+      </p>
       <Letter name="letter-1" locale="en" />
       <Letter name="letter-2" locale="ar" />
     </main>
