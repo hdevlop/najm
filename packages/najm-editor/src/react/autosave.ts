@@ -42,14 +42,17 @@ type Session<T> = {
   enabled: boolean; delay: number; maxWait: number;
   /** When the oldest edit not sent yet was made. */
   since: number;
-  /** Until nothing is left (`all`), and also while saving by itself is off (`asked`). */
-  all: boolean; asked: boolean;
+  /** Until nothing is left: what is written meanwhile is sent too, while saving by itself is on. */
+  all: boolean;
   /** The hook showing this document now, told of its saving; none once it is left. */
   owner: ((status: SaveStatus, error: unknown) => void) | null;
   status: SaveStatus; error: unknown;
   /** What the host gave when it took this document up again: what it opened, not an edit. */
   opened: { value: T } | null;
-  /** What was shown when the document was left or saving turned off: sent even while saving by itself is off. */
+  /**
+   * What was shown when the document was left, saving turned off or `flush` was called: sent even
+   * while saving by itself is off, and nothing written after it, which waits for the next `flush`.
+   */
   owed: { value: T; stamp: number } | null;
   running: Promise<boolean> | null; timer: ReturnType<typeof setTimeout> | undefined;
   /** When its value was given: a save of an older one is not sent after a newer one. */
@@ -104,7 +107,7 @@ function release<T>(session: Session<T>) {
 export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, { delay = 500, maxWait = 3000, enabled = true, key }: AutosaveOptions = {}): Autosave<T> {
   const [shown, setShown] = useState<{ key: unknown; status: SaveStatus; error: unknown }>({ key, status: 'saved', error: undefined });
   const live = useRef(true);
-  const start = (): Session<T> => ({ key, value, saved: value, save, enabled, delay, maxWait, since: 0, all: false, asked: false, owner: null, status: 'saved', error: undefined, opened: null, owed: null, running: null, timer: undefined, stamp: ++byKey.clock });
+  const start = (): Session<T> => ({ key, value, saved: value, save, enabled, delay, maxWait, since: 0, all: false, owner: null, status: 'saved', error: undefined, opened: null, owed: null, running: null, timer: undefined, stamp: ++byKey.clock });
   const current = useRef<Session<T> | null>(null);
   current.current ??= start();
   /** Without a `key`, the lane of this hook's own. */
@@ -116,18 +119,17 @@ export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, {
       if (!session.owner || !session.enabled) return;
       session.since ||= Date.now();
       clearTimeout(session.timer);
-      session.timer = setTimeout(() => void run(session, false, false), Math.max(0, Math.min(session.delay, session.since + session.maxWait - Date.now())));
+      session.timer = setTimeout(() => void run(session, false), Math.max(0, Math.min(session.delay, session.since + session.maxWait - Date.now())));
     };
     /** `all`: until nothing is left to save; else one save, and what was written meanwhile waits for its own pause. */
-    const run = (session: Session<T>, all: boolean, asked: boolean): Promise<boolean> => {
+    const run = (session: Session<T>, all: boolean): Promise<boolean> => {
       clearTimeout(session.timer);
       session.all ||= all;
-      session.asked ||= asked;
       if (session.running) return session.running;
       const saving = async () => {
         for (;;) {
-          // Saving by itself off and not asked: only what was shown when it turned off.
-          const held = !session.enabled && !session.asked;
+          // Saving by itself off: only what is owed, as it was shown when it turned off or `flush` was called.
+          const held = !session.enabled;
           const next = held ? session.owed : { value: session.value, stamp: session.stamp };
           if (!next || next.value === session.saved) break;
           // The value and the save given in the same draw: one document's.
@@ -160,14 +162,19 @@ export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, {
         return true;
       };
       session.running = saving().finally(() => {
-        session.running = null; session.all = false; session.asked = false;
+        session.running = null; session.all = false;
         release(session);
       });
       return session.running;
     };
     return { plan, run };
   }, []);
-  const flush = useCallback(() => engine.run(current.current!, true, true), [engine]);
+  const flush = useCallback(() => {
+    const session = current.current!;
+    // What is shown now: with saving by itself off, what is written after waits for the next `flush`.
+    if (session.value !== session.saved) session.owed = { value: session.value, stamp: session.stamp };
+    return engine.run(session, true);
+  }, [engine]);
 
   useEffect(() => {
     live.current = true;
@@ -208,7 +215,7 @@ export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, {
     return () => {
       if (!session.enabled || (!session.running && session.value === session.saved)) return;
       session.owed = { value: session.value, stamp: session.stamp };
-      void engine.run(session, true, false);
+      void engine.run(session, true);
     };
   }, [key, enabled, engine]);
   // What this draw gives, kept for the next save.

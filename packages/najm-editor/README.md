@@ -247,7 +247,7 @@ are ordered by the server only: send a revision and refuse an older one there.
 
 `enabled: false` stops saving by itself. What was shown when it turned false is
 still sent, after any save on its way; what is written later is `dirty` until
-`flush`.
+`flush`, which sends what is shown when it is called, and nothing written after.
 
 A document opened again may come from the server before this page's saves
 have arrived there. That older copy is not saved over what was written:

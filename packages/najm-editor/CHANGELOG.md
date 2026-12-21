@@ -54,7 +54,8 @@ And from a review of that one:
   one cannot forget.
 - **Saving turned off:** what was shown when `enabled` turned false is sent,
   even with a save on its way then. An edit made while it is off is `dirty`
-  until `flush`, no longer `saved`.
+  until `flush`, no longer `saved`. A `flush` sends what is shown when it is
+  called: one on its way when saving turns off sends nothing written after.
 
 ## 0.2.1 - 2026-12-20
 

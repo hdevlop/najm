@@ -1127,6 +1127,30 @@ await check('saving turned off while a save is on its way still sends what was w
   }
 });
 
+await check('a flush on its way when saving turns off sends nothing written after', async () => {
+  const set = (next: { value?: string; enabled?: boolean }) => page.evaluate((change) => window.page.saver.set(change), next);
+  for (const keyed of [false, true]) {
+    await page.evaluate((own) => window.page.showSaver({ doc: 'A', value: 'Original', enabled: true, keyed: own }, { hold: true }), keyed);
+    await set({ value: 'Original!' });
+    const flushed = page.evaluate(() => window.page.saver.autosave!.flush());
+    await page.waitForFunction(() => window.page.saver.saves.length === 1);
+    await set({ enabled: false });
+    await set({ value: 'Original! offline' });
+    await page.evaluate(() => window.page.saver.answer());
+    await page.waitForTimeout(200);
+    // Only what was shown when it was asked was ever sent.
+    assert.deepEqual(await page.evaluate(() => window.page.saver.saves.map(({ value }) => value)), ['Original!'], `keyed ${keyed}`);
+    assert.equal(await flushed, false, `keyed ${keyed}: not everything is saved`);
+    assert.deepEqual([await page.evaluate(() => [...window.page.saver.done]), await page.evaluate(() => window.page.saver.autosave!.status)], [['A:Original!'], 'dirty'], `keyed ${keyed}`);
+    // Asked again: what is shown now is sent.
+    const again = page.evaluate(() => window.page.saver.autosave!.flush());
+    await page.waitForFunction(() => window.page.saver.waiting.length === 1);
+    await page.evaluate(() => window.page.saver.answer());
+    assert.equal(await again, true);
+    assert.deepEqual(await page.evaluate(() => [...window.page.saver.done]), ['A:Original!', 'A:Original! offline']);
+  }
+});
+
 await check('an undo back to what was saved, then another document, is saved too', async () => {
   const set = (next: { doc?: 'A' | 'B'; value?: string }) => page.evaluate((change) => window.page.saver.set(change), next);
   for (const remount of [false, true]) {
@@ -1917,7 +1941,9 @@ await check('what is printed is what was asked, whatever is shown while it is ma
   await ask('pages');
   await page.evaluate((other) => window.page.setPreview(JSON.parse(other)), JSON.stringify(key));
   assert.deepEqual(await answer(), []);
-  let sent = await printed();
+  // The words printed, not the whole page: an address of a style sheet may hold 42 (a port).
+  const words = (html: string) => page.evaluate((whole) => new DOMParser().parseFromString(whole, 'text/html').body.textContent ?? '', html);
+  let sent = await words(await printed());
   assert.ok(sent.includes('Copie de l’élève') && !sent.includes('42'), `the pages: the pupil’s copy, not the key: ${sent.slice(0, 300)}`);
   await settled();
   assert.match(await page.locator('#preview').innerText(), /Corrigé/u, 'the key is shown once it is printed');
@@ -1926,7 +1952,7 @@ await check('what is printed is what was asked, whatever is shown while it is ma
   await ask('editor');
   await page.evaluate((other) => window.page.places.a.set(JSON.parse(other)), JSON.stringify(key));
   assert.equal(await answer(), true);
-  sent = await printed();
+  sent = await words(await printed());
   assert.ok(sent.includes('Copie de l’élève') && !sent.includes('42'), `the editor: the pupil’s copy, not the key: ${sent.slice(0, 300)}`);
 });
 
