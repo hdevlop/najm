@@ -10,7 +10,7 @@ import { ImageView, TableView, type PictureWords } from './blocks';
 import { ExtensionView, NO_EXTENSIONS, setUpExtensions, type EditorExtension, type ExtensionSetup } from './extensions';
 import { SHEET_GAP, blocksOn, layPages, type Laid, type Measured, type PageProblem, type PageSlice } from './measure';
 import { messagesFor, type EditorMessages } from './messages';
-import { printSheets } from './print';
+import { printSheets, type PrintSending } from './print';
 import { TextContent, fontFamily, type ContentOptions, type FontStacks } from './TextContent';
 
 export type BlockWords = PictureWords & Pick<EditorMessages, 'unknownBlock'>;
@@ -169,7 +169,7 @@ export interface NDocumentPagesHandle {
    * pages when the document turns wrong. Pages taken away before they are
    * laid out fail it with an `AbortError`.
    */
-  print: (options?: { anyway?: boolean }) => Promise<readonly PageProblem[]>;
+  print: (options?: { anyway?: boolean } & PrintSending) => Promise<readonly PageProblem[]>;
 }
 
 const NO_HOST: EditorHost = {};
@@ -222,8 +222,9 @@ export const NDocumentPages = forwardRef<NDocumentPagesHandle, NDocumentPagesPro
   }, []);
 
   useImperativeHandle(ref, () => ({
-    print: async ({ anyway = false } = {}) => {
+    print: async ({ anyway = false, signal, restore } = {}) => {
       const now = latest.current;
+      if (signal?.aborted) throw new DOMException('The print was cancelled', 'AbortError');
       if (now.printing) throw new DOMException('A print of these pages is being made', 'InvalidStateError');
       // What is asked now is what is printed.
       const { asked: what } = now;
@@ -250,7 +251,7 @@ export const NDocumentPages = forwardRef<NDocumentPagesHandle, NDocumentPagesPro
         }));
         const problems = [...done.laid.problems, ...missing];
         if (problems.length && !anyway) return problems;
-        await printSheets(element, what.value.page, what.title);
+        await printSheets(element, what.value.page, what.title, { signal, restore });
         return [];
       } finally {
         latest.current.printing = false;

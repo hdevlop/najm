@@ -34,7 +34,7 @@ describe('words struck through, under or over the line', () => {
   });
 
   it('in a table’s cells, every one of them', () => {
-    const table: TableBlock = { id: 't', kind: 'table', rows: [['m2', 'CO2'], ['a', 'b']], align: ['left', 'left'] };
+    const table: TableBlock = { id: 't', kind: 'table', header: false, rows: [['m2', 'CO2'], ['a', 'b']], align: ['left', 'left'] };
     const area = { row: 0, column: 0, rows: 1, columns: 2 };
     const runs = (value: TableBlock) => [0, 1].map((column) => cellText(value, { row: 0, column }).runs ?? []);
     const done = formatCells(table, area, { toggle: 'strike' });

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { findInDocument } from '../commands/find';
 import type { EditorHost } from '../document/host';
 import type { EditorDocument } from '../document/model';
@@ -12,6 +12,7 @@ export interface OutlineItem { key: string; label: string; detail?: string; bloc
 /** The host's own lines, in groups after the headings: « À vérifier », « Questions ». */
 export interface OutlineGroup { key: string; label: string; items: readonly OutlineItem[] }
 
+/** Results drawn at a time; the count is of them all, and the rest come when asked. */
 const MOST = 50;
 const AROUND = 24;
 
@@ -31,10 +32,12 @@ export function Outline({ document, host, groups = [], messages: m, go, onClose 
     const starts = block.paragraphs.reduce<number[]>((all, _, index) => [...all, index ? all[index - 1] + block.paragraphs[index - 1].length + 1 : 0], []);
     return (block.layout ?? []).flatMap(({ index, title }) => (title && block.paragraphs[index]?.trim() ? [{ key: `${block.id}:${index}`, blockId: block.id, at: starts[index], text: block.paragraphs[index].trim() }] : []));
   }), [document]);
+  const matches = useMemo(() => (query.trim() ? findInDocument(document, query.trim(), {}, host) : []), [document, host, query]);
+  const [shown, setShown] = useState(MOST);
+  useEffect(() => { setShown(MOST); }, [query]);
   const found = useMemo(() => {
-    if (!query.trim()) return [];
     const texts = new Map(document.blocks.map((block) => [block.id, block]));
-    return findInDocument(document, query.trim(), {}, host).slice(0, MOST).map((match) => {
+    return matches.slice(0, shown).map((match) => {
       const block = texts.get(match.blockId);
       const words = block?.kind === 'text' ? valueOf(block) : block?.kind === 'table' && match.cell ? valueOf(cellText(block, match.cell)) : '';
       // Its own paragraph only, a few words each side.
@@ -44,7 +47,7 @@ export function Outline({ document, host, groups = [], messages: m, go, onClose 
       const to = Math.min(end, match.end + AROUND);
       return { match, before: (from > start ? '…' : '') + words.slice(from, match.start), word: words.slice(match.start, match.end), after: words.slice(match.end, to) + (to < end ? '…' : '') };
     });
-  }, [document, host, query]);
+  }, [document, matches, shown]);
   const toBlock = (blockId: string) => {
     const index = document.blocks.findIndex((block) => block.id === blockId);
     if (index >= 0) go(caretAt(flowOf(document, host), { index, offset: 0 }));
@@ -61,10 +64,13 @@ export function Outline({ document, host, groups = [], messages: m, go, onClose 
       <input type="search" dir="auto" aria-label={m.searchDocument} placeholder={m.searchDocument} value={query} onChange={({ target }) => setQuery(target.value)} />
       {query.trim() ? (
         <section aria-label={m.results}>
-          <h3>{m.results} <span>{found.length}</span></h3>
+          <h3>{m.results} <span>{matches.length}</span></h3>
           {found.length ? (
             <ul>{found.map(({ match, before, word, after }, index) => line(`${index}`, <span dir="auto">{before}<mark>{word}</mark>{after}</span>, () => go({ blockId: match.blockId, ...(match.cell ? { cell: match.cell } : {}), start: match.start, end: match.end })))}</ul>
           ) : <p>{m.notFound}</p>}
+          {matches.length > shown && (
+            <button type="button" className="ne-more-results" onClick={() => setShown((now) => now + MOST)}>{m.moreResults.replace('{count}', String(Math.min(MOST, matches.length - shown)))}</button>
+          )}
         </section>
       ) : null}
       <section aria-label={m.headings}>

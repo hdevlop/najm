@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+The W4 review's nine findings fixed.
+
+- **A print cancelled sends nothing.** Each `print()` has its own id and signal:
+  cancelled while its frame still loads, the frame goes and nothing reaches the
+  printer, and it can no longer close the preview of a print asked after it.
+  `NDocumentPagesHandle.print` and the frame take `PrintSending` (`signal`,
+  `restore`).
+- **Print pressed twice, or Enter twice, sends once**; the button waits while
+  it is sent, and comes back if printing finds something to say.
+- **The caret is back after printing**, in the same document only, so the next
+  key writes where it was.
+- **One view on a phone:** `onView` tells the host the view seen, chosen in the
+  View tab or by a zoom, so its own switch (the playground's « Écriture /
+  Aperçu A4 ») says the same and works from there. A host saying the view
+  already seen keeps the zoom chosen.
+- **Navigation on a phone:** choosing it from « Plus » closes that sheet, and
+  choosing a heading or a result closes the pane over the page, so what was
+  chosen is seen. Beside the page, on a wide screen, it stays.
+- **The phone bar's words fit:** a button whose label does not fit goes to
+  « Plus », as a row too wide does, in every language.
+- **Navigation counts every result**, draws 50 at a time and gives the rest
+  with « Show 33 more »; the last one can be reached.
+- **Escape closes navigation** from the text too, after a result was chosen;
+  what it chose stays selected.
+- **One page fits under the ruler:** the ruler's height is taken from the room,
+  and measured again when it is shown or hidden.
+
 Words struck through, under and over the line (W5 of the editor plan, its first part).
 
 - **Strikethrough, subscript and superscript** for words and table cells, from

@@ -268,7 +268,9 @@ default.
   tools when the keyboard opens, a sheet opens or the phone turns. For one
   column to write in and the A4 pages to look at, give `view="flow"` or
   `view="pages"` from a switch of yours (`below`): the editor comes back to the
-  same place, and changing the view changes nothing in the document. A table
+  same place, and changing the view changes nothing in the document. The View
+  tab and its zooms choose a view too: `onView` tells you the one seen, so
+  that your switch says the same (`onView={(seen) => setPages(seen === 'pages')}`). A table
   wider than the screen scrolls inside itself.
 - **A writing screen.** With `layout="fill"` in a box as tall as the window,
   your own things on the line of the tabs and a status bar, the tools never
@@ -307,7 +309,9 @@ default.
   it should. Give `document` to print another one, as a pupil's copy without
   its answers, and `label` to name it over the preview. Both are taken when
   asked, so opening the key while the pupil's copy is previewed or printed
-  never puts the key on paper:
+  never puts the key on paper. A print cancelled while it is being made sends
+  nothing, whatever is printed after; Print pressed twice sends once; the
+  caret is back in the text once the printer window is done:
 
   ```ts
   await editor.current.print({ preview: true, document: pupilCopy(value), label: 'Copie de l’élève' });

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { Dialog } from './Dialog';
 import type { PageProblem } from './measure';
 import type { EditorMessages } from './messages';
@@ -30,6 +30,11 @@ export function PrintPreview({ drawn, label, printer, found, onPrint, onShow, on
     })));
   }, [layout]);
   const problems = found ?? [...(layout?.problems ?? []), ...missing];
+  // Sent once: what printing finds gives the choice again.
+  const sent = useRef(false);
+  const [sending, setSending] = useState(false);
+  useEffect(() => { sent.current = false; setSending(false); }, [found]);
+  const send = () => { if (sent.current) return; sent.current = true; setSending(true); onPrint(problems.length > 0); };
   const count = layout?.pages.length;
   const words = { tooTall: m.printTooTall, missingPicture: m.printMissing, unknownBlock: m.printUnknown };
   return (
@@ -50,7 +55,7 @@ export function PrintPreview({ drawn, label, printer, found, onPrint, onShow, on
       <div>
         <button type="button" onClick={onCancel}>{m.cancel}</button>
         {problems.length > 0 && <button type="button" onClick={() => onShow(problems[0])}>{m.show}</button>}
-        <button type="button" className="ne-main" autoFocus disabled={count === undefined} onClick={() => onPrint(problems.length > 0)}>{problems.length ? m.printAnyway : m.print}</button>
+        <button type="button" className="ne-main" autoFocus disabled={count === undefined || sending} onClick={send}>{problems.length ? m.printAnyway : m.print}</button>
       </div>
     </Dialog>
   );

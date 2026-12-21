@@ -41,8 +41,17 @@ body>.najm-editor,body>.najm-editor *{visibility:visible!important}`;
  * copied as they are drawn into a frame of their own: what is around them, and
  * the size they are seen at, do not print.
  */
-export async function printSheets(sheets: HTMLElement, page: DocumentPage, title = ''): Promise<void> {
+export interface PrintSending {
+  /** Aborted, nothing more is done: the frame is taken away and nothing reaches the printer. */
+  signal?: AbortSignal;
+  /** Where the keyboard goes back to once the printer window is done with it. */
+  restore?: () => void;
+}
+
+export async function printSheets(sheets: HTMLElement, page: DocumentPage, title = '', { signal, restore }: PrintSending = {}): Promise<void> {
   const from = sheets.ownerDocument;
+  const stopped = () => new DOMException('The print was cancelled', 'AbortError');
+  if (signal?.aborted) throw stopped();
   // One print at a time: what the last one left is done with.
   from.querySelectorAll('iframe.ne-print-frame').forEach((old) => old.remove());
   const frame = from.createElement('iframe');
@@ -53,7 +62,12 @@ export async function printSheets(sheets: HTMLElement, page: DocumentPage, title
   frame.srcdoc = '<!doctype html><html><head><meta charset="utf-8"></head><body></body></html>';
   const opened = loaded(frame);
   from.body.append(frame);
+  // Cancelled while it is made: the frame goes at once, a style it still waits for with it.
+  const drop = () => frame.remove();
+  signal?.addEventListener('abort', drop, { once: true });
+  const going = () => { if (signal?.aborted) { frame.remove(); throw stopped(); } };
   await opened;
+  going();
   const view = frame.contentWindow;
   const to = frame.contentDocument;
   if (!view || !to) throw new Error('The print frame did not open');
@@ -80,12 +94,16 @@ export async function printSheets(sheets: HTMLElement, page: DocumentPage, title
   // Laid out once, so that the fonts it needs are asked for.
   void root.offsetHeight;
   await to.fonts?.ready;
+  going();
+  signal?.removeEventListener('abort', drop);
   const held = from.activeElement as HTMLElement | null;
   const gone = () => {
-    const taken = from.activeElement === frame;
+    const taken = from.activeElement === frame || from.activeElement === from.body;
     frame.remove();
     // Back to where the keyboard was: the window took it.
-    if (taken && held?.isConnected) held.focus({ preventScroll: true });
+    if (!taken) return;
+    if (restore) restore();
+    else if (held?.isConnected) held.focus({ preventScroll: true });
   };
   view.addEventListener('afterprint', () => from.defaultView?.setTimeout(gone));
   from.defaultView?.setTimeout(gone, KEPT_MS);

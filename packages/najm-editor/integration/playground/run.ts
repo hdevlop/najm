@@ -676,6 +676,55 @@ await check('the page made predictable: margins and orientation undone, zooms th
   await close();
 });
 
+for (const width of [360, 412]) {
+  await check(`W4 review on a phone ${width} px wide: one view said by both switches, navigation leaves what it found in sight, every word of the bar fits in four languages`, async () => {
+    for (const locale of ['fr', 'en', 'ar', 'es']) {
+      const { page, noise, close } = await writing(width, 780, locale);
+      await page.locator('.ne-dock select.ne-tab-list').selectOption('view');
+      await page.waitForTimeout(300);
+      const cut = await page.locator('.ne-dock-tools button').evaluateAll((all) => all.filter((button) => button.scrollWidth > button.clientWidth + 1 || button.getBoundingClientRect().width < 44).map((button) => button.title || button.textContent));
+      assert.deepEqual(cut, [], `${locale}: cut or too small`);
+      if (locale === 'fr') {
+        const sheet = page.locator('.ne-sheet');
+        const said = () => page.evaluate(() => [document.querySelector('.ne-below [aria-pressed=true]')?.textContent, document.querySelector<HTMLElement>('.ne-sheet')!.dataset.view]);
+        await step('Affichage › Page: the switch says A4', (async () => {
+          await page.locator('.ne-dock [title=Page]').first().tap();
+          await page.waitForTimeout(300);
+          assert.deepEqual(await said(), ['Aperçu A4', 'pages']);
+        })());
+        await step('Écriture: writing again', (async () => {
+          await page.locator('.ne-below button').first().tap();
+          await page.waitForTimeout(300);
+          assert.deepEqual(await said(), ['Écriture', 'flow']);
+        })());
+        await step('a zoom goes to the pages: the switch says so too', (async () => {
+          const one = page.locator('.ne-dock-tools [title="Une page"]');
+          if (!await one.count()) { await page.locator('.ne-dock').getByRole('button', { name: 'Plus', exact: true }).tap(); await page.locator('.ne-drawer [title="Une page"]').tap(); } else await one.tap();
+          await page.waitForTimeout(300);
+          assert.deepEqual(await said(), ['Aperçu A4', 'pages']);
+          await page.locator('.ne-below button').first().tap();
+        })());
+        await step('Navigation: the sheet goes, then the pane once a heading is chosen, the caret in sight', (async () => {
+          await sheet.getByText('Je pose et j’effectue les opérations suivantes.').tap();
+          await page.locator('.ne-dock').getByRole('button', { name: 'Plus', exact: true }).tap();
+          await page.locator('.ne-drawer [title=Navigation]').tap();
+          await page.waitForTimeout(300);
+          assert.deepEqual([await page.locator('.ne-drawer').count(), await page.locator('.ne-outline').count()], [0, 1]);
+          await page.locator('.ne-outline li button').first().tap();
+          await page.waitForTimeout(400);
+          const over = await page.evaluate(() => {
+            const range = getSelection()!.getRangeAt(0).getBoundingClientRect();
+            return document.elementFromPoint(range.x + 1, range.y + 2)?.closest('.ne-outline, .ne-drawer, .ne-dock')?.className ?? '';
+          });
+          assert.deepEqual([await page.locator('.ne-outline').count(), over], [0, '']);
+        })());
+      }
+      assert.deepEqual(noise, []);
+      await close();
+    }
+  });
+}
+
 await browser.close();
 for (const note of notes) console.log(`note  ${note}`);
 console.log(failed ? `${failed} failed` : 'all passed');

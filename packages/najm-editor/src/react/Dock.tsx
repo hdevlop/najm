@@ -99,7 +99,9 @@ export function Dock({ id, tabs, tab, choose, t, m, state, insert }: {
   const room = Math.max(3, Math.floor((width - 16) / TOUCH) - 1 - less);
   useLayoutEffect(() => {
     const row = tools.current;
-    if (row && width && room > 3 && row.scrollWidth > row.clientWidth + 1) setDropped({ for: fitting, count: less + 1 });
+    // The row may fit while a word in one of its buttons does not: that one goes to More too.
+    const cut = row && Array.from(row.querySelectorAll('button'), (button) => button.scrollWidth > button.clientWidth + 1).some(Boolean);
+    if (row && width && room > 3 && (row.scrollWidth > row.clientWidth + 1 || cut)) setDropped({ for: fitting, count: less + 1 });
   });
   const first: ReactNode[] = home
     ? [
@@ -149,7 +151,8 @@ export function Dock({ id, tabs, tab, choose, t, m, state, insert }: {
             <button type="button" className="ne-close" aria-label={m.close} title={m.close} onMouseDown={(event) => event.preventDefault()} onClick={() => setSheet(null)}>{ICONS.close}</button>
           </div>
           {scope && <p className="ne-scope" data-whole={sheet.kind === 'more' && sheet.section === 'page' ? '' : undefined}>{scope}</p>}
-          <div className="ne-drawer-body">{body}</div>
+          {/* What the View tab does is to be seen: the sheet goes once one of its tools is used. */}
+          <div className="ne-drawer-body" onClick={tab.key === 'view' && sheet.kind === 'more' ? ({ target }) => { if (target instanceof Element && target.closest('button:enabled')) setSheet(null); } : undefined}>{body}</div>
         </div>
       )}
       <div className="ne-dock-head ne-toolbar">

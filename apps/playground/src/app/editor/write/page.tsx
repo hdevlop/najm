@@ -386,6 +386,8 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme }: {
         locale={locale}
         layout="fill"
         view={narrow ? (preview ? 'pages' : 'flow') : 'auto'}
+        // The editor's View tab and zooms choose too: the switch shows what is seen.
+        onView={(seen) => { if (narrow) setPreview(seen === 'pages'); }}
         title={title}
         fonts={FONTS}
         styles={styles}

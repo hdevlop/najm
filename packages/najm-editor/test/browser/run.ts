@@ -43,7 +43,7 @@ const server = Bun.serve({
 const browser = await chromium.launch({ headless: !process.env.HEADED });
 const context = await browser.newContext({ viewport: { width: 1400, height: 1000 }, permissions: ['clipboard-read', 'clipboard-write'] });
 // The printer window is the browser's own: what would go to it is kept instead.
-await context.addInitScript(() => { if (window !== window.top) window.print = () => { (window.top as Window & { sent?: string }).sent = `<!doctype html>${document.documentElement.outerHTML}`; window.dispatchEvent(new Event('afterprint')); }; });
+await context.addInitScript(() => { if (window !== window.top) window.print = () => { const top = window.top as Window & { sent?: string; prints?: number }; top.sent = `<!doctype html>${document.documentElement.outerHTML}`; top.prints = (top.prints ?? 0) + 1; window.dispatchEvent(new Event('afterprint')); }; });
 const page = await context.newPage();
 const ime: CDPSession = await context.newCDPSession(page);
 const noise: string[] = [];
@@ -2863,6 +2863,11 @@ await check('Navigation: the headings, the words looked for and the host’s lin
   assert.deepEqual(await pane.locator('section[aria-label=Results] li').allInnerTexts(), ['Trouvez le mot caché.', 'un mot']);
   await pane.locator('section[aria-label=Results] li button').nth(1).click();
   assert.deepEqual([await focused(), await selected()], ['a', 'mot']);
+  // Escape from the text, once there: the pane goes, the words chosen stay selected.
+  await page.keyboard.press('Escape');
+  assert.deepEqual([await pane.count(), await focused(), await selected()], [0, 'a', 'mot']);
+  await tool('Navigation').click();
+  await pane.getByRole('searchbox').fill('mot');
   await pane.getByRole('button', { name: /no points/u }).click();
   assert.deepEqual((await stateOf()).selection, { blockId: 'a2', start: 0, end: 0 });
   // Escape in the pane closes it, the caret where it was.
@@ -2923,6 +2928,98 @@ await check('Print: a preview with its pages counted and what they are; what was
   await dialog.getByRole('button', { name: 'Print anyway' }).click();
   assert.equal(await answer(), true);
   await printed();
+});
+
+await check('W4 review: a print cancelled sends nothing and closes no other preview; one print for two clicks or two Enters; the caret back after printing', async () => {
+  const prints = () => page.evaluate(() => (window as unknown as { prints?: number }).prints ?? 0);
+  const answer = () => page.waitForFunction(() => (window as unknown as { answer?: unknown }).answer !== undefined).then(() => page.evaluate(() => (window as unknown as { answer?: unknown }).answer));
+  const ask = () => page.evaluate(() => { const own = window as unknown as { answer?: unknown }; own.answer = undefined; void window.page.places.a.editor.print({ preview: true }).then((value) => { own.answer = value; }); });
+  const dialog = page.locator('#a dialog[open]');
+  const counted = () => page.waitForFunction(() => /page/u.test(document.querySelector('#a dialog[open] .ne-print-about')?.textContent ?? ''));
+  // A style the print frame waits for, held back until A is cancelled and B shown.
+  let release = () => {};
+  const held = new Promise<void>((done) => { release = done; });
+  let asked = false;
+  const slow = `${server.url.href}slow-print.css`;
+  await page.route(slow, async (route) => { if (route.request().frame() !== page.mainFrame()) { asked = true; await held; } await route.fulfill({ contentType: 'text/css', body: '/* slow */' }).catch(() => undefined); });
+  await page.addStyleTag({ url: slow });
+  try {
+    const before = await prints();
+    await show({ a: { value: doc([text('p', ['Brouillon A'])]), ribbon: true } });
+    await ask();
+    await counted();
+    await dialog.getByRole('button', { name: 'Print', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('iframe.ne-print-frame'));
+    for (let wait = 0; !asked && wait < 50; wait++) await page.waitForTimeout(50);
+    assert.equal(asked, true, 'the frame waits for the style');
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.deepEqual([await answer(), await page.locator('iframe.ne-print-frame').count()], [false, 0]);
+    await page.evaluate((other) => window.page.places.a.set(JSON.parse(other)), JSON.stringify(doc([text('p', ['Brouillon B'])])));
+    await ask();
+    await counted();
+    release();
+    await page.waitForTimeout(600);
+    assert.deepEqual([await prints(), await dialog.count(), await dialog.locator('.ne-print-pages').innerText().then((words) => words.includes('Brouillon B'))], [before, 1, true]);
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+    assert.equal(await answer(), false);
+  } finally {
+    release();
+    await page.unroute(slow);
+    await page.evaluate((url) => document.querySelector(`link[href="${url}"], style[data-slow]`)?.remove(), slow);
+    await page.evaluate(() => document.querySelectorAll('link').forEach((link) => { if (link.href.endsWith('slow-print.css')) link.remove(); }));
+  }
+  // Two clicks, then two Enters: one print each time.
+  for (const twice of ['click', 'enter'] as const) {
+    await show({ a: { value: doc([text('p', ['Une fois'])]), ribbon: true } });
+    const before = await prints();
+    await ask();
+    await counted();
+    const send = dialog.getByRole('button', { name: 'Print', exact: true });
+    if (twice === 'click') await send.dblclick();
+    else { await send.focus(); await page.keyboard.press('Enter'); await page.keyboard.press('Enter'); }
+    assert.equal(await answer(), true);
+    await page.waitForTimeout(300);
+    assert.equal(await prints() - before, 1, twice);
+  }
+  // Printed from Ctrl+P: the next key writes where the caret was.
+  await show({ a: { value: doc([text('p', ['Alpha'])]), ribbon: true } });
+  await focus('p', 5);
+  await page.keyboard.press('Control+p');
+  await counted();
+  await dialog.getByRole('button', { name: 'Print', exact: true }).click();
+  await printed();
+  await page.waitForTimeout(300);
+  await page.keyboard.type('Bravo');
+  assert.deepEqual([await focused(), (await block('p')).paragraphs], ['a', ['AlphaBravo']]);
+});
+
+await check('W4 review: one page fits under the ruler; every result of a search can be reached, the count is of them all', async () => {
+  await show({ a: { value: report(), ribbon: true, status: true, layout: 'fill', height: 640 } });
+  await paged(6);
+  await ribbon().getByRole('tab', { name: 'View', exact: true }).click();
+  const below = () => page.evaluate(() => document.querySelector('#a .ne-bands .ne-edge')!.getBoundingClientRect().bottom - document.querySelector('#a .ne-desk')!.getBoundingClientRect().bottom);
+  await tool('One page').click();
+  await tool('Ruler').click();
+  await settled();
+  assert.ok(await below() <= 1, `the ruler on: ${await below()} px below`);
+  await tool('Ruler').click();
+  await settled();
+  assert.ok(await below() <= 1, `the ruler off: ${await below()} px below`);
+  // 83 found: all counted, 50 drawn, the rest when asked, the last reached.
+  await show({ a: { value: doc([text('q', Array.from({ length: 83 }, (_, at) => `Question ${at + 1}`))]), ribbon: true } });
+  await focus('q', 0);
+  await ribbon().getByRole('tab', { name: 'View', exact: true }).click();
+  await tool('Navigation').click();
+  const pane = page.locator('#a .ne-outline');
+  await pane.getByRole('searchbox').fill('Question');
+  const results = pane.locator('section[aria-label=Results]');
+  assert.deepEqual([await results.locator('h3 span').innerText(), await results.locator('li').count()], ['83', 50]);
+  await results.getByRole('button', { name: 'Show 33 more' }).click();
+  assert.deepEqual([await results.locator('li').count(), await results.getByRole('button', { name: /more/u }).count()], [83, 0]);
+  await results.locator('li button').last().click();
+  const last = (await stateOf()).selection as { blockId: string; start: number; end: number };
+  const words = (await block('q')).paragraphs.join('\n');
+  assert.equal(words.slice(last.start, last.end + 3), 'Question 83');
 });
 
 await check('struck through, under and over the line: from the ribbon, the keys and a paste, each one step undone, the line as high as before', async () => {

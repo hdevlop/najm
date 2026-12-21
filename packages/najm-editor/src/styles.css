@@ -392,6 +392,7 @@
 .najm-editor .ne-outline li button[data-tone=warning] svg{flex:none;color:#b45309;margin-top:2px}
 .najm-editor .ne-outline mark{background:#fde68a;color:inherit}
 .najm-editor .ne-outline section>p{margin:0;opacity:.7}
+.najm-editor .ne-outline .ne-more-results{margin-top:4px;padding:4px 6px;border:1px solid var(--ne-border,#d1d5db);border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer}
 @media (max-width:640px){.najm-editor .ne-outline{position:absolute;z-index:5;inset-block:0;inset-inline-start:0;width:min(320px,90vw);max-width:none;box-shadow:0 4px 16px rgb(0 0 0 / .25)}.najm-editor .ne-body{position:relative}}
 .najm-editor .ne-leave-focus{position:sticky;top:8px;z-index:4;align-self:flex-end;display:inline-flex;align-items:center;gap:8px;margin:8px 12px -40px;height:32px;padding:0 12px;border:1px solid var(--ne-border,#d1d5db);border-radius:16px;background:var(--ne-surface,#f8fafc);color:var(--ne-text,#1f2937);font:13px system-ui,sans-serif;cursor:pointer;box-shadow:0 1px 4px rgb(0 0 0 / .15)}
 .najm-editor[data-focus]>:is(.ne-ribbon,.ne-toolbar,.ne-status){display:none}

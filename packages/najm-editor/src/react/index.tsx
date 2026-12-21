@@ -2,6 +2,7 @@ export { NDocumentEditor } from './NDocumentEditor';
 export type { NDocumentEditorHandle, NDocumentEditorProps } from './NDocumentEditor';
 export { NDocumentPages } from './Pages';
 export type { NDocumentPagesHandle, NDocumentPagesProps, PageDecoration, PageLayout } from './Pages';
+export type { PrintSending } from './print';
 export type { PageProblem, PageSlice } from './measure';
 export type { DocumentChange, EditorState, HistoryOptions, HostHistory } from './session';
 export type { EditorCommands, PrintOptions } from './Toolbar';
