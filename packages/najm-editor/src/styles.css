@@ -271,6 +271,14 @@
 .najm-editor .ne-frac{display:inline-flex;flex-direction:column;align-items:center;margin:0 .6mm;vertical-align:middle;font-size:.82em;line-height:1.1}
 .najm-editor .ne-frac>span:first-child{padding:0 .6mm;border-bottom:.8pt solid currentColor}
 .najm-editor .ne-hide{font-size:0;line-height:0}
+/* Formatting marks (Show/Hide ¶): drawn over the words and taking no room, so the lines and the pages are the same; never in the words, nor printed. */
+.najm-editor .ne-mark-space,.najm-editor .ne-mark-nbsp,.najm-editor .ne-mark-tab,.najm-editor .ne-mark-soft,.najm-editor .ne-mark-end{position:relative}
+.najm-editor .ne-mark-space::after,.najm-editor .ne-mark-nbsp::after,.najm-editor .ne-mark-tab::after,.najm-editor .ne-mark-soft::after,.najm-editor .ne-mark-end::after{position:absolute;top:0;color:var(--ne-mark,var(--ne-accent,#2563eb));font-weight:400;font-style:normal;text-decoration:none;pointer-events:none;user-select:none}
+.najm-editor .ne-mark-space::after{content:'\b7';inset-inline:0;text-align:center}
+.najm-editor .ne-mark-nbsp::after{content:'\b0';inset-inline:0;text-align:center}
+.najm-editor .ne-mark-tab::after{content:'\2192';inset-inline:0;text-align:center}
+.najm-editor .ne-mark-soft::after{content:'\21b5';inset-inline-start:0}
+.najm-editor .ne-mark-end::after{content:'\b6';inset-inline-start:0;font-family:var(--ne-words)}
 .najm-editor .ne-root{display:inline-block;margin-inline-start:.2mm;padding-top:.2mm;border-top:.8pt solid currentColor;line-height:1.15;vertical-align:baseline}
 .najm-editor .ne-tall{display:inline-block;transform:scaleY(1.9);transform-origin:50% 62%}
 .najm-editor .ne-ltr{direction:ltr;unicode-bidi:isolate-override}

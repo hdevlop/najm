@@ -41,7 +41,8 @@ function pointAt(field: HTMLElement, offset: number): [Node, number] {
   }
   const node = nodes[low];
   if (!node) return [field, 0];
-  if (!node.firstChild) return [node.parentNode!, Array.from(node.parentNode!.childNodes).indexOf(node)];
+  // Before a paragraph's mark, when the marks are shown: the caret is the words', not the mark's.
+  if (!node.firstChild) return [node.parentNode!, Array.from(node.parentNode!.childNodes).indexOf(node) - (node.previousElementSibling?.classList.contains('ne-mark-end') ? 1 : 0)];
   return [node.firstChild, Math.max(0, Math.min(node.textContent!.length, offset - Number(node.dataset.offset)))];
 }
 

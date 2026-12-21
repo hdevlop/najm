@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+Paragraph aids (W5 of the editor plan, its third part).
+
+- **Formatting marks**, Word's « Show/Hide ¶ »: Home › Paragraph, View › Show
+  and Ctrl+Shift+8 (listed in the keyboard shortcuts); `marks` shows them at
+  first. A ¶ at each paragraph's end, a dot for a space, ° for a no-break
+  space, → for a tab, ↵ for a soft break, in text and table cells. They take
+  no room and add nothing to the words: every line and page stays where it
+  was, the selection keeps its offsets, and nothing of them is copied or
+  printed. `ContentOptions.marks` draws them.
+- **A box around paragraphs:** Home › Paragraph › Box (and the phone's
+  Paragraph sheet) puts the paragraphs the selection touches, whole and with
+  their look, in a table of one cell, as a boxed paragraph is read from Word;
+  pressed again in one, it gives the words back as paragraphs. **Shading**
+  beside it colours the box, or makes one of that colour. Command
+  `{ type: 'frame', on, shade? }`, one step to undo; refused where a
+  paragraph begins a page or holds a host's annotations, which a cell does
+  not keep. To Word and back as a framed cell, its colour kept.
+- Tab stops and ruler markers are not in this step.
+
 Line spacing said exactly (W5 of the editor plan, its second part).
 
 - `ParagraphLayout.lineSpacing` (type `LineSpacing`): `{ lines }`, Word's

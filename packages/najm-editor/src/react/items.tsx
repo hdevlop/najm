@@ -73,6 +73,8 @@ export interface ViewSetup {
   paged: boolean; scale: number; zoom: number | 'width' | 'page' | undefined; ruler: boolean;
   /** Null: the navigation pane is not offered. */
   outline: boolean | null; focus: boolean; locale: string;
+  /** Formatting marks shown: Word's « Show/Hide ¶ ». */
+  marks: boolean; setMarks: (on: boolean) => void;
   setView: (view: 'pages' | 'flow') => void; setZoom: (zoom: number | 'width' | 'page') => void; zoomBy: (by: number) => void;
   setRuler: (on: boolean) => void; setOutline: (open: boolean) => void; setFocus: (on: boolean) => void;
 }
@@ -100,6 +102,7 @@ export function viewTools(v: ViewSetup, m: EditorMessages) {
     ruler: button(m.ruler, ICONS.ruler, () => v.setRuler(!v.ruler), v.ruler, v.paged),
     outline: v.outline === null ? null : button(m.navigation, ICONS.outline, () => v.setOutline(!v.outline), v.outline),
     focus: button(m.focusMode, ICONS.focus, () => v.setFocus(!v.focus), v.focus),
+    marks: { ...button(m.formattingMarks, ICONS.marks, () => v.setMarks(!v.marks), v.marks), keys: 'Ctrl+Shift+8' },
   };
 }
 
@@ -163,6 +166,10 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
   const { text, selection } = state;
   const { style = {}, paragraph = {}, mixed = [], mixedSize } = text ?? {};
   const on = Boolean(text);
+  // In a table of one cell, a frame; in words outside any table, paragraphs to frame.
+  const framed = Boolean(state.table && state.table.rows === 1 && state.table.columns === 1);
+  const framing = !state.table && isTextSelection(selection);
+  const shades = m.shades.split('|');
   const why = on ? undefined : m.needsText;
   const button = (label: string, icon: ReactNode, run: () => void, more: { pressed?: boolean; enabled?: boolean; wide?: boolean; keys?: string; why?: string; mirror?: boolean } = {}): ToolItem => ({ kind: 'button', label, icon, run, enabled: on, why, ...more });
   const toggle = (name: Toggle, letter: ReactNode) => button(m[name], letter, () => commands.format({ toggle: name }), { pressed: toggledOn(style, name), keys: name === 'strike' ? undefined : SHORTCUT[name] });
@@ -277,6 +284,17 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
       },
     } satisfies ToolItem as ToolItem,
     paragraphSpacing: button(m.spacingOptions, ICONS.lineSpacing, () => commands.open('paragraph'), { enabled: on }),
+    // A frame is a table of one cell, as Word's boxed paragraphs are read: put around the paragraphs, or taken away.
+    frame: button(m.frame, ICONS.frame, () => commands.run({ type: 'frame', on: !framed }), { pressed: framed, enabled: !state.readOnly && (framed || framing) }),
+    frameShade: {
+      kind: 'palette', label: m.shading, optionsLabel: m.shadingOptions, icon: ICONS.shade, enabled: !state.readOnly && (framed || framing), columns: 4,
+      swatches: SHADES.map((hex, index) => ({ value: hex, label: shades[index + 1] ?? `#${hex}`, color: `#${hex}` })),
+      none: { value: null, label: shades[0], color: null }, first: { value: SHADES[0], label: shades[1] ?? `#${SHADES[0]}`, color: `#${SHADES[0]}` },
+      apply: (value) => {
+        if (framed) commands.run({ type: 'table', change: { shade: value } });
+        else if (value) commands.run({ type: 'frame', on: true, shade: value });
+      },
+    } satisfies ToolItem as ToolItem,
     insertTable: {
       kind: 'grid', label: m.table, icon: ICONS.table, enabled: Boolean(selection) && !state.table && !state.readOnly,
       rows: Math.min(8, home?.limits?.tableRows ?? 8), columns: Math.min(10, home?.limits?.tableColumns ?? 10),

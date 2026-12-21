@@ -3082,6 +3082,114 @@ await check('line spacing said exactly: Word’s lines from the menu, any height
   assert.deepEqual((await layoutOfP())?.map(({ index, lineSpacing, spacing: step }) => [index, lineSpacing ?? step]), [[1, { lines: 1.5 }], [2, { pt: 18 }], [3, 'airy']]);
 });
 
+await check('formatting marks: shown and hidden from the ribbon and Ctrl+Shift+8; the lines and the pages where they were; typed, selected, copied and printed as without', async () => {
+  const value = report();
+  await show({ a: { value, ribbon: true } });
+  await paged(6);
+  /** Where each line of each paragraph is drawn, and what the sheet's words are. */
+  const lines = () => page.evaluate(() => {
+    const sheet = document.querySelector('#a .ne-sheet')!;
+    const top = sheet.getBoundingClientRect().top;
+    return Array.from(sheet.querySelectorAll<HTMLElement>('[data-block] [data-paragraph]'), (paragraph) => {
+      const range = document.createRange();
+      range.selectNodeContents(paragraph);
+      const rows = [...new Set(Array.from(range.getClientRects(), (rect) => Math.round(rect.bottom - top)))];
+      return `${paragraph.closest<HTMLElement>('[data-block]')!.dataset.block}:${paragraph.dataset.paragraph} ${paragraph.textContent} ${rows.join(',')}`;
+    });
+  });
+  const without = await lines();
+  const pages = (await layoutOf()).pages;
+  const marks = page.locator('#a .ne-sheet .ne-mark-end');
+  assert.equal(await marks.count(), 0);
+  await focus('t4', 0);
+  await tool('Formatting marks').click();
+  assert.equal(await tool('Formatting marks').getAttribute('aria-pressed'), 'true');
+  assert.ok(await marks.count() > 30, 'a mark at each paragraph’s end');
+  assert.ok(await page.locator('#a .ne-sheet .ne-mark-space').count() > 100, 'and on each space');
+  // Taking no room, and adding nothing to the words: every line where it was, the same pages.
+  assert.deepEqual(await lines(), without);
+  await settled();
+  assert.deepEqual((await layoutOf()).pages, pages);
+  assert.deepEqual(await page.evaluate(() => getComputedStyle(document.querySelector('#a .ne-mark-end')!, '::after').content), '"¶"');
+  // Typed and selected by the same offsets.
+  await focus('t4', 4);
+  await page.keyboard.type(' ok');
+  assert.deepEqual([(await block('t4')).paragraphs, await at()], [['Fin. ok'], ['t4', 7, 7]]);
+  await page.keyboard.press('Shift+Home');
+  assert.deepEqual([await at(), await selected()], [['t4', 0, 7], 'Fin. ok']);
+  await page.keyboard.press('Control+c');
+  const copied = await page.evaluate(async () => { const [item] = await navigator.clipboard.read(); return [await (await item.getType('text/plain')).text(), await (await item.getType('text/html')).text()]; });
+  assert.equal(copied[0], 'Fin. ok');
+  assert.doesNotMatch(copied[1], /ne-mark|¶/u);
+  // Printed without them.
+  assert.equal(await page.evaluate(() => window.page.places.a.editor.print()), true);
+  assert.doesNotMatch(await printed(), /ne-mark/u);
+  // Word's keys, the Keyboard shortcuts list saying so.
+  await page.keyboard.press('Control+Shift+Digit8');
+  assert.deepEqual([await marks.count(), await tool('Formatting marks').getAttribute('aria-pressed')], [0, 'false']);
+  await page.keyboard.press('Control+Shift+Digit8');
+  assert.ok(await marks.count() > 30);
+  // An empty paragraph, a soft break and a tab: each marked, and written in.
+  await show({ a: { value: doc([text('e', ['', 'un\ndeux', 'a\tb\u00a0c'])]), marks: true } });
+  assert.deepEqual(await page.locator('#a .ne-sheet [data-block=e] :is(.ne-mark-end, .ne-mark-soft, .ne-mark-tab, .ne-mark-nbsp)').evaluateAll((items) => items.map((item) => item.className)),
+    ['ne-mark-end', 'ne-mark-soft', 'ne-mark-end', 'ne-mark-tab', 'ne-mark-nbsp', 'ne-mark-end']);
+  await focus('e', 0);
+  await page.keyboard.type('x');
+  await page.keyboard.press('Shift+Enter');
+  await page.keyboard.type('y');
+  assert.deepEqual([(await block('e')).paragraphs, await at()], [['x\ny', 'un\ndeux', 'a\tb\u00a0c'], ['e', 3, 3]]);
+  // Shown or hidden, the caret stays where it is: the next key writes there.
+  await focus('e', 5);
+  await page.keyboard.press('Control+Shift+Digit8');
+  await page.keyboard.type('!');
+  await page.keyboard.press('Control+Shift+Digit8');
+  await page.keyboard.type('?');
+  assert.deepEqual([(await block('e')).paragraphs[1], await at()], ['u!?n\ndeux', ['e', 7, 7]]);
+});
+
+await check('a box around paragraphs: Box and Shading in Home › Paragraph, each one step undone; the box is a table of one cell, taken away by the same button', async () => {
+  await show({ a: { value: doc([text('p', ['Exercice 1', 'Lis le texte.', 'Fin'], { runs: [{ start: 11, end: 14, bold: true }] })]), ribbon: true } });
+  const box = () => tool('Box');
+  await focus('p', 12);
+  assert.deepEqual([await box().isEnabled(), await box().getAttribute('aria-pressed')], [true, 'false']);
+  await box().click();
+  const value = await valueOf();
+  assert.deepEqual(value.blocks.map((item) => item.kind), ['text', 'table', 'text']);
+  const framed = value.blocks[1] as TableBlock;
+  assert.deepEqual([framed.rows, framed.borders, framed.formats], [[['Lis le texte.']], 'outside', [{ row: 0, column: 0, runs: [{ start: 0, end: 3, bold: true }] }]]);
+  // The caret where it was, in the box; the button says it is one.
+  assert.deepEqual([await at(), await box().getAttribute('aria-pressed'), await focused()], [[framed.id, '0:0', 1, 1], 'true', 'a']);
+  await page.keyboard.type('x');
+  assert.equal((await block<TableBlock>(framed.id)).rows[0][0], 'Lxis le texte.');
+  // A colour for it.
+  await ribbon().getByRole('tab', { name: 'Home', exact: true }).click();
+  await tool('Shading colours').click();
+  await page.locator('#a .ne-palette').getByRole('button', { name: 'Light yellow', exact: true }).click();
+  assert.deepEqual((await block<TableBlock>(framed.id)).shading, [{ row: 0, column: 0, color: 'fef3c7' }]);
+  await page.keyboard.press('Control+z');
+  assert.equal((await block<TableBlock>(framed.id)).shading, undefined);
+  // Taken away: the words back as a paragraph, the caret with them.
+  await box().click();
+  const back = await valueOf();
+  assert.deepEqual(back.blocks.map((item) => item.kind === 'text' ? item.paragraphs : item.kind), [['Exercice 1'], ['Lxis le texte.'], ['Fin']]);
+  assert.deepEqual([(await at())?.slice(1), await box().getAttribute('aria-pressed')], [[2, 2], 'false']);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await valueOf()).blocks.map((item) => item.kind), ['text']);
+  // Shading words that have no box: one, of that colour.
+  await focus('p', 0);
+  await tool('Shading colours').click();
+  await page.locator('#a .ne-palette').getByRole('button', { name: 'Light grey', exact: true }).click();
+  const shaded = (await valueOf()).blocks[0] as TableBlock;
+  assert.deepEqual([shaded.kind, shaded.rows, shaded.shading], ['table', [['Exercice 1']], [{ row: 0, column: 0, color: 'f1f5f9' }]]);
+  // In a table of several cells, nothing to frame.
+  await show({ a: { value: doc([{ id: 'g', kind: 'table', header: false, align: ['left', 'left'], rows: [['a', 'b']] }]), ribbon: true } });
+  await select({ blockId: 'g', cell: { row: 0, column: 0 }, start: 0, end: 0 });
+  await ribbon().getByRole('tab', { name: 'Home', exact: true }).click();
+  assert.equal(await box().isEnabled(), false);
+});
+
 await check('struck through, under and over the line: from the ribbon, the keys and a paste, each one step undone, the line as high as before', async () => {
   await show({ a: { value: doc([text('w', ['H2O et le 1er'])]), ribbon: true } });
   const high = (await boxOf('w')).height;

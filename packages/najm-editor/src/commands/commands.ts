@@ -13,7 +13,7 @@ import type { FindOptions } from '../text/find';
 import { copyPieces, putBlocks, putWords, removeRange, wordsOf, type Changed, type DocumentContent } from './content';
 import { findInDocument, replaceMatches, sameMatch, type FindMatch } from './find';
 import type { BlockPlace } from './move';
-import { changePicture, changeTable, inCell, isInCell, move, newPicture, overCells, putInCells, putPicture, type Outcome, type PictureChange, type TableChange } from './objects';
+import { changePicture, changeTable, frame, inCell, isInCell, move, newPicture, overCells, putInCells, putPicture, type Outcome, type PictureChange, type TableChange } from './objects';
 
 export type EditorCommand =
   /**
@@ -40,6 +40,12 @@ export type EditorCommand =
   /** `blockId`: that table, wherever the selection is. */
   | { type: 'table'; change: TableChange; blockId?: string }
   | { type: 'picture'; change: PictureChange }
+  /**
+   * The paragraphs selected in a frame, Word's « Box » border, as a table of
+   * one cell, `shade` its colour (six hexadecimal digits); `on: false`, the
+   * words of the frame, or of any table of one cell, back as paragraphs.
+   */
+  | { type: 'frame'; on: boolean; shade?: string }
   /**
    * The thing selected, or `blockId`, a paragraph or a thing up (-1) or down
    * (1), or to a place; with words selected, their paragraphs up or down.
@@ -213,6 +219,7 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
     }
     case 'table': return become(changeTable(context, selection, command.change, command.blockId));
     case 'picture': return become(changePicture(context, selection, command.change));
+    case 'frame': return become(frame(context, selection, command));
     case 'move': return become(move(context, selection, command));
     case 'insertTable': case 'insertImage': {
       const inTable = isInCell(selection) || isCellSelection(selection);

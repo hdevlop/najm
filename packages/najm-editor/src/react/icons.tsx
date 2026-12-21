@@ -28,6 +28,8 @@ export const ICONS = {
   headerFooter: icon('M3 1.5h10v13H3zM5 3.8h6M5 12.2h6'), lineSpacing: icon('M7 3h7M7 6.5h7M7 10h7M7 13.5h7M3.5 2.5v11M2 4l1.5-1.5L5 4M2 12l1.5 1.5L5 12'), zoomIn: icon('M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 1 0 0-9M10.3 10.3 14 14M5 7h4M7 5v4'),
   zoomOut: icon('M7 2.5a4.5 4.5 0 1 0 0 9 4.5 4.5 0 1 0 0-9M10.3 10.3 14 14M5 7h4'), actual: icon('M2.5 2.5h11v11h-11zM5.5 6l1-1v6M9.5 6l1-1v6'),
   pageWidth: icon('M4 2h8v12H4zM1.5 8h4M3 6.5 1.5 8 3 9.5M14.5 8h-4M13 6.5 14.5 8 13 9.5'), onePage: icon('M5 2h6v12H5zM8 .8v1.2M8 14v1.2'),
+  frame: icon('M2 2.5h12v11H2zM4.5 6h7M4.5 8.5h7M4.5 11h4'), shade: icon('M2 2.5h12v11H2zM2 7l4.5-4.5M2 12l9.5-9.5M5.5 13.5l8.5-8.5M10.5 13.5l3.5-3.5'),
+  marks: icon('M10 2.5v11M12.5 2.5v11M13.5 2.5H8a3 3 0 0 0 0 6h2'),
   ruler: icon('M1.5 5h13v6h-13zM4 5v2.5M6.5 5v1.5M9 5v2.5M11.5 5v1.5'), focus: icon('M2 5.5V2h3.5M10.5 2H14v3.5M14 10.5V14h-3.5M5.5 14H2v-3.5'),
   outline: icon('M2 3h1M5.5 3H14M4 6.5h1M7.5 6.5H14M4 10h1M7.5 10H14M2 13.5h1M5.5 13.5H14'), pagesView: icon('M3.5 1.5h9v6h-9zM3.5 9.5h9v5h-9z'),
   warning: icon('M8 2 1.5 13.5h13zM8 6.5v3.5M8 12h.01'),

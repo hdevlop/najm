@@ -709,6 +709,38 @@ await check('line spacing said exactly: the whole sample at 2.0 then exactly 20 
   await close();
 });
 
+await check('formatting marks and a box: the marks change no line nor page and are never printed; a boxed instruction is printed in its box, with its shading', async () => {
+  const { page, noise, close } = await writing(1366, 768, 'fr', false);
+  const counted = () => page.evaluate(() => Number(/sur (\d+)/u.exec(document.querySelector('.ne-status')!.textContent!)?.[1] ?? 0));
+  const tops = () => page.locator('.ne-sheet [data-paragraph]').evaluateAll((all) => all.map((item) => Math.round(item.getBoundingClientRect().top)).join());
+  const instruction = page.locator('.ne-sheet').getByText('Je range les nombres par ordre décroissant.');
+  await instruction.click();
+  const [before, pages] = [await tops(), await counted()];
+  await page.keyboard.press('Control+Shift+8');
+  await page.locator('.ne-sheet .ne-mark-end').first().waitFor({ state: 'attached' });
+  assert.deepEqual([await tops(), await counted()], [before, pages]);
+  // Home › Paragraphe: the box, then its shading.
+  await page.locator('.ne-ribbon .ne-panel').getByRole('button', { name: 'Encadrer', exact: true }).click();
+  await page.locator('.ne-ribbon').getByRole('tab', { name: 'Accueil', exact: true }).click();
+  await page.locator('.ne-ribbon .ne-panel').getByRole('button', { name: 'Couleurs de trame', exact: true }).click();
+  await page.locator('.ne-palette').getByRole('button', { name: 'Jaune clair', exact: true }).click();
+  const boxed = page.locator('.ne-sheet td').filter({ hasText: 'Je range les nombres par ordre décroissant.' });
+  assert.equal(await boxed.evaluate((cell) => getComputedStyle(cell).backgroundColor), 'rgb(254, 243, 199)');
+  await page.keyboard.press('Control+p');
+  const preview = page.getByRole('dialog', { name: 'Aperçu avant impression' });
+  await preview.getByRole('button', { name: 'Imprimer', exact: true }).waitFor({ timeout: 15_000 });
+  await preview.getByRole('button', { name: 'Imprimer', exact: true }).click();
+  await page.waitForFunction(() => (window as unknown as { sent?: string }).sent, null, { timeout: 20_000 });
+  const sent = await page.evaluate(() => (window as unknown as { sent: string }).sent);
+  assert.doesNotMatch(sent, /ne-mark/u);
+  const paper = await page.context().newPage();
+  await paper.setContent(sent, { waitUntil: 'load' });
+  assert.equal(await paper.locator('td').filter({ hasText: 'Je range les nombres par ordre décroissant.' }).evaluate((cell) => getComputedStyle(cell).backgroundColor), 'rgb(254, 243, 199)');
+  await paper.close();
+  assert.deepEqual(noise, []);
+  await close();
+});
+
 for (const width of [360, 412]) {
   await check(`W4 review on a phone ${width} px wide: one view said by both switches, navigation leaves what it found in sight, every word of the bar fits in four languages`, async () => {
     for (const locale of ['fr', 'en', 'ar', 'es']) {

@@ -5,11 +5,11 @@ import {
   flowOf, isCellSelection, isPictureSelection, isRangeSelection, isTextSelection, rangeIn, settleSelection, valueOf,
   type DocumentSelection, type Flow, type PictureSelection, type TextSelection,
 } from '../document/selection';
-import { caretStop } from '../document/text';
+import { caretStop, textOf } from '../document/text';
 import { cellText, cellsIn, clearCells, wholeCells, wholeTable, withCellText, type CellArea, type CellPlace } from '../text/cells';
-import { formatText, joinTexts, plainText, replaceText, textState } from '../text/edit';
+import { formatText, joinTexts, plainText, replaceText, sliceText, textState } from '../text/edit';
 import {
-  alignColumns, canMerge, cellPictureWidth, cellPictures, cellRoom, evenWidths, fillCells, freeCell, headerAllowed, insertLine, mergeAt, mergeCells, ownerCell, removeLine,
+  alignColumns, blankTable, canMerge, cellPictureWidth, cellPictures, cellRoom, evenWidths, fillCells, freeCell, headerAllowed, insertLine, mergeAt, mergeCells, ownerCell, removeLine,
   resizeColumn, resizeRow, setBorders, shadeCells, splitCell, widthsOf, withCellPictures,
 } from '../text/grid';
 import type { DocumentOperation, EditorCommand, RefusalReason } from './commands';
@@ -82,6 +82,49 @@ export interface PictureState {
 /** What becomes of a command: the next blocks, the same document with another selection, or why not. */
 export type Outcome = { blocks: Block[]; selection: DocumentSelection; operation: DocumentOperation; typing?: string } | { selection: DocumentSelection } | RefusalReason;
 export interface Context { document: EditorDocument; flow: Flow; host: EditorHost; newId: () => string }
+
+/**
+ * Paragraphs in a frame, Word's « Box » border: a table of one cell around
+ * them, as a framed paragraph is read from Word, its colour the cell's. Those
+ * the selection touches go in whole, with their look; a soft break there ends
+ * a paragraph, as in any cell. Refused where a paragraph begins a page or
+ * holds a host's annotations, which a cell does not keep. `on: false`: the
+ * words of such a frame back among the others, as they are written there.
+ */
+export function frame({ document, flow, newId }: Context, selection: DocumentSelection, { on, shade }: { on: boolean; shade?: string }): Outcome {
+  if (!on) {
+    const found = tableAt(flow, selection);
+    if (!found || found.table.rows.length !== 1 || found.table.align.length !== 1 || found.table.pictures?.length) return 'place';
+    const { index, table } = found;
+    const text = { ...cellText(table, { row: 0, column: 0 }), id: newId() };
+    const length = table.rows[0][0].length;
+    const where = isTextSelection(selection) ? { start: selection.start, end: selection.end } : { start: 0, end: length };
+    return { blocks: flow.blocks.with(index, text), selection: { blockId: text.id, ...where }, operation: 'table' };
+  }
+  if (!isTextSelection(selection) || selection.cell) return 'place';
+  const index = flow.blocks.findIndex((block) => block.id === selection.blockId);
+  const block = flow.blocks[index];
+  if (block?.kind !== 'text') return 'place';
+  const value = textOf(block.paragraphs);
+  const { start, end } = selection;
+  // From the start of the first paragraph touched to the end of the last; one only begun at the selection's end is not.
+  const from = value.lastIndexOf('\n', start - 1) + 1;
+  const stop = end > start && value[end - 1] === '\n' ? end - 1 : end;
+  const to = value.indexOf('\n', stop) < 0 ? value.length : value.indexOf('\n', stop);
+  const [first, last] = [value.slice(0, from).split('\n').length - 1, value.slice(0, to).split('\n').length - 1];
+  if (block.layout?.some((item) => item.index >= first && item.index <= last && (item.pageBreak || item.annotations))) return 'place';
+  const id = newId();
+  const rightToLeft = /^(?:ar|fa|he|ps|ur)\b/iu.test(document.language);
+  const framed = withCellText({ ...blankTable(id, 1, 1, rightToLeft ? 'right' : 'left'), header: false, borders: 'outside' }, { row: 0, column: 0 }, sliceText(block, { start: from, end: to }));
+  const head = from > 0 ? { ...sliceText(block, { start: 0, end: from - 1 }), id: block.id } : null;
+  const tail = to < value.length ? { ...sliceText(block, { start: to + 1, end: value.length }), id: head ? newId() : block.id } : null;
+  const table: TableBlock = shade ? { ...framed, shading: [{ row: 0, column: 0, color: shade }] } : framed;
+  const inside = (offset: number) => Math.min(offset, to) - from;
+  return {
+    blocks: flow.blocks.toSpliced(index, 1, ...[head, table, tail].filter((item): item is TextBlock | TableBlock => item !== null)),
+    selection: { blockId: id, cell: { row: 0, column: 0 }, start: inside(start), end: inside(end) }, operation: 'table',
+  };
+}
 
 /** A picture put in a cell, or made a step larger there; and the tallest it may be. In millimetres. */
 const CELL_PICTURE = { width: 30, step: 5, height: 120 } as const;

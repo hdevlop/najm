@@ -146,6 +146,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
   const picture = pictureTools(state, commands, m);
   const writing = !state.readOnly;
   const history: RibbonGroup = { key: 'history', label: m.history, rows: [[t.undo], [t.redo]] };
+  const v = viewing ? viewTools(viewing, m) : null;
   const regular: Tab[] = [
     {
       // Put away for want of room: Editing and the Clipboard first, then Styles and the host's, the Paragraph last; the Font never.
@@ -153,7 +154,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
         history,
         { key: 'clipboard', label: m.clipboard, fold: 2, rows: [[t.paste, t.cut], [t.painter, t.copy]] },
         { key: 'font', label: m.font, rows: [[t.fontName, t.fontSize, t.grow, t.shrink, t.clear], [t.bold, t.italic, t.underline, t.strike, t.subscript, t.superscript, t.highlight, t.color]] },
-        { key: 'paragraph', label: m.paragraph, fold: 5, rows: [[t.bullets, t.numbers, t.outdent, t.indent, t.leftToRight, t.rightToLeft], [t.alignLeft, t.alignCenter, t.alignRight, t.justify, t.spacing]] },
+        { key: 'paragraph', label: m.paragraph, fold: 5, rows: [[t.bullets, t.numbers, t.outdent, t.indent, t.leftToRight, t.rightToLeft, t.frame, t.frameShade, v?.marks ?? null], [t.alignLeft, t.alignCenter, t.alignRight, t.justify, t.spacing]] },
         { key: 'styles', label: m.styles, fold: 3, rows: [[t.styles], []] },
         ...own.tabs('home').map((group) => ({ ...group, fold: group.fold ?? 4 })),
         { key: 'editing', label: m.editing, fold: 1, rows: [[find && wide(t.find)], [find && writing && wide(t.replace)]] },
@@ -206,14 +207,13 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
     key: `own:${own.selected.type}`, label: own.selected.label, contextual: true,
     groups: [history, { key: 'own', label: own.selected.label, rows: halves(own.selected.items.map(wide)) }],
   } : null;
-  if (viewing) {
-    const v = viewTools(viewing, m);
+  if (v) {
     regular.push({
       // How it is seen: nothing in it changes the document.
       key: 'view', label: m.view, groups: [
         { key: 'views', label: m.views, rows: [[wide(v.pages)], [wide(v.flow)]] },
         { key: 'zoom', label: m.zoom, rows: [[v.zoomOut, v.zoomIn, wide(v.actual)], [wide(v.pageWidth), wide(v.onePage)]] },
-        { key: 'show', label: m.showGroup, fold: 1, rows: [[wide(v.ruler)], [v.outline && wide(v.outline)]] },
+        { key: 'show', label: m.showGroup, fold: 1, rows: [[wide(v.ruler), wide(v.marks)], [v.outline && wide(v.outline)]] },
         { key: 'focus', label: m.focusMode, fold: 2, rows: [[wide(v.focus)], []] },
       ],
     });

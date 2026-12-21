@@ -12,6 +12,7 @@ export function keysOf(m: EditorMessages, { find, print, writing }: { find: bool
     ['Ctrl+A', m.selectAll],
     ...(find ? [['Ctrl+F', m.find], ...(writing ? [['Ctrl+H', m.replace]] : [])] as [string, string][] : []),
     ...(print ? [['Ctrl+P', m.print]] as [string, string][] : []),
+    ['Ctrl+Shift+8', m.formattingMarks],
     ['Alt+F10', m.toTools], ['Ctrl+F1', `${m.fold} / ${m.unfold}`], ['Escape', m.backToText], ['Ctrl+/', m.keyboardHelp],
   ];
 }

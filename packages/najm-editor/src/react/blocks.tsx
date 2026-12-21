@@ -84,7 +84,7 @@ const Row = memo(function Row({ id, row, cells, align, header, height, covered, 
           <Cell key={column} data-cell={`${row}:${column}`} rowSpan={merge && merge.rows + (stretched?.[column] ?? 0)} data-rows={merge?.rows} colSpan={merge?.columns} scope={header ? 'col' : undefined} style={{ textAlign: align[column], backgroundColor: color && `#${color}` }}>
             <CellPictures pictures={own.filter(({ picture }) => !picture.below)} align={align[column]} host={host} words={words} />
             {editing ? <CellField id={id} row={row} column={column} words={text} bare={!text && own.length > 0} format={format} editing={editing} options={options} placed={placedIn === column ? placed : 0} />
-              : (text || !own.length) && <TextContent content={{ paragraphs: text.split('\n'), runs: format?.runs, layout: format?.layout }} fonts={options.fonts} math={options.math} />}
+              : (text || !own.length) && <TextContent content={{ paragraphs: text.split('\n'), runs: format?.runs, layout: format?.layout }} fonts={options.fonts} math={options.math} marks={options.marks} />}
             <CellPictures pictures={own.filter(({ picture }) => picture.below)} align={align[column]} host={host} words={words} />
           </Cell>
         );

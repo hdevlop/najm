@@ -78,7 +78,8 @@ export const TextField = memo(function TextField({ session, paster, id, block, c
     placeRange(field, caret);
     // What is written by a script is not followed by the page: the caret is kept in sight here.
     field.ownerDocument.getSelection()?.focusNode?.parentElement?.scrollIntoView({ block: 'nearest' });
-  }, [session, id, placed, block, shift, written]);
+    // Drawn otherwise (the formatting marks shown or hidden): its words are new nodes, the selection put back in them.
+  }, [session, id, placed, block, shift, written, options]);
 
   useLayoutEffect(() => {
     const field = ref.current;

@@ -6,6 +6,10 @@ import { leftToRight } from '../math/expressions';
 import { mathTokens, type MathPart, type MathToken } from '../math/tokens';
 import { textPieces } from '../text/edit';
 
+/** Blanks one by one, the words between them whole. */
+const BLANKS = /[ \u00a0\t\n]|[^ \u00a0\t\n]+/gu;
+const BLANK_CLASS: Readonly<Record<string, string>> = { ' ': 'ne-mark-space', '\u00a0': 'ne-mark-nbsp', '\t': 'ne-mark-tab', '\n': 'ne-mark-soft' };
+
 /** The CSS of each font name a host offers. */
 export type FontStacks = { readonly [name: string]: string };
 /** A font's CSS: the host's own, else the computer's font of that name, else the document's. A name holds nothing CSS reads (`checkDocument`). */
@@ -19,6 +23,12 @@ export interface ContentOptions {
   fonts?: FontStacks;
   /** False: « 3/4 » stays as it is typed (`EditorHost.math`). */
   math?: boolean;
+  /**
+   * Formatting marks, Word's « Show/Hide ¶ »: each space, tab and soft break
+   * apart in a span of its own, for the editor's style to mark. Nothing is
+   * added to the words, so selections, copies and printing are as without.
+   */
+  marks?: boolean;
 }
 
 /**
@@ -35,7 +45,7 @@ export type TextPart = { from: number; to: number | null };
  * a table's cell as on the page. Each span names the offset it starts at, one
  * unit counted between paragraphs.
  */
-export function TextContent({ content, part, turns, listFrom = 0, pageBreak, fonts, math }: {
+export function TextContent({ content, part, turns, listFrom = 0, pageBreak, fonts, math, marks }: {
   content: Content;
   /** A page's share of it. A paragraph it cuts has its number and its room before where it begins, its room after where it ends. */
   part?: TextPart;
@@ -68,7 +78,9 @@ export function TextContent({ content, part, turns, listFrom = 0, pageBreak, fon
           marginBlockStart: turn ? `${turn.push}px` : layout.before && begins ? `${layout.before}pt` : undefined, marginBlockEnd: layout.after && ends ? `${layout.after}pt` : undefined,
         }}>
         <Line text={paragraph} from={start} part={begins && ends ? undefined : { from: from - start, to: to - start }} turns={turns?.filter((item) => item.line && item.at > start && item.at <= end)}
-          runs={textPieces(content, { start, end })} fonts={fonts} math={math} />
+          runs={textPieces(content, { start, end })} fonts={fonts} math={math} marks={marks} />
+        {/* The paragraph's mark: nothing in it, and it takes no room. */}
+        {marks && ends && <span className="ne-mark-end" contentEditable={false} aria-hidden="true" />}
         {ends && (!paragraph || paragraph.endsWith('\n')) && <br data-offset={end} />}
       </div>
     );
@@ -102,8 +114,10 @@ const hasFraction = (tokens: readonly MathToken[]): boolean => tokens.some((toke
  * room. A `part` of it is drawn as it is in the whole; where a page turns, a
  * band as wide as the line holds what follows down, and breaks no line itself.
  */
-function Line({ text, from, part = { from: 0, to: text.length }, turns = [], runs, fonts, math = true }: {
+function Line({ text, from, part = { from: 0, to: text.length }, turns = [], runs, fonts, math = true, marks }: {
   text: string; from: number; part?: { from: number; to: number }; turns?: readonly Turn[]; runs: readonly TextRun[]; fonts?: FontStacks; math?: boolean;
+  /** Formatting marks: each blank in a span of its own. */
+  marks?: boolean;
 }) {
   const left = turns.map(({ at, push }) => ({ at: at - from, push }));
   /** The pages that turn before that place and are not drawn yet. */
@@ -116,7 +130,17 @@ function Line({ text, from, part = { from: 0, to: text.length }, turns = [], run
       pieces.push(turnsTo(a));
       const b = left.length && left[0].at < last ? left[0].at : last;
       // A mark that takes no room has no size of its own, over the class that hides it.
-      pieces.push(<span key={`${className ?? 't'}${a}`} className={className} data-offset={from + a} style={className === 'ne-hide' ? undefined : runStyle(run, fonts)}>{text.slice(a, b)}</span>);
+      const style = className === 'ne-hide' ? undefined : runStyle(run, fonts);
+      const words = text.slice(a, b);
+      if (!marks || className) pieces.push(<span key={`${className ?? 't'}${a}`} className={className} data-offset={from + a} style={style}>{words}</span>);
+      else {
+        // Each blank on its own, every character kept as it is: only the class says what it is.
+        let at = 0;
+        for (const piece of words.match(BLANKS) ?? []) {
+          pieces.push(<span key={`t${a + at}`} className={BLANK_CLASS[piece[0]]} data-offset={from + a + at} style={style}>{piece}</span>);
+          at += piece.length;
+        }
+      }
       a = b;
     }
     return pieces;

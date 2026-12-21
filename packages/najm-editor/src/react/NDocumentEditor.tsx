@@ -112,6 +112,12 @@ export interface NDocumentEditorProps {
   /** A ruler over the pages at first: the View tab shows it or not after. */
   ruler?: boolean;
   /**
+   * Formatting marks at first, Word's « Show/Hide ¶ »: the Home and View tabs
+   * and Ctrl+Shift+8 show them or not after. Only drawn on the screen: never
+   * in the words, a copy or a printout.
+   */
+  marks?: boolean;
+  /**
    * The navigation pane, offered in the View tab: the headings, the words
    * looked for, and the host's own lines in `groups` (a warning, a question),
    * each going to its block. `open`: shown at first.
@@ -175,7 +181,7 @@ const NARROW_OUTLINE = '(max-width: 640px)';
 
 export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditorProps>(function NDocumentEditor({
   value, documentId, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, ribbon = false, layout = 'page', status = false, styles: ownStyles, extensions, find = true, fonts, history = NO_HISTORY,
-  storePicture, releasePicture, confirmPaste, view = 'auto', onView, zoom, decoratePage, onPages, title, className, style, ruler: startRuler = false, outline = true, onFocusMode,
+  storePicture, releasePicture, confirmPaste, view = 'auto', onView, zoom, decoratePage, onPages, title, className, style, ruler: startRuler = false, marks: startMarks = false, outline = true, onFocusMode,
 }, ref) {
   const root = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -211,6 +217,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const paged = seen.view === 'pages' || (seen.view === 'auto' && wanted >= LEGIBLE);
   const scale = paged ? wanted : 1;
   const [showRuler, setShowRuler] = useState(startRuler);
+  const [showMarks, setShowMarks] = useState(startMarks);
   const viewSaid = useRef(onView);
   useLayoutEffect(() => { viewSaid.current = onView; });
   useEffect(() => { viewSaid.current?.(paged ? 'pages' : 'flow'); }, [paged]);
@@ -305,7 +312,9 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     }
     return update;
   };
-  const drawing = useMemo<ContentOptions>(() => ({ pageBreak: messages.pageBreak, fonts, math: host.math }), [messages, fonts, host]);
+  // The pages are measured, and their bands drawn, without the marks: they take no room, and are only the sheet's.
+  const measuring = useMemo<ContentOptions>(() => ({ pageBreak: messages.pageBreak, fonts, math: host.math }), [messages, fonts, host]);
+  const drawing = useMemo<ContentOptions>(() => (showMarks ? { ...measuring, marks: true } : measuring), [measuring, showMarks]);
   const pictured = useMemo<BlockWords>(() => ({ picture: messages.picture, pictureMissing: messages.pictureMissing, unknownBlock: messages.unknownBlock }), [messages]);
   const editing = useMemo<TableEditing>(() => ({ session, paster, ready, cell: messages.cell }), [session, paster, ready, messages]);
   /** The browser says a selection changed a little after it did: a command looks for itself. */
@@ -610,6 +619,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     if (mod) {
       if (key === 'z') take(event.shiftKey ? commands.redo : commands.undo);
       else if (key === 'y') take(commands.redo);
+      // Word's: Ctrl+Shift+8 (Ctrl+*), whichever the keyboard writes there.
+      else if (event.shiftKey && (event.code === 'Digit8' || event.key === '*')) take(() => setShowMarks((on) => !on));
       else if (!holding && (!field || !at || !id)) return;
       else if (key === 'b' || key === 'i' || key === 'u') take(() => commands.format({ toggle: key === 'b' ? 'bold' : key === 'i' ? 'italic' : 'underline' }));
       // Word's: Ctrl+= lowers the words, Ctrl+Shift+= (Ctrl++) raises them.
@@ -704,6 +715,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     setZoom: zoomTo,
     zoomBy: (by) => zoomTo(Math.round((scale + by) * 10) / 10),
     setRuler: setShowRuler,
+    marks: showMarks,
+    setMarks: (on) => { setShowMarks(on); session.focus(); },
     setOutline: (open) => { setOutlined(open); if (!open) session.focus(); },
     setFocus: (on) => { setFocusMode(on); session.focus(); },
   };
@@ -769,11 +782,11 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
             return <TextField key={id} session={session} paster={paster} id={id} block={block} shift={shift} listFrom={listFrom} label={messages.text} options={drawing} ready={ready} placed={session.placedIn === id ? session.placed : 0} />;
           })}
         </div>
-        {pages && <PageBands laid={pages} document={value} host={host} words={pictured} options={drawing} decorate={decoratePage} />}
+        {pages && <PageBands laid={pages} document={value} host={host} words={pictured} options={measuring} decorate={decoratePage} />}
         </div>
         </div>
         <Handles session={session} sheet={sheet} active={!readOnly} />
-        {paged && ready && <PageMeasure document={value} host={host} words={pictured} options={drawing} onLaid={onLaid} setup={setup} />}
+        {paged && ready && <PageMeasure document={value} host={host} words={pictured} options={measuring} onLaid={onLaid} setup={setup} />}
       </div>
       </div>
       {hint && (
