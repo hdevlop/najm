@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+A familiar Home tab (W1 of the editor plan).
+
+- **Home, as in Word:** Clipboard, Font, Paragraph, Styles and Editing, two
+  rows each. A font field to search among `fonts`, a size field by half points
+  (`11,5` or `11.5`), larger and smaller by Word's steps, clear formatting,
+  highlight and font colour palettes, paste with or without the formatting,
+  cut, copy and the format painter (twice to keep painting, Escape to stop).
+- **What is at the caret:** the fields show the font and size there, and say
+  whether they are the document's own, several at once or a font not offered.
+  Enter sets once, Escape and words that are no size leave it as it was, and
+  the words get the keyboard back after a field, a palette or a menu.
+- **Styles:** Normal and Title in a gallery, and `styles` for the host's own.
+  `format` takes `{ style }` and `{ preset }`, and the state says what is
+  `mixed` in the selection.
+- **Words in a cell** keep the Home tab: the table's tab is offered beside it,
+  and opens by itself only for cells or a picture.
+- **Narrower:** Editing and Clipboard fold first, then Styles and the host's
+  groups, then Paragraph. Font never folds. Undo, redo, indents and lists turn
+  round in right-to-left.
+
 A writing screen (W0 of the editor plan). Nothing that was there changes for a
 host that does not use the new options; the ribbon is a little more compact.
 

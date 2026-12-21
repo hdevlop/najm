@@ -58,6 +58,41 @@
 .najm-editor .ne-panel .ne-group[data-folded]>button{display:flex;flex-direction:column;gap:2px;height:auto;min-height:60px;padding:6px 10px;font-size:12px}
 .najm-editor .ne-popup{position:fixed;z-index:20;display:block;padding:6px;border-radius:8px;box-shadow:0 8px 24px rgb(0 0 0 / .18)}
 .najm-editor :is(.ne-toolbar,.ne-find) button[data-wide]{display:inline-flex;align-items:center;gap:6px;font-size:13px}
+/* The Home tab: a quiet pressed look, the fields of a font and a size, colours, a menu, styles. */
+.najm-editor .ne-ribbon .ne-panel button[aria-pressed=true]{border-color:transparent;background:color-mix(in srgb,currentColor 15%,transparent)}
+.najm-editor[dir=rtl] [data-mirror] svg{transform:scaleX(-1)}
+.najm-editor .ne-combo{display:inline-flex;flex:none;align-items:center;height:28px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-field,var(--ne-paper,#fff))}
+.najm-editor .ne-combo:focus-within{outline:2px solid var(--ne-accent,#2563eb);outline-offset:1px}
+.najm-editor .ne-combo input{flex:1;min-width:0;height:100%;margin:0;padding:0 2px 0 6px;border:0;background:transparent;color:inherit;font:inherit;font-size:13px;outline:none;text-overflow:ellipsis}
+.najm-editor .ne-combo[data-state=inherited] input{color:var(--ne-muted,#6b7280)}
+.najm-editor .ne-combo[data-state=missing] input{text-decoration:underline wavy #d97706;text-underline-offset:3px}
+.najm-editor .ne-combo input::placeholder{color:var(--ne-muted,#6b7280)}
+.najm-editor :is(.ne-toolbar,.ne-ribbon) .ne-combo>button{display:inline-grid;place-items:center;flex:none;width:18px;min-width:18px;height:100%;padding:0;border:0;border-radius:0 6px 6px 0}
+.najm-editor .ne-popup:is(.ne-list,.ne-palette,.ne-menu){border:1px solid var(--ne-border,#d1d5db);background:var(--ne-surface,#f8fafc);color:var(--ne-text,#1f2937);font:13px/1.4 system-ui,sans-serif}
+.najm-editor .ne-list{max-height:min(60vh,280px);min-width:180px;padding:4px;overflow:auto}
+.najm-editor .ne-list [role=option]{padding:5px 10px;border-radius:4px;white-space:nowrap;cursor:pointer}
+.najm-editor .ne-list [role=option][aria-selected=true]{background:color-mix(in srgb,var(--ne-accent,#2563eb) 18%,transparent)}
+.najm-editor .ne-split{display:inline-flex;flex:none;align-items:center}
+.najm-editor :is(.ne-toolbar,.ne-ribbon) .ne-split>.ne-arrow{width:16px;min-width:16px;padding:0}
+.najm-editor .ne-colored{display:inline-flex;flex-direction:column;align-items:center;gap:1px;line-height:0}
+.najm-editor .ne-colored svg{width:14px;height:14px}
+.najm-editor .ne-bar{display:block;width:16px;height:4px;border-radius:1px;box-shadow:inset 0 0 0 1px rgb(127 127 127 / .5)}
+.najm-editor .ne-swatches{display:grid;gap:4px}
+.najm-editor .ne-palette :is(.ne-swatches button,.ne-none){display:inline-grid;place-items:center;min-width:24px;height:24px;margin:0;padding:0;border:1px solid transparent;border-radius:4px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.najm-editor .ne-palette .ne-swatches button[aria-pressed=true]{border-color:var(--ne-accent,#2563eb)}
+.najm-editor .ne-palette button:focus-visible{outline:2px solid var(--ne-accent,#2563eb);outline-offset:1px}
+.najm-editor .ne-swatch{display:block;width:16px;height:16px;border-radius:3px;box-shadow:inset 0 0 0 1px rgb(127 127 127 / .6)}
+.najm-editor .ne-palette .ne-none{width:100%;height:28px;margin-top:6px;padding:0 8px;border-color:var(--ne-border,#d1d5db)}
+.najm-editor .ne-menu{display:flex;flex-direction:column;min-width:200px;padding:4px}
+.najm-editor .ne-menu [role=menuitem]{display:block;width:100%;height:auto;min-height:30px;margin:0;padding:4px 12px;border:0;border-radius:4px;background:transparent;color:inherit;font:inherit;text-align:start;cursor:pointer}
+.najm-editor .ne-menu [role=menuitem]:is(:hover,:focus-visible){background:color-mix(in srgb,var(--ne-accent,#2563eb) 14%,transparent);outline:none}
+.najm-editor .ne-span{display:flex;align-items:stretch;height:62px}
+.najm-editor .ne-tiles{display:flex;align-items:stretch;gap:4px}
+.najm-editor :is(.ne-toolbar,.ne-ribbon) .ne-tiles button{min-width:68px;height:auto;padding:0 10px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font-family:var(--ne-font,"Times New Roman",serif);font-size:14px;white-space:nowrap}
+.najm-editor .ne-ribbon .ne-panel:not([data-compact]) .ne-tiles button{height:56px;min-width:72px}
+.najm-editor .ne-ribbon .ne-panel .ne-tiles button[aria-pressed=true]{border-color:var(--ne-accent,#2563eb);background:var(--ne-paper,#fff);box-shadow:inset 0 0 0 1px var(--ne-accent,#2563eb)}
+.najm-editor .ne-ribbon .ne-panel[data-compact] .ne-span{height:auto}
+.najm-editor .ne-sheet[data-painting],.najm-editor .ne-sheet[data-painting] *{cursor:copy}
 .najm-editor :is(.ne-toolbar,.ne-find) button>span{white-space:nowrap}
 .najm-editor .ne-extension-text{white-space:pre-wrap}
 

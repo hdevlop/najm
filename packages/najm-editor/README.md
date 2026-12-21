@@ -87,7 +87,8 @@ receives the next one with what was done (`operation`, `base`, `selection`).
 | `layout` | `'fill'`: as tall as the room you give it, the tools and status bar staying while the pages alone scroll. `'page'` (by default): as tall as the document. |
 | `status` | A status bar at the foot: the page in sight out of how many and the document's language, with `{ start, end }` for your own things. |
 | `extensions` | How the host's own blocks are drawn and the tools they add (below). Keep the same list between renders. |
-| `fonts` | The CSS of each font name your documents use. |
+| `fonts` | The CSS of each font name your documents use. Their names, in order, are the ribbon's list of fonts. |
+| `styles` | Your own styles for the ribbon's gallery, after Normal and Title: `{ key, label, preset }`, where `preset` sets a paragraph's layout and its words' look in one step. The same `key` replaces a built-in one. |
 | `find` | `false` leaves Ctrl+F and Ctrl+H to the browser. |
 | `history` | `steps` kept (100), the `pause` that parts two stretches of typing (1000 ms) and the steps to `start` from. Or `{ undo, redo, canUndo, canRedo }` of a host that keeps the steps itself. |
 | `storePicture` | Puts a pasted or chosen picture in your own store and gives its `src`. Without it, the picture is in the document. |
@@ -220,6 +221,15 @@ a picture or a block of the host's is selected. The small bar stays the default.
   right-to-left), Home and End to the ends, Arrow Down into the tools, Escape
   back to the words. Ctrl+F1 folds it to its tabs; a tab then shows its tools
   over the page until one is used.
+- **Home** is laid out as in Word: Clipboard (paste, with or without the
+  formatting, cut, copy, the format painter), Font (a font field to search, a
+  size in points that takes `11,5` or `11.5`, larger and smaller, clear, bold,
+  italic, underline, highlight and font colour), Paragraph (lists, indents,
+  direction, alignment, line spacing), Styles and Editing. The fields show
+  what is at the caret, and say when it is the document's own, several at once
+  or a font not offered. Enter sets once, Escape leaves it as it was, and the
+  words get the keyboard back. Words in a cell keep Home; the table's tab is
+  offered beside it.
 - **Narrower**, groups are put away in a menu each, the least used first. Under
   600 pixels it is one row of tools, taken sideways, under a list of its tabs.
 - **A writing screen.** With `layout="fill"` in a box as tall as the window,
@@ -308,6 +318,10 @@ if (result.status === 'done') save(result.document);
   blocks, cells (`{ blockId, cells }`), words of a cell (`{ blockId, cell, start,
   end }`), a picture in one (`{ blockId, cell, picture }`) or a place where a
   text would begin (`{ before }`).
+- `format` takes a look for words (`bold`, `font`, `pt`, `highlight`…), a
+  paragraph's layout, `{ style }` to give words exactly one look (the format
+  painter), or `{ preset }` to set a paragraph's layout and its words together.
+  `getState().text.mixed` names what differs across the selection.
 - The commands are `insertText`, `insertContent`, `delete`, `format`,
   `breakParagraph`, `breakPage`, `replace`, `insertTable`, `insertImage`,
   `table`, `picture`, `move`, `page` and `replaceDocument`.

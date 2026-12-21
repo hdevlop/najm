@@ -1,20 +1,45 @@
 import type { CSSProperties, ReactNode } from 'react';
+import { HIGHLIGHT_CSS, SIZE_SCALE } from '../clipboard/look';
 import type { PictureChange, TableChange } from '../commands/objects';
-import type { DocumentPage } from '../document/model';
+import { languageOf } from '../document/direction';
+import { isGapSelection, isTextSelection } from '../document/selection';
+import { HIGHLIGHTS, type EditorDocument, type DocumentPage } from '../document/model';
+import { PT_STEPS, type StylePreset } from '../text/edit';
+import { ComboField, MenuButton, PaletteButton, type ComboProps, type MenuProps, type PaletteProps } from './controls';
 import { ICONS } from './icons';
-import { SHADES, type EditorMessages } from './messages';
+import { SHADES, TEXT_COLORS, type EditorMessages } from './messages';
+import { fontFamily, type FontStacks } from './TextContent';
 import type { EditorState } from './session';
 import type { EditorCommands } from './Toolbar';
 
 /** One control of a bar. `wide`: its name is shown beside its icon. */
 export type ToolItem =
-  | { kind: 'button'; label: string; icon?: ReactNode; run: () => void; pressed?: boolean; enabled?: boolean; wide?: boolean }
+  /** `keys`: its shortcut, said beside its name; `why`: why it cannot be used now; `mirror`: its picture turned in right-to-left. */
+  | { kind: 'button'; label: string; icon?: ReactNode; run: () => void; pressed?: boolean; enabled?: boolean; wide?: boolean; keys?: string; why?: string; mirror?: boolean }
+  | ({ kind: 'combo' } & ComboProps)
+  | ({ kind: 'palette' } & PaletteProps)
+  | ({ kind: 'menu' } & MenuProps)
+  /** Styles of paragraph, each drawn as it looks: as tall as the two rows of a ribbon. */
+  | { kind: 'tiles'; label: string; tiles: readonly { key: string; label: string; style?: CSSProperties; pressed: boolean; run: () => void }[]; enabled?: boolean }
   | { kind: 'select'; label: string; value: string; options: readonly { value: string; label: string; style?: CSSProperties }[]; onChange: (value: string) => void; enabled?: boolean }
   | { kind: 'output'; label: string; text: string };
 
 /** A control as every bar draws it: pressed without taking the focus from the words it is for. */
 export function ToolControl({ item }: { item: ToolItem }) {
   if (item.kind === 'output') return <output aria-label={item.label}>{item.text}</output>;
+  if (item.kind === 'combo') return <ComboField {...item} />;
+  if (item.kind === 'palette') return <PaletteButton {...item} />;
+  if (item.kind === 'menu') return <MenuButton {...item} />;
+  if (item.kind === 'tiles') {
+    return (
+      <span className="ne-tiles" role="group" aria-label={item.label}>
+        {item.tiles.map((tile) => (
+          <button key={tile.key} type="button" aria-pressed={tile.pressed} disabled={item.enabled === false} title={tile.label}
+            onMouseDown={(event) => event.preventDefault()} onClick={tile.run}><span style={tile.style}>{tile.label}</span></button>
+        ))}
+      </span>
+    );
+  }
   if (item.kind === 'select') {
     // Open, it has the keyboard: what it was opened for stays selected, and has it again after.
     return (
@@ -23,39 +48,141 @@ export function ToolControl({ item }: { item: ToolItem }) {
       </select>
     );
   }
-  const { label, icon, run, pressed, enabled = true, wide } = item;
+  const { label, icon, run, pressed, enabled = true, wide, keys, why, mirror } = item;
+  const title = !enabled && why ? `${label}: ${why}` : keys ? `${label} (${keys})` : label;
   return (
-    <button type="button" title={label} aria-label={label} aria-pressed={pressed} disabled={!enabled} data-wide={wide ? '' : undefined} onMouseDown={(event) => event.preventDefault()} onClick={run}>
+    <button type="button" title={title} aria-label={label} aria-keyshortcuts={keys} aria-pressed={pressed} disabled={!enabled} data-wide={wide ? '' : undefined} data-mirror={mirror ? '' : undefined}
+      onMouseDown={(event) => event.preventDefault()} onClick={run}>
       {icon}{(wide || !icon) && <span>{label}</span>}
     </button>
   );
 }
 
+/** A style of paragraph the ribbon offers, under its name. `preview`: how its tile is drawn. */
+export interface NamedStyle { key: string; label: string; preset: StylePreset; preview?: CSSProperties }
+/** What the Home tab knows beyond the selection: the document's own font and size, the fonts and styles offered. */
+export interface HomeSetup {
+  defaults?: EditorDocument['defaults'];
+  /** The names of the fonts offered, and how each is drawn. */
+  fonts: readonly string[];
+  stacks?: FontStacks;
+  styles: readonly NamedStyle[];
+  locale: string;
+  /** The format painter: on, and how to take it up. */
+  painting: boolean;
+  paint: (keep: boolean) => void;
+  /** The words have the keyboard again, their selection as it was. */
+  back: () => void;
+}
+/** Offered when the host names none. */
+export const DEFAULT_FONTS = ['Times New Roman', 'Arial', 'Calibri', 'Cambria', 'Georgia', 'Verdana', 'Courier New'] as const;
+/** The font the words are drawn in where nothing says: the first of the editor's own. */
+const DOCUMENT_FONT = 'Times New Roman';
+const BASE_PT = 12;
+const MOST_PT = 1638;
+const half = (value: number) => Math.round(value * 2) / 2;
+/** A size as the reader's language writes it: 11,5 in French, 11.5 in English. */
+const sayPt = (pt: number, locale: string) => new Intl.NumberFormat(`${languageOf(locale)}-u-nu-latn`, { maximumFractionDigits: 1 }).format(pt);
+/** A size typed: 11,5 and 11.5 alike, by halves. Null when it is none. */
+export function readPt(text: string): number | null {
+  const found = /^\s*(\d{1,4})(?:[.,\u066b](\d+))?\s*(?:pt)?\s*$/iu.exec(text);
+  if (!found) return null;
+  const value = half(Number(`${found[1]}.${found[2] ?? 0}`));
+  return value >= 1 && value <= MOST_PT ? value : null;
+}
+const SHORTCUT = { undo: 'Ctrl+Z', redo: 'Ctrl+Y', bold: 'Ctrl+B', italic: 'Ctrl+I', underline: 'Ctrl+U', larger: 'Ctrl+]', smaller: 'Ctrl+[', find: 'Ctrl+F', replace: 'Ctrl+H', cut: 'Ctrl+X', copy: 'Ctrl+C', paste: 'Ctrl+V', print: 'Ctrl+P' } as const;
+export const BUILT_IN_STYLES = (m: EditorMessages): NamedStyle[] => [
+  { key: 'normal', label: m.normalStyle, preset: { paragraph: { title: undefined } } },
+  { key: 'title', label: m.title, preset: { paragraph: { title: true } }, preview: { fontWeight: 700, fontSize: '1.2em' } },
+];
+
 /** The writing's tools, by name: the small bar and the ribbon set them out each its own way. */
-export function writingTools(state: EditorState, commands: EditorCommands, m: EditorMessages, page: DocumentPage) {
+export function writingTools(state: EditorState, commands: EditorCommands, m: EditorMessages, page: DocumentPage, home?: HomeSetup) {
   const { text, selection } = state;
-  const { style = {}, paragraph = {} } = text ?? {};
+  const { style = {}, paragraph = {}, mixed = [], mixedSize } = text ?? {};
   const on = Boolean(text);
-  const button = (label: string, icon: ReactNode, run: () => void, more: { pressed?: boolean; enabled?: boolean; wide?: boolean } = {}): ToolItem => ({ kind: 'button', label, icon, run, enabled: on, ...more });
-  const toggle = (name: 'bold' | 'italic' | 'underline', letter: ReactNode) => button(m[name], letter, () => commands.format({ toggle: name }), { pressed: Boolean(style[name]) });
+  const why = on ? undefined : m.needsText;
+  const button = (label: string, icon: ReactNode, run: () => void, more: { pressed?: boolean; enabled?: boolean; wide?: boolean; keys?: string; why?: string; mirror?: boolean } = {}): ToolItem => ({ kind: 'button', label, icon, run, enabled: on, why, ...more });
+  const toggle = (name: 'bold' | 'italic' | 'underline', letter: ReactNode) => button(m[name], letter, () => commands.format({ toggle: name }), { pressed: Boolean(style[name]), keys: SHORTCUT[name] });
   const align = (value: 'left' | 'center' | 'right' | 'justify', label: string) =>
     button(label, ICONS[value], () => commands.format({ paragraph: { align: paragraph.align === value ? undefined : value } }), { pressed: paragraph.align === value });
   const list = (value: 'bullet' | 'number', label: string, icon: ReactNode) =>
-    button(label, icon, () => commands.format({ paragraph: { list: paragraph.list === value ? undefined : value } }), { pressed: paragraph.list === value });
+    button(label, icon, () => commands.format({ paragraph: { list: paragraph.list === value ? undefined : value } }), { pressed: paragraph.list === value, mirror: true });
   const direction = (value: 'ltr' | 'rtl', label: string) =>
     button(label, ICONS[value], () => commands.format({ paragraph: { direction: paragraph.direction === value ? undefined : value } }), { pressed: paragraph.direction === value });
   const side = (value: DocumentPage['orientation'], label: string, icon: ReactNode) =>
     button(label, icon, () => { commands.run({ type: 'page', page: { orientation: value } }); }, { pressed: page.orientation === value, enabled: !state.readOnly, wide: true });
+  const back = home?.back ?? (() => {});
+  const locale = home?.locale ?? 'en';
+  const fonts = home?.fonts ?? DEFAULT_FONTS;
+  const inherited = home?.defaults?.font ?? DOCUMENT_FONT;
+  const font = style.font ?? inherited;
+  const pt = style.pt ?? half((home?.defaults?.pt ?? BASE_PT) * (paragraph.title ? 1.35 : 1) * SIZE_SCALE[style.size ?? 'normal']);
+  const fontState = mixed.includes('font') ? 'mixed' : !style.font ? 'inherited' : fonts.includes(style.font) ? 'set' : 'missing';
+  const sizeState = mixedSize ? 'mixed' : style.pt || style.size ? 'set' : 'inherited';
+  const colors = m.colors.split('|');
+  const lights = m.highlights.split('|');
+  const styles = home?.styles ?? BUILT_IN_STYLES(m);
+  // Something to copy: more than a caret.
+  const ranged = Boolean(selection) && !isGapSelection(selection) && !(isTextSelection(selection) && selection.start === selection.end);
+  /** Whether a style of paragraph is the one the caret's paragraph has: all it sets, set. */
+  const holds = ({ preset }: NamedStyle) => Object.entries(preset.paragraph ?? {}).every(([key, value]) => (paragraph as Record<string, unknown>)[key] === value)
+    && Object.entries(preset.style ?? {}).every(([key, value]) => (style as Record<string, unknown>)[key] === (value ?? undefined));
+  const current = styles.findLast((each) => each.key !== 'normal' && holds(each))?.key ?? (styles.some((each) => each.key === 'normal') ? 'normal' : undefined);
   return {
-    undo: button(m.undo, ICONS.undo, commands.undo, { enabled: state.canUndo }),
-    redo: button(m.redo, ICONS.redo, commands.redo, { enabled: state.canRedo }),
+    undo: button(m.undo, ICONS.undo, commands.undo, { enabled: state.canUndo, keys: SHORTCUT.undo, why: undefined, mirror: true }),
+    redo: button(m.redo, ICONS.redo, commands.redo, { enabled: state.canRedo, keys: SHORTCUT.redo, why: undefined, mirror: true }),
     title: button(m.title, <b>T</b>, () => commands.format({ paragraph: { title: paragraph.title ? undefined : true } }), { pressed: Boolean(paragraph.title) }),
-    smaller: button(m.smaller, <small>A−</small>, () => commands.format({ size: -1 })),
-    larger: button(m.larger, 'A+', () => commands.format({ size: 1 })),
+    smaller: button(m.smaller, <small>A−</small>, () => commands.format({ size: -1 }), { keys: SHORTCUT.smaller }),
+    larger: button(m.larger, 'A+', () => commands.format({ size: 1 }), { keys: SHORTCUT.larger }),
+    grow: button(m.larger, ICONS.grow, () => commands.format({ size: 1 }), { keys: SHORTCUT.larger }),
+    shrink: button(m.smaller, ICONS.shrink, () => commands.format({ size: -1 }), { keys: SHORTCUT.smaller }),
+    clear: button(m.clearFormat, ICONS.clear, () => commands.format({ clear: true })),
+    fontName: {
+      kind: 'combo', label: m.fontName, value: font, state: fontState, enabled: on, filter: true, width: 150, back,
+      hint: fontState === 'inherited' ? m.fromDocument : fontState === 'missing' ? m.missingFont : fontState === 'mixed' ? m.mixedFonts : undefined,
+      options: fonts.map((name) => ({ value: name, label: name, style: { fontFamily: fontFamily(name, home?.stacks) } })),
+      parse: (typed) => { const name = typed.trim(); return name ? fonts.find((each) => each.toLowerCase() === name.toLowerCase()) ?? name : null; },
+      commit: (name) => { commands.format({ font: name }); },
+    } satisfies ToolItem as ToolItem,
+    fontSize: {
+      kind: 'combo', label: m.fontSize, value: sayPt(pt, locale), state: sizeState, enabled: on, width: 56, back,
+      hint: sizeState === 'inherited' ? m.fromDocument : sizeState === 'mixed' ? m.mixedSizes : undefined,
+      options: PT_STEPS.map((step) => ({ value: String(step), label: sayPt(step, locale) })),
+      parse: (typed) => { const read = readPt(typed); return read === null ? null : String(read); },
+      commit: (value) => { commands.format({ pt: Number(value) }); },
+    } satisfies ToolItem as ToolItem,
+    highlight: {
+      kind: 'palette', label: m.highlight, optionsLabel: m.highlightOptions, icon: ICONS.highlight, enabled: on, columns: 5,
+      swatches: HIGHLIGHTS.map((name, index) => ({ value: name, label: lights[index] ?? name, color: HIGHLIGHT_CSS[name] })),
+      none: { value: null, label: m.noHighlight, color: null }, first: { value: 'yellow', label: lights[0] ?? 'yellow', color: HIGHLIGHT_CSS.yellow },
+      apply: (value) => { commands.format({ highlight: value as (typeof HIGHLIGHTS)[number] | null }); },
+    } satisfies ToolItem as ToolItem,
+    color: {
+      kind: 'palette', label: m.textColor, optionsLabel: m.textColorOptions, icon: ICONS.color, enabled: on, columns: 6,
+      swatches: TEXT_COLORS.map((hex, index) => ({ value: hex, label: colors[index] ?? `#${hex}`, color: `#${hex}` })),
+      none: { value: null, label: m.automatic, color: null }, first: { value: 'c00000', label: colors[0] ?? '#c00000', color: '#c00000' },
+      apply: (value) => { commands.format({ color: value }); },
+    } satisfies ToolItem as ToolItem,
+    paste: {
+      kind: 'menu', label: m.paste, optionsLabel: m.pasteOptions, icon: ICONS.paste, keys: SHORTCUT.paste, enabled: Boolean(selection) && !state.readOnly,
+      run: () => { void commands.paste(); },
+      items: [{ label: m.pasteKeep, run: () => { void commands.paste(); } }, { label: m.pasteText, run: () => { void commands.paste({ plain: true }); } }],
+    } satisfies ToolItem as ToolItem,
+    cut: button(m.cut, ICONS.cut, () => { commands.cut(); }, { enabled: ranged && !state.readOnly, keys: SHORTCUT.cut, why: undefined }),
+    copy: button(m.copy, ICONS.copy, () => { commands.copy(); }, { enabled: ranged, keys: SHORTCUT.copy, why: undefined }),
+    painter: {
+      kind: 'button', label: m.painter, icon: ICONS.painter, enabled: on, why, pressed: Boolean(home?.painting), keys: undefined,
+      run: () => home?.paint(false),
+    } satisfies ToolItem as ToolItem,
+    styles: {
+      kind: 'tiles', label: m.styles, enabled: on,
+      tiles: styles.map((each) => ({ key: each.key, label: each.label, style: each.preview, pressed: on && each.key === current, run: () => { commands.format({ preset: each.preset }); } })),
+    } satisfies ToolItem as ToolItem,
     bold: toggle('bold', <b>B</b>), italic: toggle('italic', <i>I</i>), underline: toggle('underline', <u>U</u>),
     bullets: list('bullet', m.bullets, ICONS.bullets), numbers: list('number', m.numbers, ICONS.numbers),
-    outdent: button(m.outdent, ICONS.outdent, () => commands.format({ indent: -1 }), { enabled: Boolean(paragraph.indent) }),
-    indent: button(m.indent, ICONS.indent, () => commands.format({ indent: 1 })),
+    outdent: button(m.outdent, ICONS.outdent, () => commands.format({ indent: -1 }), { enabled: Boolean(paragraph.indent), why: on ? m.noIndent : why, mirror: true }),
+    indent: button(m.indent, ICONS.indent, () => commands.format({ indent: 1 }), { mirror: true }),
     alignLeft: align('left', m.alignLeft), alignCenter: align('center', m.alignCenter), alignRight: align('right', m.alignRight), justify: align('justify', m.justify),
     leftToRight: direction('ltr', m.leftToRight), rightToLeft: direction('rtl', m.rightToLeft),
     spacing: {
@@ -67,11 +194,11 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
     insertPicture: button(m.insertPicture, ICONS.picture, () => commands.open('picture'), { enabled: Boolean(selection) }),
     pageBreak: button(m.pageBreak, ICONS.pageBreak, () => { commands.run({ type: 'breakPage' }); }, { enabled: Boolean(selection) && !state.table && !state.picture }),
     selectMore: button(m.selectMore, ICONS.more, commands.selectMore, { enabled: Boolean(selection) }),
-    find: button(m.find, ICONS.find, () => commands.find(), { enabled: true }),
-    replace: button(m.replace, ICONS.replace, () => commands.find({ replace: true }), { enabled: !state.readOnly }),
+    find: button(m.find, ICONS.find, () => commands.find(), { enabled: true, keys: SHORTCUT.find }),
+    replace: button(m.replace, ICONS.replace, () => commands.find({ replace: true }), { enabled: !state.readOnly, keys: SHORTCUT.replace }),
     pageSetup: button(m.pageSetup, ICONS.page, () => commands.open('page'), { enabled: true }),
     portrait: side('portrait', m.portrait, ICONS.portrait), landscape: side('landscape', m.landscape, ICONS.landscape),
-    print: button(m.print, ICONS.print, () => void commands.print(), { enabled: true }),
+    print: button(m.print, ICONS.print, () => void commands.print(), { enabled: true, keys: SHORTCUT.print }),
   };
 }
 export type WritingTools = ReturnType<typeof writingTools>;

@@ -26,6 +26,11 @@ export interface EditorCommands {
   print: () => Promise<boolean>;
   /** Opens the search, or shows what it finds next; with `replace`, the words to put in too. */
   find: (options?: { replace?: boolean }) => void;
+  /** What is selected, to the clipboard: as Ctrl+C and Ctrl+X. False when the browser would not. */
+  copy: () => boolean;
+  cut: () => boolean;
+  /** The clipboard, where the selection is, as Ctrl+V; `plain`: its words only. False when the browser does not let the page read it: the editor says to press Ctrl+V. */
+  paste: (options?: { plain?: boolean }) => Promise<boolean>;
 }
 
 /** The editor's small bar. A host may draw its own from the same state and commands. `own`: tools of the host's blocks. */

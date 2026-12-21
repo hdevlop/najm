@@ -3,10 +3,10 @@ import type { Refusal } from '../commands/commands';
 import { directionOf } from '../document/direction';
 import { checkDocument } from '../document/check';
 import { DEFAULT_LIMITS, sameJson, type EditorHost } from '../document/host';
-import { pageGeometry, type EditorDocument } from '../document/model';
+import { pageGeometry, type EditorDocument, type TextStyle } from '../document/model';
 import { PX_MM } from '../page/sheet';
 import {
-  caretAt, flowOf, isCellSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, selectAll, stepSelection, type DocumentSelection, type RangeSelection,
+  caretAt, flowOf, isCellSelection, isGapSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, selectAll, stepSelection, type DocumentSelection, type RangeSelection,
 } from '../document/selection';
 import { textOf } from '../document/text';
 import type { DocumentHistory } from '../history/history';
@@ -38,6 +38,7 @@ import { Toolbar, type EditorCommands } from './Toolbar';
 import { ExtensionView, pressed, setUpExtensions, type EditorExtension, type ExtensionTool, type ExtensionViewProps } from './extensions';
 import type { ToolItem } from './items';
 import { halves, Ribbon, type OwnTools, type RibbonHandle, type RibbonSlots } from './Ribbon';
+import { BUILT_IN_STYLES, DEFAULT_FONTS, type HomeSetup, type NamedStyle } from './items';
 import { Tools } from './Tools';
 
 export interface NDocumentEditorProps {
@@ -105,8 +106,14 @@ export interface NDocumentEditorProps {
   extensions?: readonly EditorExtension[];
   /** Ctrl+F and Ctrl+H look in the document. False leaves them to the browser. */
   find?: boolean;
-  /** The CSS of the font names the document uses. */
+  /** The fonts offered, by name, each with its CSS: the ribbon's list. None: a few common ones. */
   fonts?: FontStacks;
+  /**
+   * Styles of paragraph the ribbon offers after Normal and Title, each one
+   * step to apply: « Consigne » italic, « Sous-titre » bold. One with the key
+   * `normal` or `title` takes the place of the editor's own.
+   */
+  styles?: readonly NamedStyle[];
   /** How its own steps are kept, or the steps of a host that keeps them itself. */
   history?: HistoryOptions | HostHistory;
   /** Keeps a pasted picture in the host's own store, and gives the `src` the document refers to it by. None: in the document itself. */
@@ -139,7 +146,7 @@ function shortcutKey({ key, keyCode }: KeyboardEvent) {
 }
 
 export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditorProps>(function NDocumentEditor({
-  value, documentId, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, ribbon = false, layout = 'page', status = false, extensions, find = true, fonts, history = NO_HISTORY,
+  value, documentId, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, ribbon = false, layout = 'page', status = false, styles: ownStyles, extensions, find = true, fonts, history = NO_HISTORY,
   storePicture, releasePicture, confirmPaste, view = 'auto', zoom, decoratePage, onPages, title, className, style,
 }, ref) {
   const root = useRef<HTMLDivElement>(null);
@@ -153,6 +160,10 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const board = useRef<HTMLDivElement>(null);
   const printer = useRef<NDocumentPagesHandle>(null);
   const [finding, setFinding] = useState<{ replace: boolean; asked: number } | null>(null);
+  // What the format painter took, and whether it goes on after one selection.
+  const [painting, setPainting] = useState<{ style: TextStyle; keep: boolean; at: number } | null>(null);
+  // Said for a moment: the clipboard the browser would not give.
+  const [hint, setHint] = useState<string | null>(null);
   // With the host's own update, in the same turn: the value it gives back is there when this is drawn.
   const render = useCallback(() => setTurn((turn) => turn + 1), []);
   // The sheets as large as there is room for, and how tall they stand together.
@@ -203,6 +214,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   useEffect(() => () => paster.cancel(), [paster]);
 
   const messages = useMemo(() => messagesFor(locale, own), [locale, own]);
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
   const setup = useMemo(() => setUpExtensions(extensions, host), [extensions, host]);
   const ribbonHandle = useRef<RibbonHandle>(null);
   // One for each block, the same from one draw to the next.
@@ -262,10 +275,62 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
         setPrinting((now) => { if (now) { answer(false); return now; } return { answer, problems: null, drawn }; });
       }),
       find: ({ replace = false } = {}) => { look(); setFinding((was) => ({ replace: replace || Boolean(was?.replace), asked: (was?.asked ?? 0) + 1 })); },
+      // The browser copies what has the keyboard: the words selected are given it first.
+      copy: () => now(() => { session.focus(); return root.current?.ownerDocument.execCommand('copy') ?? false; }),
+      cut: () => now(() => { if (session.options.readOnly || session.composing) return false; session.focus(); return root.current?.ownerDocument.execCommand('cut') ?? false; }),
+      paste: async ({ plain = false } = {}) => {
+        look();
+        if (session.options.readOnly || !session.selection || session.composing) return false;
+        const data = new DataTransfer();
+        try {
+          const { clipboard } = navigator;
+          if (plain || !clipboard.read) data.setData('text/plain', await clipboard.readText());
+          else {
+            for (const item of await clipboard.read()) {
+              for (const type of item.types) {
+                const blob = await item.getType(type);
+                if (type === 'text/html' || type === 'text/plain') data.setData(type, await blob.text());
+                else if (type.startsWith('image/')) data.items.add(new File([blob], `clipboard.${type.slice(6)}`, { type }));
+              }
+            }
+          }
+        } catch {
+          if (session.attached) setHint(messagesRef.current.pasteDenied);
+          return false;
+        }
+        // Gone, or its document another, while the browser answered: nothing is pasted.
+        if (!session.attached || !session.selection) return false;
+        setHint(null);
+        paster.plain = plain;
+        paster.paste(data, session.selection);
+        return true;
+      },
       focus: (at) => session.focus(at), getState: () => now(() => session.state()), getHistory: () => session.getHistory(),
     });
   }, [session, paster, look]);
   useImperativeHandle(ref, () => commands, [commands]);
+
+  // The format painter: the next selection made with the pointer takes what it took, once, or until Escape.
+  useEffect(() => {
+    const on = sheet.current;
+    if (!painting || !on) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const done = () => {
+      timer = setTimeout(() => {
+        look();
+        const { selection } = session;
+        if (!selection || isGapSelection(selection) || isPictureSelection(selection) || (isTextSelection(selection) && selection.start === selection.end)) return;
+        session.format({ style: painting.style });
+        if (!painting.keep) setPainting(null);
+      });
+    };
+    const doc = on.ownerDocument;
+    const up = (event: PointerEvent) => { if (event.target instanceof Node && on.contains(event.target)) done(); };
+    doc.addEventListener('pointerup', up);
+    return () => { clearTimeout(timer); doc.removeEventListener('pointerup', up); };
+  }, [painting, session, look]);
+  // Another document: what was taken from the last is not painted on it.
+  useEffect(() => { setPainting(null); setHint(null); }, [documentId]);
 
   // One set of listeners for this editor, gone with it. They answer for its own fields only.
   useLayoutEffect(() => {
@@ -419,6 +484,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     if (mod && find && (key === 'f' || (key === 'h' && !readOnly)) && !event.shiftKey) { take(() => commands.find({ replace: key === 'h' })); return; }
     if (mod && key === 'p' && !event.shiftKey && permissions?.print !== false) { take(() => void commands.print()); return; }
     if (readOnly) return;
+    if (key === 'escape' && painting) { take(() => setPainting(null)); return; }
     if (key === 'f10' && event.altKey && ribbonHandle.current) { take(() => ribbonHandle.current!.focusTab()); return; }
     if (key === 'f1' && mod && ribbonHandle.current) { take(() => ribbonHandle.current!.fold()); return; }
     if (key === 'f10' && event.altKey) { take(() => Array.from(root.current!.querySelectorAll<HTMLElement>('.ne-tools button:enabled, .ne-toolbar button:enabled')).sort((a, b) => Number(Boolean(b.closest('.ne-tools'))) - Number(Boolean(a.closest('.ne-tools'))))[0]?.focus()); return; }
@@ -490,6 +556,19 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   }
 
   const state = session.state();
+  const home: HomeSetup = {
+    defaults: value.defaults, fonts: fonts ? Object.keys(fonts) : DEFAULT_FONTS, stacks: fonts, locale, painting: Boolean(painting), back: () => session.focus(),
+    styles: [...BUILT_IN_STYLES(messages).filter((each) => !ownStyles?.some((mine) => mine.key === each.key)), ...(ownStyles ?? [])],
+    paint: (keep) => {
+      const now = Date.now();
+      // A second press soon after the first is a double one: it keeps painting.
+      if (painting && !painting.keep && now - painting.at < 500) { setPainting({ ...painting, keep: true }); return; }
+      if (painting) { setPainting(null); return; }
+      look();
+      const taken = session.state().text;
+      if (taken) setPainting({ style: taken.style, keep, at: now });
+    },
+  };
   /** A tool of the host's, run on what is selected now, when it says it can. */
   function runTool(tool: ExtensionTool) {
     look();
@@ -512,7 +591,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const copying = permissions?.copy === false ? { onCopyCapture: refuse, onCutCapture: refuse, onDragStartCapture: refuse } : {};
   const printable = permissions?.print !== false;
   const bar = typeof toolbar === 'function' ? toolbar(state, commands) : !toolbar || readOnly ? null : ribbon
-    ? <Ribbon state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={ownTools} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end } : {})} />
+    ? <Ribbon state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={ownTools} home={home} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end } : {})} />
     : <Toolbar state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={Array.from(setup.byType.values()).flatMap(({ tools = [] }) => tools.filter((tool) => tool.tab !== 'selected').map(toolItem))} />;
   const { selected, table } = state;
   const taken = isCellSelection(selection) && table ? `${messages.cells} ${table.cells.rows} × ${table.cells.columns}` : selected && (['paragraphs', 'tables', 'pictures', 'others'] as const).flatMap((kind) => (selected[kind] ? [`${messages[kind]} ${selected[kind]}`] : [])).join(', ');
@@ -528,7 +607,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
         {!readOnly && <RangeField session={session} paster={paster} label={said || messages.text} placed={session.placed} />}
         <div className="ne-seen" style={paged && scale !== 1 ? { width: sheetWidth * scale, height: tall * scale } : undefined}>
         <div ref={board} className="ne-board" style={paged ? { width: sheetWidth, ...(scale === 1 ? {} : { transform: `scale(${scale})` }) } : undefined}>
-        <div ref={sheet} className="ne-sheet ne-flow ne-type" data-view={paged ? 'pages' : 'flow'} lang={value.language} dir={directionOf(value.language)} style={size} tabIndex={readOnly ? -1 : undefined}>
+        <div ref={sheet} className="ne-sheet ne-flow ne-type" data-painting={painting ? '' : undefined} data-view={paged ? 'pages' : 'flow'} lang={value.language} dir={directionOf(value.language)} style={size} tabIndex={readOnly ? -1 : undefined}>
           {session.items(value).map((item) => {
             const id = item.kind === 'gap' ? item.id : item.block.id;
             const block = item.kind === 'gap' ? undefined : item.block;
@@ -555,6 +634,12 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
         <Handles session={session} sheet={sheet} active={!readOnly} />
         {paged && ready && <PageMeasure document={value} host={host} words={pictured} options={drawing} onLaid={onLaid} setup={setup} />}
       </div>
+      {hint && (
+        <div className="ne-notice" role="status">
+          <span>{hint}</span>
+          <button type="button" onClick={() => { setHint(null); session.focus(); }}>{messages.close}</button>
+        </div>
+      )}
       {pages && pages.problems.length > 0 && (
         <div className="ne-notice" role="status">
           <span>{messages.tooTall.replace('{page}', String(pages.problems[0].page + 1))}</span>
@@ -606,6 +691,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
 const GONE: { [Name in keyof NDocumentEditorHandle]: NDocumentEditorHandle[Name] | null } = {
   undo: () => false, redo: () => false, format: () => false, insertText: () => false, run: () => false, selectMore: () => false, resize: () => false,
   insertPicture: () => Promise.resolve(false), print: () => Promise.resolve(false), open: () => {}, find: () => {}, focus: () => {},
+  copy: () => false, cut: () => false, paste: () => Promise.resolve(false),
   getState: null, getHistory: null,
 };
 function detachable(session: EditorSession, handle: NDocumentEditorHandle): NDocumentEditorHandle {

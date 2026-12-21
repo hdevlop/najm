@@ -6,6 +6,7 @@ export type { PageProblem, PageSlice } from './measure';
 export type { DocumentChange, EditorState, HistoryOptions, HostHistory } from './session';
 export type { EditorCommands } from './Toolbar';
 export type { RibbonSlots } from './Ribbon';
+export type { NamedStyle } from './items';
 export type { EditorMessages } from './messages';
 export type { FontStacks } from './TextContent';
 export type { PasteNotice } from './clipboard/html';

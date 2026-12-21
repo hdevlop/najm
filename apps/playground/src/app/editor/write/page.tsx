@@ -1,10 +1,10 @@
 'use client';
 
 import { createDocument, openDocument, serializeDocument, type EditorDocument } from 'najm-editor';
-import { NDocumentEditor, useAutosave, type NDocumentEditorHandle } from 'najm-editor/react';
+import { NDocumentEditor, useAutosave, type FontStacks, type NamedStyle, type NDocumentEditorHandle } from 'najm-editor/react';
 import 'najm-editor/styles.css';
 import Link from 'next/link';
-import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { sample } from './sample';
 
 /**
@@ -33,27 +33,27 @@ type Theme = 'charcoal' | 'light';
 const WORDS: Record<Locale, {
   back: string; file: string; blank: string; sample: string; restart: string; name: string; print: string;
   saved: string; saving: string; dirty: string; failed: string; retry: string; theme: string; charcoal: string; light: string;
-  zoom: string; fit: string; language: string; untitled: string; sampleTitle: string;
+  zoom: string; fit: string; language: string; untitled: string; sampleTitle: string; subtitle: string; instruction: string;
 }> = {
   fr: {
     back: 'Retour', file: 'Fichier', blank: 'Document vierge', sample: 'Exemple bilingue', restart: 'Recommencer ce document', name: 'Nom du document', print: 'Imprimer',
     saved: 'Enregistré', saving: 'Enregistrement…', dirty: 'Modifié', failed: 'Échec de l’enregistrement', retry: 'Réessayer', theme: 'Thème', charcoal: 'Sombre', light: 'Clair',
-    zoom: 'Zoom', fit: 'Ajuster', language: 'Langue de l’interface', untitled: 'Sans titre', sampleTitle: 'Mathématiques · 6e A',
+    zoom: 'Zoom', fit: 'Ajuster', language: 'Langue de l’interface', untitled: 'Sans titre', sampleTitle: 'Mathématiques · 6e A', subtitle: 'Sous-titre', instruction: 'Consigne',
   },
   ar: {
     back: 'رجوع', file: 'ملف', blank: 'مستند فارغ', sample: 'نموذج ثنائي اللغة', restart: 'إعادة هذا المستند', name: 'اسم المستند', print: 'طباعة',
     saved: 'تم الحفظ', saving: 'جارٍ الحفظ…', dirty: 'معدَّل', failed: 'تعذّر الحفظ', retry: 'إعادة المحاولة', theme: 'المظهر', charcoal: 'داكن', light: 'فاتح',
-    zoom: 'التكبير', fit: 'ملاءمة', language: 'لغة الواجهة', untitled: 'بدون عنوان', sampleTitle: 'الرياضيات · السادس أ',
+    zoom: 'التكبير', fit: 'ملاءمة', language: 'لغة الواجهة', untitled: 'بدون عنوان', sampleTitle: 'الرياضيات · السادس أ', subtitle: 'عنوان فرعي', instruction: 'تعليمة',
   },
   en: {
     back: 'Back', file: 'File', blank: 'Blank document', sample: 'Bilingual sample', restart: 'Start this document again', name: 'Document name', print: 'Print',
     saved: 'Saved', saving: 'Saving…', dirty: 'Changed', failed: 'Could not save', retry: 'Try again', theme: 'Theme', charcoal: 'Dark', light: 'Light',
-    zoom: 'Zoom', fit: 'Fit', language: 'Interface language', untitled: 'Untitled', sampleTitle: 'Mathematics · Year 6 A',
+    zoom: 'Zoom', fit: 'Fit', language: 'Interface language', untitled: 'Untitled', sampleTitle: 'Mathematics · Year 6 A', subtitle: 'Subtitle', instruction: 'Instruction',
   },
   es: {
     back: 'Volver', file: 'Archivo', blank: 'Documento en blanco', sample: 'Ejemplo bilingüe', restart: 'Empezar de nuevo este documento', name: 'Nombre del documento', print: 'Imprimir',
     saved: 'Guardado', saving: 'Guardando…', dirty: 'Modificado', failed: 'No se pudo guardar', retry: 'Reintentar', theme: 'Tema', charcoal: 'Oscuro', light: 'Claro',
-    zoom: 'Zoom', fit: 'Ajustar', language: 'Idioma de la interfaz', untitled: 'Sin título', sampleTitle: 'Matemáticas · 6.º A',
+    zoom: 'Zoom', fit: 'Ajustar', language: 'Idioma de la interfaz', untitled: 'Sin título', sampleTitle: 'Matemáticas · 6.º A', subtitle: 'Subtítulo', instruction: 'Consigna',
   },
 };
 
@@ -69,6 +69,23 @@ const THEMES: Record<Theme, CSSProperties> = {
   } as CSSProperties,
 };
 const ZOOMS = [undefined, 0.75, 1, 1.25] as const;
+/** The fonts this page offers, each with what stands in for it where it is not installed. */
+const FONTS: FontStacks = {
+  'Times New Roman': '"Times New Roman", Tinos, "Liberation Serif", serif',
+  Arial: 'Arial, Arimo, "Liberation Sans", sans-serif',
+  Calibri: 'Calibri, Carlito, sans-serif',
+  Cambria: 'Cambria, Caladea, serif',
+  Georgia: 'Georgia, serif',
+  'Comic Sans MS': '"Comic Sans MS", "Comic Neue", cursive',
+  'Courier New': '"Courier New", Cousine, monospace',
+  'Traditional Arabic': '"Traditional Arabic", "Noto Naskh Arabic", serif',
+  'Simplified Arabic': '"Simplified Arabic", "Noto Sans Arabic", sans-serif',
+};
+/** Two styles of the page's own, after Normal and Title: as School adds « Sous-titre » and « Consigne ». */
+const stylesOf = (words: (typeof WORDS)[Locale]): NamedStyle[] => [
+  { key: 'subtitle', label: words.subtitle, preset: { style: { bold: true, pt: 13 } }, preview: { fontWeight: 700 } },
+  { key: 'instruction', label: words.instruction, preset: { style: { italic: true } }, preview: { fontStyle: 'italic' } },
+];
 
 // ---- What this browser keeps -------------------------------------------------
 const KEY = 'najm-write';
@@ -117,6 +134,7 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
   zoom: (typeof ZOOMS)[number]; setZoom: (zoom: (typeof ZOOMS)[number]) => void;
 }) {
   const words = WORDS[locale];
+  const styles = useMemo(() => stylesOf(words), [words]);
   const editor = useRef<NDocumentEditorHandle>(null);
   const frame = useRef<HTMLDivElement>(null);
   const { id, document: value } = open;
@@ -209,6 +227,8 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
         layout="fill"
         zoom={zoom}
         title={title}
+        fonts={FONTS}
+        styles={styles}
         ribbon={{
           start: (
             <>

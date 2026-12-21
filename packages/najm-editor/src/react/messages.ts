@@ -55,12 +55,21 @@ export interface EditorMessages {
   ribbon: string; home: string; layout: string; history: string; font: string; paragraph: string; editing: string; page: string;
   /** The status bar, and where it says which page is in sight: « Page {page} of {pages} ». */
   status: string; pageOf: string;
+  /** The Home tab: the clipboard, the font, styles, and what is said of a font or a size. */
+  clipboard: string; paste: string; pasteOptions: string; pasteKeep: string; pasteText: string; pasteDenied: string;
+  cut: string; copy: string; painter: string; painterHint: string;
+  fontName: string; fontSize: string; clearFormat: string; highlight: string; highlightOptions: string; noHighlight: string;
+  textColor: string; textColorOptions: string; automatic: string;
+  /** The colours of words, in the order of `TEXT_COLORS`, and Word's highlights, in the order of `HIGHLIGHTS`, between bars. */
+  colors: string; highlights: string;
+  styles: string; normalStyle: string; fromDocument: string; missingFont: string; mixedFonts: string; mixedSizes: string;
+  needsText: string; noIndent: string;
   fold: string; unfold: string; rowsColumns: string; size: string; look: string; arrange: string; position: string; remove: string;
 }
 
 export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages>> = {
   en: {
-    toolbar: 'Formatting', undo: 'Undo', redo: 'Redo', title: 'Title', smaller: 'Smaller text', larger: 'Larger text', bold: 'Bold', italic: 'Italic', underline: 'Underline',
+    clipboard: 'Clipboard', paste: 'Paste', pasteOptions: 'Paste options', pasteKeep: 'Keep the formatting', pasteText: 'Keep the text only', pasteDenied: 'This browser does not let the page read the clipboard: press Ctrl+V.', cut: 'Cut', copy: 'Copy', painter: 'Format painter', painterHint: 'Click once to paint one selection, twice to keep painting; Escape stops.', fontName: 'Font', fontSize: 'Font size', clearFormat: 'Clear formatting', highlight: 'Highlight', highlightOptions: 'Highlight colours', noHighlight: 'No colour', textColor: 'Font colour', textColorOptions: 'Font colours', automatic: 'Automatic', colors: 'Dark red|Red|Orange|Yellow|Light green|Green|Light blue|Blue|Dark blue|Purple|Grey|Black', highlights: 'Yellow|Bright green|Turquoise|Pink|Light grey|Red|Blue|Dark yellow|Green|Teal|Violet|Dark red|Dark blue|Dark grey|Black', styles: 'Styles', normalStyle: 'Normal', fromDocument: 'From the document', missingFont: 'Not offered here: drawn in the document’s font', mixedFonts: 'Several fonts', mixedSizes: 'Several sizes', needsText: 'Put the caret in some text first', noIndent: 'Not indented', toolbar: 'Formatting', undo: 'Undo', redo: 'Redo', title: 'Title', smaller: 'Smaller text', larger: 'Larger text', bold: 'Bold', italic: 'Italic', underline: 'Underline',
     bullets: 'Bulleted list', numbers: 'Numbered list', alignLeft: 'Align left', alignCenter: 'Center', alignRight: 'Align right', justify: 'Justify',
     leftToRight: 'Left to right', rightToLeft: 'Right to left',
     indent: 'Increase indent', outdent: 'Decrease indent', spacing: 'Line spacing', spacingAuto: 'Automatic', compact: 'Narrow', normal: 'Normal', airy: 'Wide',
@@ -86,7 +95,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     ribbon: 'Ribbon', home: 'Home', layout: 'Layout', history: 'History', font: 'Font', paragraph: 'Paragraph', editing: 'Editing', page: 'Page', status: 'Status bar', pageOf: 'Page {page} of {pages}', fold: 'Collapse the ribbon', unfold: 'Keep the ribbon open', rowsColumns: 'Rows and columns', size: 'Size', look: 'Look', arrange: 'Arrange', position: 'Position', remove: 'Delete',
   },
   fr: {
-    toolbar: 'Mise en forme', undo: 'Annuler', redo: 'Rétablir', title: 'Titre', smaller: 'Texte plus petit', larger: 'Texte plus grand', bold: 'Gras', italic: 'Italique', underline: 'Souligné',
+    clipboard: 'Presse-papiers', paste: 'Coller', pasteOptions: 'Options de collage', pasteKeep: 'Conserver la mise en forme', pasteText: 'Conserver uniquement le texte', pasteDenied: 'Ce navigateur ne laisse pas la page lire le presse-papiers : appuyez sur Ctrl+V.', cut: 'Couper', copy: 'Copier', painter: 'Reproduire la mise en forme', painterHint: 'Un clic pour une sélection, deux pour continuer ; Échap arrête.', fontName: 'Police', fontSize: 'Taille de police', clearFormat: 'Effacer la mise en forme', highlight: 'Surligner', highlightOptions: 'Couleurs de surlignage', noHighlight: 'Aucune couleur', textColor: 'Couleur de police', textColorOptions: 'Couleurs de police', automatic: 'Automatique', colors: 'Rouge foncé|Rouge|Orange|Jaune|Vert clair|Vert|Bleu clair|Bleu|Bleu foncé|Violet|Gris|Noir', highlights: 'Jaune|Vert vif|Turquoise|Rose|Gris clair|Rouge|Bleu|Jaune foncé|Vert|Bleu-vert|Violet|Rouge foncé|Bleu foncé|Gris foncé|Noir', styles: 'Styles', normalStyle: 'Normal', fromDocument: 'Celle du document', missingFont: 'Non proposée ici : affichée dans la police du document', mixedFonts: 'Plusieurs polices', mixedSizes: 'Plusieurs tailles', needsText: 'Placez d’abord le curseur dans du texte', noIndent: 'Aucun retrait', toolbar: 'Mise en forme', undo: 'Annuler', redo: 'Rétablir', title: 'Titre', smaller: 'Texte plus petit', larger: 'Texte plus grand', bold: 'Gras', italic: 'Italique', underline: 'Souligné',
     bullets: 'Liste à puces', numbers: 'Liste numérotée', alignLeft: 'Aligner à gauche', alignCenter: 'Centrer', alignRight: 'Aligner à droite', justify: 'Justifier',
     leftToRight: 'De gauche à droite', rightToLeft: 'De droite à gauche',
     indent: 'Augmenter le retrait', outdent: 'Diminuer le retrait', spacing: 'Interligne', spacingAuto: 'Automatique', compact: 'Serré', normal: 'Normal', airy: 'Large',
@@ -112,7 +121,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     ribbon: 'Ruban', home: 'Accueil', layout: 'Disposition', history: 'Historique', font: 'Police', paragraph: 'Paragraphe', editing: 'Modification', page: 'Page', status: 'Barre d’état', pageOf: 'Page {page} sur {pages}', fold: 'Réduire le ruban', unfold: 'Épingler le ruban', rowsColumns: 'Lignes et colonnes', size: 'Taille', look: 'Apparence', arrange: 'Organiser', position: 'Position', remove: 'Supprimer',
   },
   ar: {
-    toolbar: 'التنسيق', undo: 'تراجع', redo: 'إعادة', title: 'عنوان', smaller: 'نص أصغر', larger: 'نص أكبر', bold: 'غامق', italic: 'مائل', underline: 'تسطير',
+    clipboard: 'الحافظة', paste: 'لصق', pasteOptions: 'خيارات اللصق', pasteKeep: 'الاحتفاظ بالتنسيق', pasteText: 'الاحتفاظ بالنص فقط', pasteDenied: 'هذا المتصفح لا يسمح للصفحة بقراءة الحافظة: اضغط Ctrl+V.', cut: 'قص', copy: 'نسخ', painter: 'نسخ التنسيق', painterHint: 'نقرة لتحديد واحد، ونقرتان للمتابعة؛ Escape للإيقاف.', fontName: 'الخط', fontSize: 'حجم الخط', clearFormat: 'مسح التنسيق', highlight: 'تمييز', highlightOptions: 'ألوان التمييز', noHighlight: 'بلا لون', textColor: 'لون الخط', textColorOptions: 'ألوان الخط', automatic: 'تلقائي', colors: 'أحمر داكن|أحمر|برتقالي|أصفر|أخضر فاتح|أخضر|أزرق فاتح|أزرق|أزرق داكن|بنفسجي|رمادي|أسود', highlights: 'أصفر|أخضر زاهٍ|فيروزي|وردي|رمادي فاتح|أحمر|أزرق|أصفر داكن|أخضر|أزرق مخضر|بنفسجي|أحمر داكن|أزرق داكن|رمادي داكن|أسود', styles: 'الأنماط', normalStyle: 'عادي', fromDocument: 'خط المستند', missingFont: 'غير متوفر هنا: يُعرض بخط المستند', mixedFonts: 'عدة خطوط', mixedSizes: 'عدة أحجام', needsText: 'ضع المؤشر داخل نص أولا', noIndent: 'بلا إزاحة', toolbar: 'التنسيق', undo: 'تراجع', redo: 'إعادة', title: 'عنوان', smaller: 'نص أصغر', larger: 'نص أكبر', bold: 'غامق', italic: 'مائل', underline: 'تسطير',
     bullets: 'قائمة نقطية', numbers: 'قائمة مرقمة', alignLeft: 'محاذاة إلى اليسار', alignCenter: 'توسيط', alignRight: 'محاذاة إلى اليمين', justify: 'ضبط',
     leftToRight: 'من اليسار إلى اليمين', rightToLeft: 'من اليمين إلى اليسار',
     indent: 'زيادة المسافة البادئة', outdent: 'إنقاص المسافة البادئة', spacing: 'تباعد الأسطر', spacingAuto: 'تلقائي', compact: 'ضيق', normal: 'عادي', airy: 'واسع',
@@ -138,7 +147,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     ribbon: 'الشريط', home: 'الرئيسية', layout: 'تخطيط', history: 'السجل', font: 'الخط', paragraph: 'الفقرة', editing: 'تحرير', page: 'الصفحة', status: 'شريط الحالة', pageOf: 'الصفحة {page} من {pages}', fold: 'طي الشريط', unfold: 'تثبيت الشريط', rowsColumns: 'الصفوف والأعمدة', size: 'الحجم', look: 'المظهر', arrange: 'ترتيب', position: 'الموضع', remove: 'حذف',
   },
   es: {
-    toolbar: 'Formato', undo: 'Deshacer', redo: 'Rehacer', title: 'Título', smaller: 'Texto más pequeño', larger: 'Texto más grande', bold: 'Negrita', italic: 'Cursiva', underline: 'Subrayado',
+    clipboard: 'Portapapeles', paste: 'Pegar', pasteOptions: 'Opciones de pegado', pasteKeep: 'Mantener el formato', pasteText: 'Mantener solo el texto', pasteDenied: 'Este navegador no deja que la página lea el portapapeles: pulse Ctrl+V.', cut: 'Cortar', copy: 'Copiar', painter: 'Copiar formato', painterHint: 'Un clic para una selección, dos para seguir; Escape para.', fontName: 'Fuente', fontSize: 'Tamaño de fuente', clearFormat: 'Borrar formato', highlight: 'Resaltar', highlightOptions: 'Colores de resaltado', noHighlight: 'Sin color', textColor: 'Color de fuente', textColorOptions: 'Colores de fuente', automatic: 'Automático', colors: 'Rojo oscuro|Rojo|Naranja|Amarillo|Verde claro|Verde|Azul claro|Azul|Azul oscuro|Morado|Gris|Negro', highlights: 'Amarillo|Verde brillante|Turquesa|Rosa|Gris claro|Rojo|Azul|Amarillo oscuro|Verde|Verde azulado|Violeta|Rojo oscuro|Azul oscuro|Gris oscuro|Negro', styles: 'Estilos', normalStyle: 'Normal', fromDocument: 'La del documento', missingFont: 'No disponible aquí: se muestra con la fuente del documento', mixedFonts: 'Varias fuentes', mixedSizes: 'Varios tamaños', needsText: 'Ponga primero el cursor en un texto', noIndent: 'Sin sangría', toolbar: 'Formato', undo: 'Deshacer', redo: 'Rehacer', title: 'Título', smaller: 'Texto más pequeño', larger: 'Texto más grande', bold: 'Negrita', italic: 'Cursiva', underline: 'Subrayado',
     bullets: 'Lista con viñetas', numbers: 'Lista numerada', alignLeft: 'Alinear a la izquierda', alignCenter: 'Centrar', alignRight: 'Alinear a la derecha', justify: 'Justificar',
     leftToRight: 'De izquierda a derecha', rightToLeft: 'De derecha a izquierda',
     indent: 'Aumentar sangría', outdent: 'Reducir sangría', spacing: 'Interlineado', spacingAuto: 'Automático', compact: 'Estrecho', normal: 'Normal', airy: 'Amplio',
@@ -167,5 +176,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
 
 /** Light enough for black words, a photocopy included. */
 export const SHADES = ['f1f5f9', 'e5e7eb', 'fef3c7', 'fde68a', 'dbeafe', 'dcfce7', 'fee2e2', 'ede9fe'] as const;
+/** Word's standard colours for words. */
+export const TEXT_COLORS = ['c00000', 'ff0000', 'ffc000', 'ffff00', '92d050', '00b050', '00b0f0', '0070c0', '002060', '7030a0', '7f7f7f', '000000'] as const;
 
 export const messagesFor = (locale: string, own?: Partial<EditorMessages>): EditorMessages => ({ ...(MESSAGES[languageOf(locale) as keyof typeof MESSAGES] ?? MESSAGES.en), ...own });

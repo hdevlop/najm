@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode, type Ref } from 'react';
 import type { DocumentPage } from '../document/model';
+import { isTextSelection } from '../document/selection';
 import { ICONS } from './icons';
-import { pictureTools, tableTools, ToolControl, writingTools, type ToolItem } from './items';
+import { pictureTools, tableTools, ToolControl, writingTools, type HomeSetup, type ToolItem } from './items';
 import type { EditorMessages } from './messages';
 import type { EditorState } from './session';
 import type { EditorCommands } from './Toolbar';
@@ -105,26 +106,29 @@ function FoldedGroup({ group, rows }: { group: RibbonGroup; rows: ReactNode }) {
  * one opens its tools over the page for a moment. On a narrow screen it is
  * one row of tools, taken sideways.
  */
-export function Ribbon({ state, commands, messages: m, page, find, print, own, folded: startFolded = false, handle, start, title, end }: {
-  state: EditorState; commands: EditorCommands; messages: EditorMessages; page: DocumentPage; find: boolean; print: boolean; own: OwnTools;
+export function Ribbon({ state, commands, messages: m, page, find, print, own, home, folded: startFolded = false, handle, start, title, end }: {
+  state: EditorState; commands: EditorCommands; messages: EditorMessages; page: DocumentPage; find: boolean; print: boolean; own: OwnTools; home?: HomeSetup;
   folded?: boolean; handle?: Ref<RibbonHandle>;
 } & RibbonSlots) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
-  const t = writingTools(state, commands, m, page);
+  const t = writingTools(state, commands, m, page, home);
   const table = tableTools(state, commands, m);
   const picture = pictureTools(state, commands, m);
   const writing = !state.readOnly;
   const history: RibbonGroup = { key: 'history', label: m.history, rows: [[t.undo], [t.redo]] };
   const regular: Tab[] = [
     {
+      // Put away for want of room: Editing and the Clipboard first, then Styles and the host's, the Paragraph last; the Font never.
       key: 'home', label: m.home, groups: [
         history,
-        { key: 'font', label: m.font, rows: [[t.title, t.smaller, t.larger], [t.bold, t.italic, t.underline]] },
-        { key: 'paragraph', label: m.paragraph, fold: 2, rows: [[t.bullets, t.numbers, t.outdent, t.indent, t.spacing], [t.alignLeft, t.alignCenter, t.alignRight, t.justify, t.leftToRight, t.rightToLeft]] },
-        { key: 'editing', label: m.editing, fold: 1, rows: [[find && wide(t.find), find && writing && wide(t.replace)], [wide(t.selectMore)]] },
-        ...own.tabs('home'),
+        { key: 'clipboard', label: m.clipboard, fold: 2, rows: [[t.paste, t.cut], [t.painter, t.copy]] },
+        { key: 'font', label: m.font, rows: [[t.fontName, t.fontSize, t.grow, t.shrink, t.clear], [t.bold, t.italic, t.underline, t.highlight, t.color]] },
+        { key: 'paragraph', label: m.paragraph, fold: 5, rows: [[t.bullets, t.numbers, t.outdent, t.indent, t.leftToRight, t.rightToLeft], [t.alignLeft, t.alignCenter, t.alignRight, t.justify, t.spacing]] },
+        { key: 'styles', label: m.styles, fold: 3, rows: [[t.styles], []] },
+        ...own.tabs('home').map((group) => ({ ...group, fold: group.fold ?? 4 })),
+        { key: 'editing', label: m.editing, fold: 1, rows: [[find && wide(t.find)], [find && writing && wide(t.replace)]] },
       ],
     },
     { key: 'insert', label: m.insert, groups: [history, { key: 'insert', label: m.insert, rows: [[wide(t.insertTable), wide(t.insertPicture)], [wide(t.pageBreak)]] }, ...own.tabs('insert')] },
@@ -154,10 +158,12 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, f
   const tabs = context ? [...regular, context] : regular;
 
   // A new kind of thing selected opens its tab; the same kind again leaves the tab where it is.
+  // Words in a cell are still words: the table's tab is offered, Home stays, as in Word.
   const [chosen, setChosen] = useState('home');
   const [seen, setSeen] = useState<string | null>(null);
-  const kind = context?.key ?? null;
-  if (seen !== kind) { setSeen(kind); if (kind) setChosen(kind); else if (!regular.some((tab) => tab.key === chosen)) setChosen('home'); }
+  const kind = context && !isTextSelection(state.selection) ? context.key : null;
+  if (seen !== kind) { setSeen(kind); if (kind) setChosen(kind); else if (!tabs.some((tab) => tab.key === chosen)) setChosen('home'); }
+  else if (!tabs.some((tab) => tab.key === chosen)) setChosen('home');
   const tab = tabs.find((item) => item.key === chosen) ?? regular[0];
 
   const [folded, setFolded] = useState(startFolded);
@@ -207,7 +213,10 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, f
   };
 
   const row = (items: RibbonGroup['rows'][number]) => present(items).map((item, index) => <ToolControl key={index} item={item} />);
-  const rows = (group: RibbonGroup) => <div className="ne-rows"><div>{row(group.rows[0])}</div><div>{row(group.rows[1])}</div></div>;
+  // A group of one thing as tall as both rows, as the styles' tiles: drawn across them.
+  const rows = (group: RibbonGroup) => (!present(group.rows[1]).length && present(group.rows[0]).length === 1 && present(group.rows[0])[0].kind === 'tiles'
+    ? <div className="ne-rows ne-span">{row(group.rows[0])}</div>
+    : <div className="ne-rows"><div>{row(group.rows[0])}</div><div>{row(group.rows[1])}</div></div>);
   const panel = compact ? (
     <div className="ne-toolbar ne-panel" data-compact="" role="tabpanel" id={`${id}-panel`} aria-label={tab.label}>
       {tab.groups.map((group) => <span key={group.key} role="group" aria-label={group.label}>{row(group.rows[0])}{row(group.rows[1])}</span>)}

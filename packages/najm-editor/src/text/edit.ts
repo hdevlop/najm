@@ -15,10 +15,25 @@ export type TextCommand =
   | { highlight: Highlight | null }
   /** The words lose their formatting; their paragraphs their heading, alignment, indent and spacing. */
   | { clear: true }
+  /** The words take exactly this formatting, as a format painter gives it: what it does not say, they lose. */
+  | { style: TextStyle }
+  /**
+   * A style of paragraph, as one step: its layout on each paragraph reached,
+   * and the formatting it names on all of their words. `null` takes a format
+   * away; what it does not name, the words keep.
+   */
+  | { preset: StylePreset }
   /** The paragraphs one step further in, or back. */
   | { indent: -1 | 1 }
   /** Set on every paragraph reached; undefined takes a field away. */
   | { paragraph: Omit<ParagraphLayout, 'annotations'> };
+
+export type StyleKey = keyof TextStyle;
+/** What a style of paragraph sets: on the paragraphs, and on their words. */
+export interface StylePreset {
+  paragraph?: Omit<ParagraphLayout, 'annotations' | 'pageBreak' | 'list' | 'direction'>;
+  style?: { [Key in StyleKey]?: TextStyle[Key] | null };
+}
 
 /** What a selection's words share, and the layout of the paragraph it starts in. */
 export type TextState = {
@@ -26,18 +41,20 @@ export type TextState = {
   paragraph: ParagraphLayout;
   /** Its words are of several sizes. */
   mixedSize?: true;
+  /** The formats its words do not share: missing from `style`, but not because none of them has one. */
+  mixed?: readonly StyleKey[];
 };
 
 const STYLE_KEYS = ['bold', 'italic', 'underline', 'size', 'pt', 'font', 'color', 'highlight'] as const;
 /** What clearing takes from a paragraph: its look, never its list, direction, page break or annotations. */
 const PARAGRAPH_LOOK = ['title', 'align', 'spacing', 'indent', 'before', 'after'] as const;
 /** Word's sizes, the steps an exact size goes through. */
-const PT_STEPS = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72] as const;
+export const PT_STEPS = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72] as const;
 const INDENT_MOST = 6;
 
-type CharacterCommand = Exclude<TextCommand, { indent: unknown } | { paragraph: unknown }>;
+type CharacterCommand = Exclude<TextCommand, { indent: unknown } | { paragraph: unknown } | { preset: unknown }>;
 /** A command on the words themselves: with no selection, the next words typed take it. */
-export const isCharacterCommand = (command: TextCommand): command is CharacterCommand => !('indent' in command || 'paragraph' in command);
+export const isCharacterCommand = (command: TextCommand): command is CharacterCommand => !('indent' in command || 'paragraph' in command || 'preset' in command);
 
 const paragraphAt = (text: string, offset: number) => text.slice(0, offset).split('\n').length - 1;
 /** Without the fields that say nothing. */
@@ -87,8 +104,9 @@ export function textState(block: TextBlock, { start, end }: TextRange): TextStat
   }
   const pieces = textPieces(block, { start, end }).filter((run) => /[^\n\u2028]/u.test(text.slice(run.start, run.end)));
   const style = styleOf(pieces[0]);
-  for (const run of pieces) for (const key of STYLE_KEYS) if (run[key] !== style[key]) delete style[key];
-  return { paragraph, style, ...(pieces.some((run) => run.size !== pieces[0].size || run.pt !== pieces[0].pt) ? { mixedSize: true } : {}) };
+  const mixed = STYLE_KEYS.filter((key) => pieces.some((run) => run[key] !== pieces[0]?.[key]));
+  for (const key of mixed) delete style[key];
+  return { paragraph, style, ...(pieces.some((run) => run.size !== pieces[0].size || run.pt !== pieces[0].pt) ? { mixedSize: true } : {}), ...(mixed.length ? { mixed } : {}) };
 }
 
 export function changeStyle(style: TextStyle, command: CharacterCommand): TextStyle {
@@ -98,6 +116,7 @@ export function changeStyle(style: TextStyle, command: CharacterCommand): TextSt
   if ('font' in command) return said({ ...style, font: command.font ?? undefined });
   if ('color' in command) return said({ ...style, color: command.color ?? undefined });
   if ('highlight' in command) return said({ ...style, highlight: command.highlight ?? undefined });
+  if ('style' in command) return styleOf(command.style);
   const { pt } = style;
   if (pt) return { ...style, pt: (command.size > 0 ? PT_STEPS.find((step) => step > pt) : PT_STEPS.findLast((step) => step < pt)) ?? pt };
   const index = TEXT_SIZES.indexOf(style.size ?? 'normal') + command.size;
@@ -111,6 +130,32 @@ function changedKeys(command: CharacterCommand): readonly (typeof STYLE_KEYS)[nu
   if ('font' in command) return ['font'];
   if ('color' in command) return ['color'];
   return 'highlight' in command ? ['highlight'] : STYLE_KEYS;
+}
+
+/** A style of paragraph on the words of the paragraphs it reaches: what it names, set or taken away. */
+function presetWords(block: TextBlock, { start, end }: TextRange, style: NonNullable<StylePreset['style']>): TextBlock {
+  const keys = STYLE_KEYS.filter((key) => key in style);
+  if (!keys.length) return block;
+  const text = textOf(block.paragraphs);
+  // From the start of the first paragraph to the end of the last.
+  const from = text.lastIndexOf('\n', start - 1) + 1;
+  const after = text.indexOf('\n', Math.max(start, end - 1));
+  const to = after < 0 ? text.length : after;
+  const runs: TextRun[] = [];
+  for (const run of block.runs ?? []) addRun(runs, run.start, Math.min(from, run.end), run);
+  for (const piece of textPieces(block, { start: from, end: to })) {
+    const own: TextStyle = { ...styleOf(piece) };
+    for (const key of keys) {
+      const value = style[key];
+      if (value === null || value === undefined) delete own[key];
+      else (own as Record<string, unknown>)[key] = value;
+    }
+    // An exact size replaces a step, as it does everywhere.
+    if (keys.includes('pt') && own.pt) delete own.size;
+    addRun(runs, piece.start, piece.end, own);
+  }
+  for (const run of block.runs ?? []) addRun(runs, Math.max(to, run.start), run.end, run);
+  return withLooks(block, runs, block.layout ?? []);
 }
 
 /** The range taken to whole characters: no style ends between a letter and its diacritics. */
@@ -127,6 +172,8 @@ export function formatText(block: TextBlock, range: TextRange, command: TextComm
     for (let index = paragraphAt(text, start); index <= paragraphAt(text, Math.max(start, end - 1)); index++) {
       const now: ParagraphLayout = layouts.get(index) ?? {};
       const change: ParagraphLayout = 'paragraph' in command ? command.paragraph
+        // Only what the style says: the rest of the paragraph's layout stays.
+        : 'preset' in command ? command.preset.paragraph ?? {}
         : 'indent' in command ? { indent: Math.min(INDENT_MOST, Math.max(0, (now.indent ?? 0) + command.indent)) || undefined }
           : Object.fromEntries(PARAGRAPH_LOOK.map((key) => [key, undefined]));
       const next = said({ ...now, ...change });
@@ -134,6 +181,7 @@ export function formatText(block: TextBlock, range: TextRange, command: TextComm
       else layouts.delete(index);
     }
     block = withLooks(block, block.runs ?? [], Array.from(layouts, ([index, item]) => ({ index, ...item })).sort((a, b) => a.index - b.index));
+    if ('preset' in command) return command.preset.style ? presetWords(block, { start, end }, command.preset.style) : block;
     if (!('clear' in command)) return block;
   }
   if (start === end) return block;
@@ -259,7 +307,8 @@ export function sharedState(states: readonly TextState[]): TextState | null {
   const style = { ...first.style };
   for (const state of states) for (const key of STYLE_KEYS) if (state.style[key] !== style[key]) delete style[key];
   const mixedSize = states.some((state) => state.mixedSize || state.style.size !== first.style.size || state.style.pt !== first.style.pt);
-  return { style, paragraph: first.paragraph, ...(mixedSize ? { mixedSize } : {}) };
+  const mixed = STYLE_KEYS.filter((key) => states.some((state) => state.mixed?.includes(key) || state.style[key] !== first.style[key]));
+  return { style, paragraph: first.paragraph, ...(mixedSize ? { mixedSize } : {}), ...(mixed.length ? { mixed } : {}) };
 }
 
 /**

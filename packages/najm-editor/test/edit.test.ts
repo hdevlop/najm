@@ -47,7 +47,8 @@ describe('words formatted', () => {
   it('say what they share', () => {
     const text = block(['un deux'], { runs: [{ start: 0, end: 2, bold: true, pt: 12 }, { start: 3, end: 7, bold: true, pt: 14 }], layout: [{ index: 0, align: 'center' }] });
     expect(textState(text, { start: 0, end: 2 })).toEqual({ style: { bold: true, pt: 12 }, paragraph: { align: 'center' } });
-    expect(textState(text, { start: 0, end: 7 })).toEqual({ style: {}, paragraph: { align: 'center' }, mixedSize: true });
+    // The space between them is not bold: neither is the whole.
+    expect(textState(text, { start: 0, end: 7 })).toEqual({ style: {}, paragraph: { align: 'center' }, mixedSize: true, mixed: ['bold', 'pt'] });
     expect(right(formatText(text, { start: 0, end: 7 }, { size: 1 })).runs!.map((run) => run.pt ?? run.size)).toEqual([14, 'large', 16]);
   });
 
@@ -55,6 +56,36 @@ describe('words formatted', () => {
     const { block: broken, caret } = breakPage(block(['un deux']), { start: 3, end: 3 });
     expect(right(broken)).toEqual(block(['un ', 'deux'], { layout: [{ index: 1, pageBreak: true }] }));
     expect(breakPage(broken, { start: caret, end: caret }).block).toEqual(block(['un ', 'deux']));
+  });
+});
+
+describe('the Home tab’s formats', () => {
+  it('say which formats the words do not share, apart from those none of them has', () => {
+    const text = block(['Un deux trois'], { runs: [{ start: 0, end: 3, font: 'Arial', bold: true }, { start: 3, end: 7, font: 'Calibri', bold: true }] });
+    expect(textState(text, { start: 0, end: 7 })).toEqual({ paragraph: {}, style: { bold: true }, mixed: ['font'] });
+    // Some bold and some not: mixed. None with a colour: not mixed, only none.
+    expect(textState(text, { start: 0, end: 13 }).mixed).toEqual(['bold', 'font']);
+    expect(textState(text, { start: 8, end: 13 })).toEqual({ paragraph: {}, style: {} });
+  });
+
+  it('paint exactly the format taken, the words losing what it does not have, as one change', () => {
+    const text = block(['Un deux trois'], { runs: [{ start: 0, end: 7, italic: true, color: 'c00000' }] });
+    const painted = right(formatText(text, { start: 3, end: 13 }, { style: { bold: true, pt: 14 } }));
+    expect(painted.runs).toEqual([{ start: 0, end: 3, italic: true, color: 'c00000' }, { start: 3, end: 13, bold: true, pt: 14 }]);
+  });
+
+  it('set a style of paragraph on whole paragraphs: its layout, and only the formats it names', () => {
+    const text = block(['Consigne ici', 'et là', 'autre'], { runs: [{ start: 0, end: 8, bold: true }], layout: [{ index: 0, align: 'right', before: 6, after: 12 }] });
+    const preset = { paragraph: { title: true as const }, style: { italic: true as const, color: '1f4e79' } };
+    // A caret inside the first paragraph is enough; the next stays as it was.
+    const set = right(formatText(text, { start: 3, end: 3 }, { preset }));
+    expect(set.layout).toEqual([{ index: 0, align: 'right', before: 6, after: 12, title: true }]);
+    expect(set.runs).toEqual([{ start: 0, end: 8, bold: true, italic: true, color: '1f4e79' }, { start: 8, end: 12, italic: true, color: '1f4e79' }]);
+    // Across two paragraphs; then the style taken away again, by naming what to remove.
+    const both = right(formatText(text, { start: 9, end: 15 }, { preset }));
+    expect(both.layout).toEqual([{ index: 0, align: 'right', before: 6, after: 12, title: true }, { index: 1, title: true }]);
+    const normal = right(formatText(set, { start: 0, end: 0 }, { preset: { paragraph: { title: undefined }, style: { italic: null, color: null } } }));
+    expect(normal).toEqual(text);
   });
 });
 

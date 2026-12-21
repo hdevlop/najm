@@ -18,5 +18,9 @@ export const ICONS = {
   page: icon('M4 1.5h5.5L13 5v9.5H4zM9.5 1.5V5H13M6.5 8h4M6.5 11h4'), print: icon('M4.5 6V2h7v4M4.5 11.5H2V6h12v5.5h-2.5M4.5 9.5h7V14h-7z'),
   pageBreak: icon('M3 1.5v4h10v-4M3 14.5v-4h10v4M1.5 8h2M5.5 8h2M9.5 8h2M13 8h1.5'), replace: icon('M2 4.5h7M6.5 2 9 4.5 6.5 7M14 11.5H7M9.5 9 7 11.5 9.5 14'),
   portrait: icon('M4.5 1.5h7v13h-7z'), landscape: icon('M1.5 4.5h13v7h-13z'), fold: icon('m4 10 4-4 4 4'), unfold: icon('M8 2v8M5 7l3 3 3-3M3 14h10'),
+  paste: icon('M5.5 3H3.5v11.5h9V3h-2M5.5 2h5v2.5h-5zM6 8.5h4M6 11h4'), cut: icon('M4.5 14.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4M11.5 14.5a2 2 0 1 0 0-4 2 2 0 0 0 0 4M6 11 12 1.5M10 11 4 1.5'),
+  copy: icon('M5.5 5.5h8v9h-8zM10.5 5.5v-3h-8v9h3'), painter: icon('M2.5 2h9v3.5h-9zM11.5 3.5H14v3.5H8v2M7 9h2v5.5H7z'),
+  clear: icon('M3 3.5h8M7 3.5 5 12.5M9.5 9.5l4 4M13.5 9.5l-4 4'), grow: icon('M2 13.5 5.5 3l3.5 10.5M3.2 10h4.6M12 3v5M9.5 5.5h5'), shrink: icon('M2 13.5 5.5 3l3.5 10.5M3.2 10h4.6M9.5 5.5h5'),
+  highlight: icon('M3.5 11 9.5 3l3 2.3-6 8M3.5 11l3 2.3M3.5 11l-1 2.5h3'), color: icon('M4 11.5 8 2l4 9.5M5.4 8.2h5.2'), caret: icon('m5 6.5 3 3 3-3'),
   ltr: icon('M11 2H7a2.5 2.5 0 0 0 0 5h1M8 2v7M11 2v7M3 12.5h10m-2.5-2 2.5 2-2.5 2'), rtl: icon('M11 2H7a2.5 2.5 0 0 0 0 5h1M8 2v7M11 2v7M13 12.5H3m2.5-2-2.5 2 2.5 2'),
 };

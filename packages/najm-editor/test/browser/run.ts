@@ -2038,7 +2038,7 @@ await check('the ribbon: tabs, two rows of groups, keys, and a tab for what is s
   await show({ a: { value: sample(), ribbon: true } });
   assert.deepEqual(await tabs(), ['Home*', 'Insert', 'Layout']);
   assert.equal(await page.locator('#a .ne-tools').count(), 0, 'the bottom bar is the contextual tabs');
-  assert.deepEqual(await ribbon().locator('.ne-group-name').allInnerTexts(), ['History', 'Font', 'Paragraph', 'Editing']);
+  assert.deepEqual(await ribbon().locator('.ne-group-name').allInnerTexts(), ['History', 'Clipboard', 'Font', 'Paragraph', 'Styles', 'Editing']);
   await focus('p2', 0, 4);
   await tool('Bold').click();
   assert.deepEqual([(await block('p2')).runs, await focused(), await selected()], [[{ start: 0, end: 4, bold: true }], 'a', 'Cord']);
@@ -2053,7 +2053,7 @@ await check('the ribbon: tabs, two rows of groups, keys, and a tab for what is s
   await page.keyboard.press('ArrowDown');
   assert.equal(await active(), 'Undo');
   await page.keyboard.press('ArrowRight');
-  assert.equal(await active(), 'Title');
+  assert.equal(await active(), 'Paste');
   await page.keyboard.press('Escape');
   assert.deepEqual([await focused(), await at()], ['a', ['p2', 0, 4]]);
   // What is selected brings its tab, and takes it away.
@@ -2153,6 +2153,196 @@ await check('two ribbons, French and Arabic: each tab names the panel shown in i
   now = await both();
   assert.deepEqual([now.b.selected, now.b.label, now.b.seen, now.b.dangling, now.b.controls], ['تخطيط', 'تخطيط', true, 0, 1], JSON.stringify(now.b));
   await page.setViewportSize({ width: 1300, height: 900 });
+});
+
+// ---- W1: the Home tab ---------------------------------------------------------------
+
+const home = (label: string, role: 'combobox' | 'button' = 'combobox') => ribbon().locator('.ne-panel').getByRole(role, { name: label, exact: true });
+const WORDS = ['Classez par ordre décroissant les nombres.', 'رتب الأعداد ترتيبا تنازليا'];
+const writing = () => doc([text('w', WORDS, { layout: [{ index: 0, before: 6, after: 12 }] }), table]);
+const from = WORDS[0].indexOf('ordre décroissant');
+const to = from + 'ordre décroissant'.length;
+const runsOf = async (id = 'w') => (await block(id)).runs ?? [];
+
+await check('Home: a font, a size, underline and highlight on « ordre décroissant » alone, each undone once', async () => {
+  await show({ a: { value: writing(), ribbon: true, saving: {} } });
+  // Looking around saves nothing: a list, a palette, a menu, a folded ribbon and another tab.
+  await focus('w', from, to);
+  await home('Font').click();
+  await page.keyboard.press('ArrowDown');
+  await ribbon().locator('[role=listbox]').waitFor();
+  await page.keyboard.press('Escape');
+  await home('Highlight colours', 'button').click();
+  await page.keyboard.press('Escape');
+  await home('Paste options', 'button').click();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+F1');
+  await page.keyboard.press('Control+F1');
+  await ribbon().getByRole('tab', { name: 'Layout' }).click();
+  await ribbon().getByRole('tab', { name: 'Home' }).click();
+  assert.deepEqual([(await placeOf()).operations, (await asked()).saves], [[], 0], 'looking is not writing');
+  const steps: unknown[] = [await runsOf()];
+  const kept = async () => { assert.deepEqual([await focused(), await at()], ['a', ['w', from, to]], 'the words still selected, and typing still goes to them'); steps.push(await runsOf()); };
+  await focus('w', from, to);
+  await home('Font').click();
+  await home('Font').fill('arial');
+  await page.keyboard.press('Enter');
+  await kept();
+  await home('Font size').click();
+  await home('Font size').fill('11,5');
+  await page.keyboard.press('Enter');
+  await kept();
+  // Words that are no size, and Escape, leave the size as it was.
+  for (const [typed, key] of [['onze', 'Enter'], ['20', 'Escape']] as const) {
+    await home('Font size').click();
+    await home('Font size').fill(typed);
+    await page.keyboard.press(key);
+    assert.deepEqual([await runsOf(), await home('Font size').inputValue()], [steps.at(-1), '11.5'], typed);
+  }
+  await focus('w', from, to);
+  await home('Underline', 'button').click();
+  await kept();
+  await home('Highlight: Yellow', 'button').click();
+  await kept();
+  assert.deepEqual(await runsOf(), [{ start: from, end: to, font: 'Arial', pt: 11.5, underline: true, highlight: 'yellow' }]);
+  assert.deepEqual([await home('Font').inputValue(), await home('Font size').inputValue(), await home('Underline', 'button').getAttribute('aria-pressed')], ['Arial', '11.5', 'true'], 'the values at the caret');
+  // In Word, and back.
+  const { exportDocx, importDocx } = await import('../../src/docx');
+  const back = (await importDocx((await exportDocx(await valueOf())).bytes)).document.blocks.find((item) => item.kind === 'text') as TextBlock;
+  assert.deepEqual([back.paragraphs, back.runs, back.layout?.[0]], [WORDS, [{ start: from, end: to, font: 'Arial', pt: 11.5, underline: true, highlight: 'yellow' }], { index: 0, before: 6, after: 12 }]);
+  // Each undo takes back one change.
+  const written = await valueOf();
+  await focus('w', from, to);
+  for (let step = steps.length - 2; step >= 0; step--) {
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await runsOf(), steps[step], `undo to step ${step}`);
+  }
+  // Opened again, it is the same.
+  await show({ a: { value: written, ribbon: true } });
+  assert.deepEqual(await runsOf(), steps.at(-1));
+  assert.equal(await field('w').locator('span', { hasText: 'ordre décroissant' }).last().evaluate((span) => getComputedStyle(span).fontFamily.split(',')[0].replace(/"/g, '')), 'Arial');
+});
+
+await check('Home: an Arabic paragraph made right to left and right aligned, then a cell and two paragraphs', async () => {
+  await show({ a: { value: writing(), ribbon: true } });
+  const arabic = WORDS[0].length + 1;
+  await focus('w', arabic + 3);
+  await home('Right to left', 'button').click();
+  await home('Align right', 'button').click();
+  assert.deepEqual([(await block('w')).layout, await focused(), await at()], [[{ index: 0, before: 6, after: 12 }, { index: 1, direction: 'rtl', align: 'right' }], 'a', ['w', arabic + 3, arabic + 3]]);
+  assert.equal(await page.locator('#a .najm-editor').first().evaluate((root) => getComputedStyle(root).direction), 'ltr', 'the tools stay as they were');
+  // Inside a cell: only its words.
+  await select({ blockId: 'grid', cell: { row: 1, column: 0 }, start: 0, end: 6 });
+  await home('Font size').click();
+  await home('Font size').fill('14');
+  await page.keyboard.press('Enter');
+  await home('Highlight: Yellow', 'button').click();
+  const cell = async () => (await block<TableBlock>('grid')).formats?.find((one) => one.row === 1 && one.column === 0)?.runs;
+  assert.deepEqual([await cell(), await at()], [[{ start: 0, end: 6, pt: 14, highlight: 'yellow' }], ['grid', '1:0', 0, 6]]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await cell(), [{ start: 0, end: 6, pt: 14 }]);
+  await page.keyboard.press('Control+z');
+  assert.equal(await cell(), undefined);
+  // Across two paragraphs, one step.
+  await select(range(['w', from], ['w', arabic + 3]));
+  await home('Bold', 'button').click();
+  assert.deepEqual(await runsOf(), [{ start: from, end: arabic + 3, bold: true }]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await runsOf(), []);
+});
+
+await check('Home: the three spacings and Automatic keep 6 pt before and 12 pt after, through undo, redo and Word', async () => {
+  await show({ a: { value: writing(), ribbon: true } });
+  await focus('w', 3);
+  const spacing = home('Line spacing');
+  const first = async () => (await block('w')).layout?.[0];
+  for (const value of ['compact', 'normal', 'airy'] as const) {
+    await spacing.selectOption(value);
+    assert.deepEqual(await first(), { index: 0, before: 6, after: 12, spacing: value });
+  }
+  await spacing.selectOption('');
+  assert.deepEqual(await first(), { index: 0, before: 6, after: 12 }, 'Automatic: the document’s own again');
+  await focus('w', 3);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await first(), { index: 0, before: 6, after: 12, spacing: 'airy' });
+  await page.keyboard.press('Control+y');
+  assert.deepEqual(await first(), { index: 0, before: 6, after: 12 });
+  await page.keyboard.press('Control+z');
+  const { exportDocx, importDocx } = await import('../../src/docx');
+  const back = (await importDocx((await exportDocx(await valueOf())).bytes)).document.blocks.find((item) => item.kind === 'text') as TextBlock;
+  assert.deepEqual(back.layout?.[0], { index: 0, before: 6, after: 12, spacing: 'airy' });
+});
+
+await check('Home: the painter, the font’s states, a bare caret, the clipboard, the fields’ widths and what folds first', async () => {
+  const fonts = { 'Times New Roman': 'serif', Arial: 'sans-serif' };
+  const value = doc([text('w', WORDS, { runs: [{ start: 0, end: 7, font: 'Lost Sans' }, { start: 8, end: 11, font: 'Arial', pt: 11.5 }] })]);
+  await show({ a: { value, ribbon: true, fonts } });
+  const state = async () => [await home('Font').inputValue(), await home('Font').evaluate((input) => input.closest('.ne-combo')!.getAttribute('data-state'))];
+  await focus('w', 3);
+  assert.deepEqual(await state(), ['Lost Sans', 'missing'], 'a font not offered here is said');
+  await focus('w', 9);
+  assert.deepEqual(await state(), ['Arial', 'set']);
+  await focus('w', 20);
+  assert.deepEqual([...(await state()), await home('Font size').evaluate((input) => input.closest('.ne-combo')!.getAttribute('data-state'))], ['Times New Roman', 'inherited', 'inherited'], 'the document’s own');
+  await focus('w', 0, 11);
+  assert.deepEqual([...(await state()), await home('Font').getAttribute('placeholder')], ['', 'mixed', '—']);
+  // Larger, from 11.5 points, is the next size in the list.
+  await focus('w', 8, 11);
+  await home('Larger text', 'button').click();
+  assert.deepEqual((await runsOf()).at(-1), { start: 8, end: 11, font: 'Arial', pt: 12 });
+  // At a bare caret, bold is for what is typed next.
+  await focus('w', WORDS[0].length);
+  await home('Bold', 'button').click();
+  assert.equal(await home('Bold', 'button').getAttribute('aria-pressed'), 'true');
+  await page.keyboard.type('!');
+  assert.deepEqual((await runsOf()).at(-1), { start: WORDS[0].length, end: WORDS[0].length + 1, bold: true });
+  // The painter: what « par » looks like, once, onto the word double-clicked.
+  await focus('w', 8, 11);
+  await home('Format painter', 'button').click();
+  assert.equal(await page.locator('#a .ne-sheet[data-painting]').count(), 1);
+  const word = (wanted: string) => field('w').evaluate((element, find) => {
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const at = node.textContent!.indexOf(find);
+      if (at < 0) continue;
+      const range = document.createRange(); range.setStart(node, at + 1); range.setEnd(node, at + 2);
+      const box = range.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+    }
+    throw new Error(find);
+  }, wanted);
+  const spot = await word('nombres');
+  await page.mouse.dblclick(spot.x, spot.y);
+  const nombres = WORDS[0].indexOf('nombres');
+  assert.deepEqual((await runsOf()).find((run) => run.start === nombres), { start: nombres, end: nombres + 'nombres'.length, font: 'Arial', pt: 12 });
+  assert.equal(await page.locator('#a .ne-sheet[data-painting]').count(), 0, 'once, then done');
+  // Copied and pasted by the buttons.
+  await focus('w', 0, 7);
+  await home('Copy', 'button').click();
+  await focus('w', WORDS[0].length + 1);
+  await home('Paste', 'button').click();
+  await page.waitForFunction(() => window.page.places.a.value.blocks[0].kind === 'text' && window.page.places.a.value.blocks[0].paragraphs.join('').includes('Classez!Classez') === false && window.page.places.a.value.blocks[0].paragraphs.join('\n').split('Classez').length === 3);
+  assert.equal(await focused(), 'a');
+  // The fields’ widths, two rows and no third, and what goes first for want of room.
+  const width = async (label: string) => Math.round((await home(label).evaluate((input) => input.closest('.ne-combo')!.getBoundingClientRect().width)));
+  const [font, size] = [await width('Font'), await width('Font size')];
+  assert.ok(font >= 140 && font <= 160 && size >= 48 && size <= 60, `${font} ${size}`);
+  const ORDER = ['Editing', 'Clipboard', 'Styles', 'Paragraph'];
+  let most = 0;
+  for (const wide of [1400, 1200, 1100, 1000, 950, 900, 850, 800]) {
+    await page.setViewportSize({ width: wide, height: 900 });
+    await settled(); await settled();
+    if (await ribbon().locator('select.ne-tab-list').count()) break;
+    const folded = (await ribbon().locator('.ne-group[data-folded] > button').allInnerTexts()).map((name) => name.trim());
+    assert.deepEqual([...folded].sort(), ORDER.slice(0, folded.length).sort(), `${wide}: the first to go are the first put away`);
+    most = Math.max(most, folded.length);
+    const rows = await ribbon().locator('.ne-panel .ne-group[role=group]').evaluateAll((groups) => Math.max(...groups.map((group) => new Set(Array.from(group.querySelectorAll('button, input, select'), (item) => Math.round(item.getBoundingClientRect().top))).size)));
+    assert.ok(rows <= 3, `${wide}: ${rows} rows of tools`);
+    assert.equal(await ribbon().locator('.ne-panel').evaluate((panel) => panel.scrollHeight <= panel.clientHeight + 1), true, `${wide}: no third row`);
+    for (const label of ['Font', 'Font size']) assert.equal(await home(label).isVisible(), true, `${wide}: ${label}`);
+    for (const label of ['Bold', 'Italic', 'Underline']) assert.equal(await home(label, 'button').isVisible(), true, `${wide}: ${label}`);
+  }
+  assert.ok(most >= 2, String(most));
+  await page.setViewportSize({ width: 1400, height: 1000 });
 });
 
 await check('filling its room: the tools and the status bar stay, the pages alone scroll, and the grips follow them', async () => {
