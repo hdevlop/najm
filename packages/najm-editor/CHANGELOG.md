@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+Margins dragged on the rulers (W5 of the editor plan, the third part of its
+rulers).
+
+- **The four margins are dragged at their edges**, left and right on the
+  horizontal ruler, top and bottom on any sheet of the vertical one, as in
+  Word. While it moves, a dotted guide crosses the pages and the size is said
+  in centimetres (« Gauche 3,5 cm »); millimetre by millimetre, by tenths
+  with Alt; never under nothing nor past a centimetre left to write in.
+  Escape gives it up. Let go, it is one `page` change and one step to undo,
+  as from Page setup, which stays the way by the keyboard. The left margin is
+  the sheet's left, whatever the language's direction. The words keep the
+  caret and the selection. Not in a read-only editor.
+
 The vertical ruler (W5 of the editor plan, the second part of its rulers).
 
 - **View › Ruler shows both rulers**, as in Word. The vertical one is a

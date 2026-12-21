@@ -3094,6 +3094,73 @@ await check('the vertical ruler: beside each sheet, its margins the sheet’s, a
   assert.equal((await block('t1')).paragraphs.join('\n')[3], 'Z');
 });
 
+await check('margins dragged on the rulers: a dotted guide and the size while it moves, one step to undo on letting go, Escape gives it up, never past the page; by the sheet’s side in an Arabic page; the caret kept', async () => {
+  const PX_MM = 96 / 25.4;
+  const marginsOf = async () => (await valueOf()).page.margins;
+  // The report's: 25 mm over and under, 20 mm at the sides.
+  const first = report().page.margins!;
+  assert.deepEqual(first, { top: 25, right: 20, bottom: 25, left: 20 });
+  /** A grip dragged by `by` pixels across or down; `then` before letting go. */
+  const drag = async (grip: ReturnType<typeof page.locator>, by: number, then?: () => Promise<void>) => {
+    const box = (await grip.boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    const across = (await grip.getAttribute('data-side'))!.match(/left|right/u);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(across ? x + by / 2 : x, across ? y : y + by / 2, { steps: 3 });
+    await page.mouse.move(across ? x + by : x, across ? y : y + by, { steps: 3 });
+    await then?.();
+    await page.mouse.up();
+    await settled();
+  };
+  await show({ a: { value: report(), ribbon: true, status: true, layout: 'fill', height: 640, ruler: true } });
+  await paged(6);
+  await focus('t1', 3);
+  const left = page.locator('#a .ne-ruler .ne-margin-grip[data-side=left]');
+  // 38 px right at 100 %: ten millimetres more, the size said on the way.
+  await drag(left, 10 * PX_MM, async () => {
+    assert.equal(await page.locator('#a .ne-guide').count(), 1);
+    assert.equal(await page.locator('#a .ne-guide-said').innerText(), 'Left 3.0 cm');
+  });
+  assert.equal(await page.locator('#a .ne-guide').count(), 0);
+  assert.deepEqual(await marginsOf(), { ...first, left: 30 });
+  // The caret is where it was.
+  await page.keyboard.type('Z');
+  assert.equal((await block('t1')).paragraphs.join('\n')[3], 'Z');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await marginsOf(), first, 'one step undoes it');
+  // Escape gives it up.
+  await drag(left, 20 * PX_MM, async () => { await page.keyboard.press('Escape'); });
+  assert.deepEqual(await marginsOf(), first);
+  // Never past a centimetre left to write in, nor under nothing.
+  await drag(left, 400 * PX_MM);
+  assert.equal((await marginsOf())!.left, 210 - 20 - 10);
+  await page.keyboard.press('Control+z');
+  await drag(left, -100 * PX_MM);
+  assert.equal((await marginsOf())!.left, 0);
+  await page.keyboard.press('Control+z');
+  // At 150 %, the bottom of the second sheet on the vertical ruler: up by ten millimetres.
+  await page.locator('#a .ne-zoom input[type=range]').fill('150');
+  await settled();
+  // Its foot brought into sight: the ruler follows the pages there.
+  await page.locator('#a .ne-desk').evaluate((desk) => {
+    const second = desk.querySelectorAll('.ne-bands .ne-edge')[1].getBoundingClientRect();
+    desk.scrollTop += second.bottom - desk.getBoundingClientRect().bottom + 150;
+  });
+  await page.waitForTimeout(50);
+  await drag(page.locator('#a .ne-vruler-page').nth(1).locator('.ne-margin-grip[data-side=bottom]'), -10 * PX_MM * 1.5);
+  assert.deepEqual(await marginsOf(), { ...first, bottom: 35 });
+  // An Arabic page: the grip at the sheet's right is its right margin, whichever way it is read.
+  await show({ a: { value: { ...report(), language: 'ar' }, ribbon: true, layout: 'fill', height: 640, ruler: true } });
+  await paged(6);
+  await drag(page.locator('#a .ne-ruler .ne-margin-grip[data-side=right]'), -10 * PX_MM);
+  assert.deepEqual(await marginsOf(), { ...first, right: 30 });
+  // Read only: nothing to drag.
+  await show({ a: { value: report(), readOnly: true, ruler: true, view: 'pages' } });
+  assert.equal(await page.locator('#a .ne-margin-grip').count(), 0);
+});
+
 await check('W4 review: one page fits under the ruler; every result of a search can be reached, the count is of them all', async () => {
   await show({ a: { value: report(), ribbon: true, status: true, layout: 'fill', height: 640 } });
   await paged(6);

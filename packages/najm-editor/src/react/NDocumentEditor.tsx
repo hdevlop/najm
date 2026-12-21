@@ -3,7 +3,7 @@ import type { Refusal } from '../commands/commands';
 import { directionOf } from '../document/direction';
 import { checkDocument } from '../document/check';
 import { DEFAULT_LIMITS, sameJson, type EditorHost } from '../document/host';
-import { pageGeometry, type EditorDocument, type TextStyle } from '../document/model';
+import { pageGeometry, type EditorDocument, type PageMargins, type TextStyle } from '../document/model';
 import { PX_MM } from '../page/sheet';
 import {
   caretAt, flowOf, isCellSelection, isGapSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, selectAll, stepSelection, type DocumentSelection, type RangeSelection,
@@ -326,6 +326,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     const at = id && !session.composing && readRange(field as HTMLElement);
     if (at) session.select(session.inField(id, at));
   }, [session]);
+  // A margin let go on a ruler: one change of the page, as Page setup makes it.
+  const setMargins = useCallback((margins: PageMargins) => { session.run({ type: 'page', page: { margins } }); }, [session]);
   const commands = useMemo<NDocumentEditorHandle>(() => {
     const now = <T,>(run: () => T) => { look(); return run(); };
     return detachable(session, {
@@ -758,9 +760,9 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
           if (root.current?.ownerDocument.defaultView?.matchMedia(NARROW_OUTLINE).matches) viewing.setOutline(false);
         }} />
       )}
-      {showRuler && paged && <VerticalRuler page={value.page} scale={scale} desk={desk} stamp={pages?.stamp} locale={locale} messages={messages} />}
+      {showRuler && paged && <VerticalRuler page={value.page} scale={scale} desk={desk} stamp={pages?.stamp} locale={locale} messages={messages} onMargins={readOnly ? undefined : setMargins} />}
       <div ref={desk} className="ne-desk" onDoubleClick={onDeskDoubleClick} {...copying}>
-        {showRuler && paged && <Ruler page={value.page} scale={scale} rightToLeft={directionOf(value.language) === 'rtl'} locale={locale} messages={messages} />}
+        {showRuler && paged && <Ruler page={value.page} scale={scale} rightToLeft={directionOf(value.language) === 'rtl'} locale={locale} messages={messages} desk={desk} onMargins={readOnly ? undefined : setMargins} />}
         {!readOnly && <RangeField session={session} paster={paster} label={said || messages.text} placed={session.placed} />}
         {/* Zoomed: the room it takes is the scaled one, centred once; what is scaled starts at its left and is turned from there, whatever the direction. */}
         <div className="ne-seen" data-scaled={paged && scale !== 1 ? '' : undefined} style={paged && scale !== 1 ? { width: sheetWidth * scale, height: tall * scale } : undefined}>

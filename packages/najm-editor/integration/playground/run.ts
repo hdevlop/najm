@@ -763,6 +763,33 @@ await check('rulers: Affichage › Règle shows both, the vertical one beside th
   await close();
 });
 
+await check('margins dragged: the left margin on the ruler, ten millimetres more, the pages laid out again, printed so, one step to undo', async () => {
+  const { page, noise, close } = await writing(1366, 768, 'fr', false);
+  await page.locator('.ne-ribbon').getByRole('tab', { name: 'Affichage', exact: true }).click();
+  await page.locator('.ne-ribbon .ne-panel').getByRole('button', { name: 'Règle', exact: true }).click();
+  const grip = page.locator('.ne-ruler .ne-margin-grip[data-side=left]');
+  const box = (await grip.boundingBox())!;
+  const left = async () => page.evaluate(() => getComputedStyle(document.querySelector('.ne-sheet')!).getPropertyValue('--ne-page-left').trim());
+  assert.equal(await left(), '25mm');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 10 * 96 / 25.4, box.y + box.height / 2, { steps: 5 });
+  assert.equal(await page.locator('.ne-guide-said').innerText(), 'Gauche 3,5 cm');
+  await page.mouse.up();
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.ne-sheet')!).getPropertyValue('--ne-page-left').trim() === '35mm', null, { timeout: 5000 });
+  await page.keyboard.press('Control+p');
+  const preview = page.getByRole('dialog', { name: 'Aperçu avant impression' });
+  await preview.getByRole('button', { name: 'Imprimer', exact: true }).waitFor({ timeout: 15_000 });
+  await preview.getByRole('button', { name: 'Imprimer', exact: true }).click();
+  await page.waitForFunction(() => (window as unknown as { sent?: string }).sent, null, { timeout: 20_000 });
+  assert.match(await page.evaluate(() => (window as unknown as { sent: string }).sent), /--ne-page-left:\s*35mm/u);
+  await page.locator('.ne-sheet').click();
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(() => getComputedStyle(document.querySelector('.ne-sheet')!).getPropertyValue('--ne-page-left').trim() === '25mm', null, { timeout: 5000 });
+  assert.deepEqual(noise, []);
+  await close();
+});
+
 await check('styles: Enter after a subtitle goes on in an instruction, typed in italics; after a title, in Normal', async () => {
   const { page, noise, close } = await writing(1366, 768, 'fr', false);
   const tile = (name: string) => page.locator('.ne-ribbon .ne-tiles').getByRole('button', { name, exact: true });

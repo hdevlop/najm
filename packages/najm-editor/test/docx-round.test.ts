@@ -12,6 +12,14 @@ const text = (paragraphs: string[], more: object = {}) => ({ id: 'p', kind: 'tex
 const french = (...blocks: EditorDocument['blocks']) => createDocument({ language: 'fr', blocks });
 
 describe('a document written to Word and read back', () => {
+  it('keeps margins dragged on the rulers, to the tenth of a millimetre', async () => {
+    for (const margins of [{ top: 25, right: 20, bottom: 35, left: 32.4 }, { top: 0, right: 0, bottom: 0, left: 180 }, { top: 12.7, right: 19.1, bottom: 41.3, left: 0.1 }]) {
+      const document = { ...french(text(['Lettre'])), page: { size: 'A4' as const, orientation: 'portrait' as const, margins } };
+      expect(checkDocument(document)).toEqual([]);
+      expect((await importDocx((await exportDocx(document)).bytes)).document.page.margins).toEqual(margins);
+    }
+  });
+
   it('looks the same, twice over, whatever is in it', async () => {
     const failed: unknown[] = [];
     for (let seed = 1; seed <= 400; seed++) {
