@@ -84,8 +84,24 @@ export interface CellParagraphLayout {
   lineSpacing?: LineSpacing;
   direction?: 'ltr' | 'rtl';
   list?: 'bullet' | 'number';
-  /** Steps in from the line's start, 1 to 6. */
+  /** Steps in from the line's start, 1 to 6, each `INDENT_STEP_PT`. `indentStart`, where it is said too, is the one drawn. */
   indent?: number;
+  /**
+   * Word's indents, said exactly: in points by twentieths (Word's own unit,
+   * its twips), each from its side of the writing width in the paragraph's
+   * direction. `indentStart` from the line's start (the left of a French
+   * line, the right of an Arabic one), `indentEnd` from its end; below zero,
+   * into the margin. From -1584 to 1584, as in Word. A whole step of `indent`
+   * is said as `indent`: the commands and Word's files give it that way.
+   */
+  indentStart?: number;
+  indentEnd?: number;
+  /**
+   * Where the first line begins, from `indentStart`: further in, or below
+   * zero out of it, Word's « Hanging ». In a list, its marker moves so, and
+   * its words begin where the other lines do, as in Word.
+   */
+  firstLine?: number;
   /** Room before and after, in points. */
   before?: number;
   after?: number;
@@ -171,6 +187,31 @@ export interface ExtensionBlock {
   /** The payload's own version, apart from the document's. */
   version: number;
   data: Json;
+}
+
+/** One step of `indent`, Word's 1.27 cm, in points. */
+export const INDENT_STEP_PT = 36;
+/** The most an indent length may say, in points, as Word's 55.88 cm. */
+export const INDENT_MOST_PT = 1584;
+
+/** A paragraph's indents as it is drawn, in points: `indentStart` over `indent`, none said zero. */
+export type ParagraphIndents = { start: number; end: number; firstLine: number };
+export function paragraphIndents({ indent, indentStart, indentEnd, firstLine }: Pick<CellParagraphLayout, 'indent' | 'indentStart' | 'indentEnd' | 'firstLine'>): ParagraphIndents {
+  return { start: indentStart ?? (indent ?? 0) * INDENT_STEP_PT, end: indentEnd ?? 0, firstLine: firstLine ?? 0 };
+}
+
+/**
+ * The fields that say indents of these lengths, in points, each kept to
+ * twentieths and to ±`INDENT_MOST_PT`: a whole step from 1 to 6 as `indent`,
+ * zero as nothing. Every field is there, undefined where it says nothing, so
+ * the result replaces what a paragraph had.
+ */
+export function indentFields({ start, end, firstLine }: ParagraphIndents): Pick<CellParagraphLayout, 'indent' | 'indentStart' | 'indentEnd' | 'firstLine'> {
+  const exact = (pt: number) => (Number.isFinite(pt) ? Math.min(INDENT_MOST_PT, Math.max(-INDENT_MOST_PT, Math.round(pt * 20) / 20)) || undefined : undefined);
+  const from = exact(start);
+  const steps = from === undefined ? 0 : from / INDENT_STEP_PT;
+  const step = Number.isInteger(steps) && steps >= 1 && steps <= 6;
+  return { indent: step ? steps : undefined, indentStart: step ? undefined : from, indentEnd: exact(end), firstLine: exact(firstLine) };
 }
 
 export const DEFAULT_MARGINS: Readonly<PageMargins> = { top: 25, right: 25, bottom: 25, left: 25 };

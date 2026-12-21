@@ -1,4 +1,4 @@
-import type { CellParagraphLayout, Highlight } from '../document/model';
+import { paragraphIndents, type CellParagraphLayout, type Highlight } from '../document/model';
 
 /** Each of Word's highlight colours, as Word draws it. */
 export const HIGHLIGHT_CSS: Readonly<Record<Highlight, string>> = {
@@ -24,6 +24,20 @@ export function spacingOfHeight(height: number): Pick<CellParagraphLayout, 'spac
 }
 /** One indent step, Word's: 1.27 cm. */
 export const INDENT_MM = 12.7;
+/**
+ * A paragraph's indents as CSS draws them, each on its side in the
+ * paragraph's direction: the start and end as margins, the first line as
+ * the words' indent, or in a list as the marker's place (`--ne-first`),
+ * its words beginning where its other lines do. None where none is said.
+ */
+export function indentCss(layout: Pick<CellParagraphLayout, 'indent' | 'indentStart' | 'indentEnd' | 'firstLine' | 'list'>) {
+  const { start, end, firstLine } = paragraphIndents(layout);
+  const pt = (value: number) => (value ? `${value}pt` : undefined);
+  return {
+    marginInlineStart: pt(start), marginInlineEnd: pt(end),
+    ...(layout.list ? { '--ne-first': pt(firstLine) } : { textIndent: pt(firstLine) }),
+  } as { marginInlineStart?: string; marginInlineEnd?: string; textIndent?: string; '--ne-first'?: string };
+}
 
 /** The colour names editors write in HTML. */
 const NAMES = {

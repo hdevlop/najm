@@ -3,7 +3,7 @@ import { HIGHLIGHT_CSS, SIZE_SCALE } from '../clipboard/look';
 import type { PictureChange, TableChange } from '../commands/objects';
 import { languageOf } from '../document/direction';
 import { isGapSelection, isTextSelection } from '../document/selection';
-import { DEFAULT_MARGINS, HIGHLIGHTS, type EditorDocument, type DocumentPage, type LineSpacing, type PageMargins, type ParagraphLayout } from '../document/model';
+import { DEFAULT_MARGINS, HIGHLIGHTS, paragraphIndents, type EditorDocument, type DocumentPage, type LineSpacing, type PageMargins, type ParagraphLayout } from '../document/model';
 import { SIZES, sameSize } from './PageDialog';
 import { heldStyle, PT_STEPS, toggledOn, type ParagraphStyle, type Toggle } from '../text/edit';
 import { ChoiceButton, ComboField, GridButton, MenuButton, PaletteButton, type ChoiceProps, type ComboProps, type GridProps, type MenuProps, type PaletteProps } from './controls';
@@ -251,7 +251,7 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
     bold: toggle('bold', <b>B</b>), italic: toggle('italic', <i>I</i>), underline: toggle('underline', <u>U</u>),
     strike: toggle('strike', <s>ab</s>), subscript: toggle('subscript', <span>x<sub>2</sub></span>), superscript: toggle('superscript', <span>x<sup>2</sup></span>),
     bullets: list('bullet', m.bullets, ICONS.bullets), numbers: list('number', m.numbers, ICONS.numbers),
-    outdent: button(m.outdent, ICONS.outdent, () => commands.format({ indent: -1 }), { enabled: Boolean(paragraph.indent), why: on ? m.noIndent : why, mirror: true }),
+    outdent: button(m.outdent, ICONS.outdent, () => commands.format({ indent: -1 }), { enabled: paragraphIndents(paragraph).start > 0, why: on ? m.noIndent : why, mirror: true }),
     indent: button(m.indent, ICONS.indent, () => commands.format({ indent: 1 }), { mirror: true }),
     alignLeft: align('left', m.alignLeft), alignCenter: align('center', m.alignCenter), alignRight: align('right', m.alignRight), justify: align('justify', m.justify),
     leftToRight: direction('ltr', m.leftToRight), rightToLeft: direction('rtl', m.rightToLeft),

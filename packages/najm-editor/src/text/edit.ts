@@ -1,4 +1,4 @@
-import { TEXT_SIZES, type Highlight, type ParagraphLayout, type TextBlock, type TextRun, type TextStyle } from '../document/model';
+import { INDENT_STEP_PT, TEXT_SIZES, indentFields, paragraphIndents, type Highlight, type ParagraphLayout, type TextBlock, type TextRun, type TextStyle } from '../document/model';
 import { caretStop, paragraphsOf, textOf } from '../document/text';
 
 export type TextRange = { start: number; end: number };
@@ -14,7 +14,7 @@ export type TextCommand =
   | { font: string | null }
   | { color: string | null }
   | { highlight: Highlight | null }
-  /** The words lose their formatting; their paragraphs their heading, alignment, indent and spacing. */
+  /** The words lose their formatting; their paragraphs their heading, alignment, indents and spacing. */
   | { clear: true }
   /** The words take exactly this formatting, as a format painter gives it: what it does not say, they lose. */
   | { style: TextStyle }
@@ -31,9 +31,16 @@ export type TextCommand =
    * set go, and this one's are set; the rest, the writer's, stay.
    */
   | { preset: StylePreset; among?: readonly StylePreset[] }
-  /** The paragraphs one step further in, or back. */
+  /**
+   * The paragraphs one step further in, or back: their start indent to the
+   * next whole step of `INDENT_STEP_PT`, as Word's buttons, from 0 to 6.
+   */
   | { indent: -1 | 1 }
-  /** Set on every paragraph reached; undefined takes a field away. */
+  /**
+   * Set on every paragraph reached; undefined takes a field away. An indent
+   * length said takes the place of `indent`, and the other way round; a whole
+   * step comes out as `indent`, a zero as nothing (`indentFields`).
+   */
   | { paragraph: Omit<ParagraphLayout, 'annotations'> };
 
 export type StyleKey = keyof TextStyle;
@@ -64,10 +71,19 @@ export type TextState = {
 
 const STYLE_KEYS = ['bold', 'italic', 'underline', 'strike', 'script', 'size', 'pt', 'font', 'color', 'highlight'] as const;
 /** What clearing takes from a paragraph: its look, never its list, direction, page break or annotations. */
-const PARAGRAPH_LOOK = ['title', 'align', 'spacing', 'lineSpacing', 'indent', 'before', 'after'] as const;
+const PARAGRAPH_LOOK = ['title', 'align', 'spacing', 'lineSpacing', 'indent', 'indentStart', 'indentEnd', 'firstLine', 'before', 'after'] as const;
+const INDENT_KEYS = ['indent', 'indentStart', 'indentEnd', 'firstLine'] as const;
 /** Word's sizes, the steps an exact size goes through. */
 export const PT_STEPS = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72] as const;
 const INDENT_MOST = 6;
+
+/** A paragraph's start indent at the next whole step, further in or back, Word's way; nothing past the first or the last step. */
+function steppedIndent(now: ParagraphLayout, by: -1 | 1): ParagraphLayout {
+  const steps = paragraphIndents(now).start / INDENT_STEP_PT;
+  if (by > 0 ? steps >= INDENT_MOST - 1e-9 : steps <= 1e-9) return {};
+  const to = Math.min(INDENT_MOST, Math.max(0, by > 0 ? Math.floor(steps + 1e-9) + 1 : Math.ceil(steps - 1e-9) - 1));
+  return { indent: to || undefined, indentStart: undefined };
+}
 
 type CharacterCommand = Exclude<TextCommand, { indent: unknown } | { paragraph: unknown } | { preset: unknown }>;
 /** A command on the words themselves: with no selection, the next words typed take it. */
@@ -291,11 +307,14 @@ export function formatText(block: TextBlock, range: TextRange, command: TextComm
       const change: ParagraphLayout = 'paragraph' in command ? command.paragraph
         // Only what the style says: the rest of the paragraph's layout stays.
         : 'preset' in command ? (command.among ? restyledLayout(now, command.preset, had ?? hadStyle(command.among, now, wordsOf(index))) : command.preset.paragraph ?? {})
-        : 'indent' in command ? { indent: Math.min(INDENT_MOST, Math.max(0, (now.indent ?? 0) + command.indent)) || undefined }
+        : 'indent' in command ? steppedIndent(now, command.indent)
           : Object.fromEntries(PARAGRAPH_LOOK.map((key) => [key, undefined]));
       // A line height is said one way: a step said takes the exact one away, and the other way round.
       const one = 'lineSpacing' in change && change.lineSpacing ? { spacing: undefined } : 'spacing' in change && change.spacing ? { lineSpacing: undefined } : {};
-      const next = said({ ...now, ...change, ...one });
+      // So is the start indent; and indents a command touches are said as `indentFields` says them.
+      const start = change.indentStart !== undefined ? { indent: undefined } : change.indent !== undefined ? { indentStart: undefined } : {};
+      let next = said({ ...now, ...change, ...one, ...start });
+      if (INDENT_KEYS.some((key) => Object.hasOwn(change, key))) next = said({ ...next, ...indentFields(paragraphIndents(next)) });
       if (Object.keys(next).length) layouts.set(index, next);
       else layouts.delete(index);
     }

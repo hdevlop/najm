@@ -27,10 +27,10 @@ export type WordParagraph = {
   lines?: number; exact?: number;
   /** In points. */
   before?: number; after?: number;
-  /** A list of the file's (`Writer.list`), and what its paragraphs are set in by. */
-  list?: { id: number; left: number };
-  /** Set in from the line's start, in twips. */
-  indent?: number;
+  /** A list of the file's (`Writer.list`), what its paragraphs are set in by, and where its marker stands from there. */
+  list?: { id: number; left: number; first: number };
+  /** In twips, on the sides of the paragraph's direction: from the line's start, from its end; its first line from the start (a list's marker, from where the list puts it). */
+  indent?: number; end?: number; first?: number;
 };
 export type WordCell = { paragraphs: WordParagraph[]; width: number; span: number; vMerge?: 'restart' | 'continue'; shading?: string };
 export type WordTable = { rows: WordCell[][]; widths: number[]; heights?: readonly (number | null)[]; borders: NonNullable<TableBlock['borders']>; header: boolean; rtl: boolean };
@@ -64,7 +64,7 @@ export class Writer {
 
   picture(picture: WordPicture) { return this.pictures.push(picture) - 1; }
   /** A list's paragraphs are set in by the width of so many letters, closer in a cell. */
-  list(bullet: boolean, start = 1, cell = false) { const kind = (cell ? 2 : 0) + (bullet ? 1 : 0); return { id: this.lists.push({ kind, start }), left: this.levels[kind].left }; }
+  list(bullet: boolean, start = 1, cell = false) { const kind = (cell ? 2 : 0) + (bullet ? 1 : 0); return { id: this.lists.push({ kind, start }), left: this.levels[kind].left, first: -this.levels[kind].hanging }; }
   private get levels() {
     const em = (half: number, value: number) => twips((half / 2) * POINT_MM * value);
     return (['text', 'cell'] as const).flatMap((place) => [0, 1].map(() => ({ left: em(this.halves[place], LIST_EM[place].left), hanging: em(this.halves[place], LIST_EM[place].hanging) })));
@@ -91,7 +91,7 @@ export class Writer {
       + `</pic:pic></a:graphicData></a:graphic></wp:${wrap ? 'anchor' : 'inline'}></w:drawing></w:r>`;
   }
 
-  private paragraphXml({ runs, rtl, align, style, pageBreakBefore, keepNext, line, lines: said, exact, before, after, list, indent }: WordParagraph) {
+  private paragraphXml({ runs, rtl, align, style, pageBreakBefore, keepNext, line, lines: said, exact, before, after, list, indent, end, first }: WordParagraph) {
     let props = style ? `<w:pStyle w:val="${style}"/>` : '';
     if (keepNext) props += '<w:keepNext/>';
     if (pageBreakBefore) props += '<w:pageBreakBefore/>';
@@ -104,7 +104,13 @@ export class Writer {
           : line === undefined ? '' : `w:line="${line === 'single' ? 240 : lines(line)}" w:lineRule="auto"`,
     ].filter(Boolean).join(' ');
     if (spacing) props += `<w:spacing ${spacing}/>`;
-    if (indent) props += `<w:ind w:left="${indent + (list?.left ?? 0)}"/>`;
+    // In a paragraph from the right, Word's « left » and « right » are its start and its end, as `w:start` and `w:end` say.
+    const hanging = first ? (list?.first ?? 0) + first : 0;
+    const ind = [
+      indent ? `w:left="${indent + (list?.left ?? 0)}"` : '', end ? `w:right="${end}"` : '',
+      !first ? '' : hanging < 0 ? `w:hanging="${-hanging}"` : `w:firstLine="${hanging}"`,
+    ].filter(Boolean).join(' ');
+    if (ind) props += `<w:ind ${ind}/>`;
     if (align) {
       // In a paragraph from the right, Word's « left » is its start: the right of the page.
       const side = align === 'justify' ? 'both' : rtl && align !== 'center' ? (align === 'left' ? 'right' : 'left') : align;

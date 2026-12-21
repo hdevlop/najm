@@ -4,7 +4,7 @@ import type { Block, CellPicture, ImageBlock, TableBlock, TextBlock, TextStyle }
 import { textOf } from '../document/text';
 import { cellText, type CellPlace } from '../text/cells';
 import { textPieces, type TextFragment } from '../text/edit';
-import { HIGHLIGHT_CSS, INDENT_MM, SIZE_SCALE, lineHeightOf } from './look';
+import { HIGHLIGHT_CSS, SIZE_SCALE, indentCss, lineHeightOf } from './look';
 
 /** What a copy gives other programs: plain words, and HTML that Word, a mail or another editor reads. */
 export interface ClipboardText { plain: string; html: string }
@@ -31,7 +31,8 @@ function textHtml(fragment: TextFragment, usual: number): string {
   let list: string | undefined;
   let html = '';
   fragment.paragraphs.forEach((paragraph, index) => {
-    const { list: kind, title, direction, align, indent, before, after, spacing, lineSpacing } = layouts.get(index) ?? { index };
+    const layout = layouts.get(index) ?? { index };
+    const { list: kind, title, direction, align, before, after, spacing, lineSpacing } = layout;
     const words = textPieces(fragment, { start, end: start + paragraph.length })
       .map((piece) => {
         const span = `<span${spanStyle(piece, usual)}>${escaped(value.slice(piece.start, piece.end)).replaceAll('\u2028', '<br>')}</span>`;
@@ -43,8 +44,10 @@ function textHtml(fragment: TextFragment, usual: number): string {
     if (list !== wanted) html += `${list ? `</${list}>` : ''}${wanted ? `<${wanted}>` : ''}`;
     list = wanted;
     const tag = wanted ? 'li' : title ? 'h2' : 'p';
+    // A list's items are set in by the list that holds them.
+    const indents = wanted ? {} : indentCss(layout);
     html += `<${tag} dir="${direction ?? 'auto'}"${css({
-      'text-align': align, 'margin-inline-start': indent && !wanted ? `${indent * INDENT_MM}mm` : undefined,
+      'text-align': align, 'margin-inline-start': indents.marginInlineStart, 'margin-inline-end': indents.marginInlineEnd, 'text-indent': indents.textIndent,
       'margin-top': before ? `${before}pt` : undefined, 'margin-bottom': after ? `${after}pt` : undefined, 'line-height': ((height) => (height === undefined ? undefined : `${height}`))(lineHeightOf({ spacing, lineSpacing })),
     })}>${words || '<br>'}</${tag}>`;
   });
