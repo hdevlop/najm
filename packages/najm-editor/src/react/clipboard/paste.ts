@@ -9,6 +9,7 @@ import { sameSelection } from '../../history/history';
 import { plainText } from '../../text/edit';
 import { directionOf } from '../../document/direction';
 import type { EditorSession } from '../session';
+import { lookOf, withDestinationLook } from './merge';
 import { COPY_MARK, readHtml, type PasteNotice, type ReadPaste } from './html';
 import { PIXEL_MM, embeddedPicture, preparePicture, type PastedPicture } from './pictures';
 
@@ -75,6 +76,8 @@ export class Paster {
   asking: { notices: readonly PasteNotice[]; answer: (yes: boolean) => void } | null = null;
   /** Ctrl+Shift+V: the words alone, whatever else is there. */
   plain = false;
+  /** « Use the destination's formatting »: the words keep their emphasis and take the caret's font, size and colour. Once. */
+  merge = false;
   /** What the host stored for this editor, until it is told that nothing holds it. */
   private readonly stored = new Set<string>();
   private going: { document: EditorDocument; generation: number; stopped: boolean } | null = null;
@@ -135,8 +138,12 @@ export class Paster {
   }
 
   paste(data: DataTransfer, at: DocumentSelection | null) {
-    const { session, plain: plainOnly } = this;
+    const { session, plain: plainOnly, merge } = this;
     this.plain = false;
+    this.merge = false;
+    // Where it goes, as it is now: its words' font, size and colour.
+    const look = merge ? lookOf(session.state().text?.style ?? {}) : null;
+    const shaped = (content: DocumentContent) => (look ? withDestinationLook(content, look) : content);
     this.cancel();
     if (session.options.readOnly) return;
     const [plain, html, rtf] = ['text/plain', 'text/html', 'text/rtf'].map((type) => data.getData(type));
@@ -148,7 +155,7 @@ export class Paster {
     }
     const own = copyNamed(html, plain);
     if (own) {
-      const result = session.result({ type: 'insertContent', content: own }, at);
+      const result = session.result({ type: 'insertContent', content: shaped(own) }, at);
       // Copied from an editor of another host: blocks or pictures this one does not know are read as any program's.
       if (result.status !== 'refused' || (result.reason !== 'locked' && result.reason !== 'invalid')) { session.commit(result); return; }
     }
@@ -163,8 +170,8 @@ export class Paster {
       tableRows: limits.tableRows, tableColumns: limits.tableColumns, paragraphs: limits.paragraphs,
     });
     if (!read.content) session.refuse({ reason: read.notices.includes('objects') ? 'unreadable' : 'empty', problems: [] });
-    else if (!read.pictures.length && !read.notices.length) session.run({ type: 'insertContent', content: read.content }, at);
-    else void this.finish(read, at, limits.assetCharacters);
+    else if (!read.pictures.length && !read.notices.length) session.run({ type: 'insertContent', content: shaped(read.content) }, at);
+    else void this.finish({ ...read, content: shaped(read.content) }, at, limits.assetCharacters);
   }
 
   private async finish(read: ReadPaste, at: DocumentSelection | null, assetCharacters: number) {

@@ -20,8 +20,8 @@ export interface EditorCommands {
   resize: (by: { width?: 1 | -1; height?: 1 | -1 }) => boolean;
   /** A picture's file put after what is selected, or in the cell. False when it cannot be read or put there. */
   insertPicture: (file: Blob) => Promise<boolean>;
-  /** Asks for a new table's size, a picture's file, the part of the picture selected to keep, or how the pages are. */
-  open: (what: 'table' | 'picture' | 'crop' | 'page') => void;
+  /** Asks for a new table's size, a picture's file, the part of the picture selected to keep, or how the pages are; or lists the keys. */
+  open: (what: 'table' | 'picture' | 'crop' | 'page' | 'keys') => void;
   /** The browser's printer window, after asking when something will not be on paper as it should. False when nothing was sent to it. */
   print: () => Promise<boolean>;
   /** Opens the search, or shows what it finds next; with `replace`, the words to put in too. */
@@ -29,8 +29,12 @@ export interface EditorCommands {
   /** What is selected, to the clipboard: as Ctrl+C and Ctrl+X. False when the browser would not. */
   copy: () => boolean;
   cut: () => boolean;
-  /** The clipboard, where the selection is, as Ctrl+V; `plain`: its words only. False when the browser does not let the page read it: the editor says to press Ctrl+V. */
-  paste: (options?: { plain?: boolean }) => Promise<boolean>;
+  /**
+   * The clipboard, where the selection is, as Ctrl+V; `plain`: its words only; `merge`: its words keep their
+   * emphasis, lists and direction, and take the font, size and colour of where they go. False when the browser
+   * does not let the page read it: the editor says to press Ctrl+V.
+   */
+  paste: (options?: { plain?: boolean; merge?: boolean }) => Promise<boolean>;
 }
 
 /** The editor's small bar. A host may draw its own from the same state and commands. `own`: tools of the host's blocks. */
@@ -48,7 +52,7 @@ export function Toolbar({ state, commands, messages: m, page, find, print, own =
       {span(t.alignLeft, t.alignCenter, t.alignRight, t.justify)}
       {span(t.leftToRight, t.rightToLeft)}
       {span(t.spacing)}
-      {span(t.insertTable, t.insertPicture)}
+      {span(t.tableDialog, t.insertPicture)}
       {span(t.selectMore, find && t.find)}
       {span(t.pageSetup, print && t.print)}
       {own.length > 0 && span(...own)}

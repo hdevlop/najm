@@ -5,7 +5,7 @@ import { languageOf } from '../document/direction';
 import { isGapSelection, isTextSelection } from '../document/selection';
 import { HIGHLIGHTS, type EditorDocument, type DocumentPage } from '../document/model';
 import { PT_STEPS, type StylePreset } from '../text/edit';
-import { ComboField, MenuButton, PaletteButton, type ComboProps, type MenuProps, type PaletteProps } from './controls';
+import { ComboField, GridButton, MenuButton, PaletteButton, type ComboProps, type GridProps, type MenuProps, type PaletteProps } from './controls';
 import { ICONS } from './icons';
 import { SHADES, TEXT_COLORS, type EditorMessages } from './messages';
 import { fontFamily, type FontStacks } from './TextContent';
@@ -19,6 +19,8 @@ export type ToolItem =
   | ({ kind: 'combo' } & ComboProps)
   | ({ kind: 'palette' } & PaletteProps)
   | ({ kind: 'menu' } & MenuProps)
+  /** A table's size, chosen on a grid. */
+  | ({ kind: 'grid' } & GridProps)
   /** Styles of paragraph, each drawn as it looks: as tall as the two rows of a ribbon. */
   | { kind: 'tiles'; label: string; tiles: readonly { key: string; label: string; style?: CSSProperties; pressed: boolean; run: () => void }[]; enabled?: boolean }
   | { kind: 'select'; label: string; value: string; options: readonly { value: string; label: string; style?: CSSProperties }[]; onChange: (value: string) => void; enabled?: boolean }
@@ -30,6 +32,7 @@ export function ToolControl({ item }: { item: ToolItem }) {
   if (item.kind === 'combo') return <ComboField {...item} />;
   if (item.kind === 'palette') return <PaletteButton {...item} />;
   if (item.kind === 'menu') return <MenuButton {...item} />;
+  if (item.kind === 'grid') return <GridButton {...item} />;
   if (item.kind === 'tiles') {
     return (
       <span className="ne-tiles" role="group" aria-label={item.label}>
@@ -73,6 +76,8 @@ export interface HomeSetup {
   paint: (keep: boolean) => void;
   /** The words have the keyboard again, their selection as it was. */
   back: () => void;
+  /** The most rows and columns a table may have. */
+  limits?: { tableRows: number; tableColumns: number };
 }
 /** Offered when the host names none. */
 export const DEFAULT_FONTS = ['Times New Roman', 'Arial', 'Calibri', 'Cambria', 'Georgia', 'Verdana', 'Courier New'] as const;
@@ -90,7 +95,7 @@ export function readPt(text: string): number | null {
   const value = half(Number(`${found[1]}.${found[2] ?? 0}`));
   return value >= 1 && value <= MOST_PT ? value : null;
 }
-const SHORTCUT = { undo: 'Ctrl+Z', redo: 'Ctrl+Y', bold: 'Ctrl+B', italic: 'Ctrl+I', underline: 'Ctrl+U', larger: 'Ctrl+]', smaller: 'Ctrl+[', find: 'Ctrl+F', replace: 'Ctrl+H', cut: 'Ctrl+X', copy: 'Ctrl+C', paste: 'Ctrl+V', print: 'Ctrl+P' } as const;
+const SHORTCUT = { undo: 'Ctrl+Z', redo: 'Ctrl+Y', bold: 'Ctrl+B', italic: 'Ctrl+I', underline: 'Ctrl+U', larger: 'Ctrl+]', smaller: 'Ctrl+[', find: 'Ctrl+F', replace: 'Ctrl+H', cut: 'Ctrl+X', copy: 'Ctrl+C', paste: 'Ctrl+V', print: 'Ctrl+P', keys: 'Ctrl+/' } as const;
 export const BUILT_IN_STYLES = (m: EditorMessages): NamedStyle[] => [
   { key: 'normal', label: m.normalStyle, preset: { paragraph: { title: undefined } } },
   { key: 'title', label: m.title, preset: { paragraph: { title: true } }, preview: { fontWeight: 700, fontSize: '1.2em' } },
@@ -167,7 +172,11 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
     paste: {
       kind: 'menu', label: m.paste, optionsLabel: m.pasteOptions, icon: ICONS.paste, keys: SHORTCUT.paste, enabled: Boolean(selection) && !state.readOnly,
       run: () => { void commands.paste(); },
-      items: [{ label: m.pasteKeep, run: () => { void commands.paste(); } }, { label: m.pasteText, run: () => { void commands.paste({ plain: true }); } }],
+      items: [
+        { label: m.pasteKeep, run: () => { void commands.paste(); } },
+        { label: m.pasteMerge, run: () => { void commands.paste({ merge: true }); } },
+        { label: m.pasteText, run: () => { void commands.paste({ plain: true }); } },
+      ],
     } satisfies ToolItem as ToolItem,
     cut: button(m.cut, ICONS.cut, () => { commands.cut(); }, { enabled: ranged && !state.readOnly, keys: SHORTCUT.cut, why: undefined }),
     copy: button(m.copy, ICONS.copy, () => { commands.copy(); }, { enabled: ranged, keys: SHORTCUT.copy, why: undefined }),
@@ -190,12 +199,20 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
       options: [{ value: '', label: m.spacingAuto }, { value: 'compact', label: m.compact }, { value: 'normal', label: m.normal }, { value: 'airy', label: m.airy }],
       onChange: (value) => commands.format({ paragraph: { spacing: (value || undefined) as typeof paragraph.spacing } }),
     } satisfies ToolItem as ToolItem,
-    insertTable: button(m.insertTable, ICONS.table, () => commands.open('table'), { enabled: Boolean(selection) && !state.table }),
+    insertTable: {
+      kind: 'grid', label: m.table, icon: ICONS.table, enabled: Boolean(selection) && !state.table && !state.readOnly,
+      rows: Math.min(8, home?.limits?.tableRows ?? 8), columns: Math.min(10, home?.limits?.tableColumns ?? 10),
+      sized: (rows, columns) => m.tableSize.replace('{columns}', String(columns)).replace('{rows}', String(rows)),
+      insert: (rows, columns) => { commands.run({ type: 'insertTable', rows, columns, header: false }); },
+      more: { label: m.insertTableMore, run: () => commands.open('table') },
+    } satisfies ToolItem as ToolItem,
+    tableDialog: button(m.insertTable, ICONS.table, () => commands.open('table'), { enabled: Boolean(selection) && !state.table }),
     insertPicture: button(m.insertPicture, ICONS.picture, () => commands.open('picture'), { enabled: Boolean(selection) }),
     pageBreak: button(m.pageBreak, ICONS.pageBreak, () => { commands.run({ type: 'breakPage' }); }, { enabled: Boolean(selection) && !state.table && !state.picture }),
     selectMore: button(m.selectMore, ICONS.more, commands.selectMore, { enabled: Boolean(selection) }),
     find: button(m.find, ICONS.find, () => commands.find(), { enabled: true, keys: SHORTCUT.find }),
     replace: button(m.replace, ICONS.replace, () => commands.find({ replace: true }), { enabled: !state.readOnly, keys: SHORTCUT.replace }),
+    keysHelp: button(m.keyboardHelp, ICONS.keyboard, () => commands.open('keys'), { enabled: true, keys: SHORTCUT.keys }),
     pageSetup: button(m.pageSetup, ICONS.page, () => commands.open('page'), { enabled: true }),
     portrait: side('portrait', m.portrait, ICONS.portrait), landscape: side('landscape', m.landscape, ICONS.landscape),
     print: button(m.print, ICONS.print, () => void commands.print(), { enabled: true, keys: SHORTCUT.print }),

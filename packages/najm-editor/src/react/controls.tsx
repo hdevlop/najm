@@ -6,9 +6,11 @@ import { ICONS } from './icons';
  * bar it is in cuts it off. A press elsewhere closes it; so does Escape, the
  * focus going back to what opened it.
  */
-function Floating({ anchor, onClose, className, children, ...rest }: {
+export function Floating({ anchor, onClose, className, children, focus, ...rest }: {
   anchor: HTMLElement; onClose: (back: boolean) => void; className: string; children: ReactNode; role?: string; id?: string; 'aria-label'?: string;
   onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void;
+  /** What in it has the keyboard once it is shown: hidden while it is placed, nothing in it can have it before. */
+  focus?: string;
 }) {
   const own = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<CSSProperties>({ visibility: 'hidden' });
@@ -18,6 +20,10 @@ function Floating({ anchor, onClose, className, children, ...rest }: {
     const rightToLeft = getComputedStyle(anchor).direction === 'rtl';
     setPlace(rightToLeft ? { top: box.bottom + 2, right: Math.max(4, view - box.right) } : { top: box.bottom + 2, left: Math.max(4, Math.min(box.left, view - 4 - (own.current?.offsetWidth ?? 0))) });
   }, [anchor]);
+  // In the same step as it is shown: a key pressed at once goes to it, not past it.
+  useLayoutEffect(() => {
+    if (focus && place.visibility !== 'hidden') own.current?.querySelector<HTMLElement>(focus)?.focus();
+  }, [place]);
   useEffect(() => {
     const doc = anchor.ownerDocument;
     const away = (event: PointerEvent) => { if (!(event.target instanceof Node && (own.current?.contains(event.target) || anchor.contains(event.target)))) onClose(false); };
@@ -137,7 +143,6 @@ export function PaletteButton({ label, optionsLabel, icon, swatches, none, first
   const grid = useRef<HTMLDivElement>(null);
   const [current, setCurrent] = useState(first);
   const [open, setOpen] = useState<{ keys: boolean } | null>(null);
-  useEffect(() => { if (open?.keys) grid.current?.querySelector<HTMLElement>('button')?.focus(); }, [open]);
   const pick = (swatch: Swatch) => { setCurrent(swatch); setOpen(null); apply(swatch.value); };
   const onGridKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const all = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('button'));
@@ -165,7 +170,7 @@ export function PaletteButton({ label, optionsLabel, icon, swatches, none, first
       <button ref={arrow} type="button" className="ne-arrow" aria-label={optionsLabel} title={optionsLabel} aria-haspopup="true" aria-expanded={Boolean(open)} disabled={!enabled}
         onMouseDown={(event) => event.preventDefault()} onClick={(event) => setOpen(open ? null : { keys: event.detail === 0 })}>{ICONS.caret}</button>
       {open && arrow.current && (
-        <Floating anchor={arrow.current} className="ne-palette" role="group" aria-label={optionsLabel} onClose={(back) => { setOpen(null); if (back) arrow.current?.focus(); }}>
+        <Floating anchor={arrow.current} className="ne-palette" role="group" aria-label={optionsLabel} focus={open.keys ? 'button' : undefined} onClose={(back) => { setOpen(null); if (back) arrow.current?.focus(); }}>
           <div ref={grid} onKeyDown={onGridKey}>
             <div className="ne-swatches" style={{ gridTemplateColumns: `repeat(${columns}, auto)` }}>{swatches.map(tile)}</div>
             <button type="button" className="ne-none" onMouseDown={(event) => event.preventDefault()} onClick={() => pick(none)}>{none.label}</button>
@@ -186,7 +191,6 @@ export function MenuButton({ label, optionsLabel, icon, run, enabled = true, key
   const arrow = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState<{ keys: boolean } | null>(null);
-  useEffect(() => { if (open?.keys) menu.current?.querySelector<HTMLElement>('[role=menuitem]')?.focus(); }, [open]);
   const onMenuKey = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
     event.preventDefault();
@@ -203,12 +207,79 @@ export function MenuButton({ label, optionsLabel, icon, run, enabled = true, key
       <button ref={arrow} type="button" className="ne-arrow" aria-label={optionsLabel} title={optionsLabel} aria-haspopup="menu" aria-expanded={Boolean(open)} disabled={!enabled}
         onMouseDown={(event) => event.preventDefault()} onClick={(event) => setOpen(open ? null : { keys: event.detail === 0 })}>{ICONS.caret}</button>
       {open && arrow.current && (
-        <Floating anchor={arrow.current} className="ne-menu" role="menu" aria-label={optionsLabel} onClose={(back) => { setOpen(null); if (back) arrow.current?.focus(); }}>
+        <Floating anchor={arrow.current} className="ne-menu" role="menu" aria-label={optionsLabel} focus={open.keys ? '[role=menuitem]' : undefined} onClose={(back) => { setOpen(null); if (back) arrow.current?.focus(); }}>
           <div ref={menu} onKeyDown={onMenuKey}>
             {items.map((item) => (
               <button key={item.label} type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => { setOpen(null); item.run(); }}>{item.label}</button>
             ))}
           </div>
+        </Floating>
+      )}
+    </span>
+  );
+}
+
+export interface GridProps {
+  label: string; icon: ReactNode; enabled?: boolean;
+  /** How many rows and columns the grid offers; more through `more`. */
+  rows: number; columns: number;
+  /** Says a size chosen: « 3 × 4 » with `{columns}` and `{rows}`. */
+  sized: (rows: number, columns: number) => string;
+  insert: (rows: number, columns: number) => void;
+  /** The dialog for a size the grid does not reach, or to type it. */
+  more: { label: string; run: () => void };
+}
+
+/**
+ * A table's size chosen as in Word: a grid where the pointer, or the arrows,
+ * stretch it from its first cell, its size said as it changes; a click or
+ * Enter puts it in. The dialog for any other size is under it.
+ */
+export function GridButton({ label, icon, enabled = true, rows, columns, sized, insert, more }: GridProps) {
+  const button = useRef<HTMLButtonElement>(null);
+  const grid = useRef<HTMLDivElement>(null);
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState({ rows: 0, columns: 0 });
+  const id = useId();
+  const done = (run: () => void) => { setOpen(false); run(); };
+  const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const forward = getComputedStyle(event.currentTarget).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
+    const back = forward === 'ArrowRight' ? 'ArrowLeft' : 'ArrowRight';
+    const step = { ArrowDown: [1, 0], ArrowUp: [-1, 0], [forward]: [0, 1], [back]: [0, -1] }[event.key];
+    if (step) {
+      event.preventDefault();
+      setAt((now) => ({ rows: Math.min(rows, Math.max(1, now.rows + step[0])), columns: Math.min(columns, Math.max(1, now.columns + step[1])) }));
+    } else if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      if (at.rows && at.columns) done(() => insert(at.rows, at.columns));
+    } else if (event.key === 'Tab') {
+      // On to the dialog's item, and back.
+      event.preventDefault();
+      grid.current?.parentElement?.querySelector<HTMLElement>('[role=menuitem]')?.focus();
+    }
+  };
+  const said = at.rows && at.columns ? sized(at.rows, at.columns) : label;
+  return (
+    <span className="ne-split">
+      <button ref={button} type="button" data-wide="" aria-label={label} title={label} aria-haspopup="dialog" aria-expanded={open} disabled={!enabled}
+        onMouseDown={(event) => event.preventDefault()} onClick={() => { setAt({ rows: 1, columns: 1 }); setOpen(!open); }}>
+        {icon}<span>{label}</span>{ICONS.caret}
+      </button>
+      {open && button.current && (
+        <Floating anchor={button.current} className="ne-menu ne-grid-menu" role="dialog" aria-label={label} focus=".ne-grid" onClose={(back) => { setOpen(false); if (back) button.current?.focus(); }}>
+          <output id={id} className="ne-grid-size" aria-live="polite">{said}</output>
+          <div ref={grid} className="ne-grid" tabIndex={0} aria-label={label} aria-describedby={id} onKeyDown={onKey}
+            style={{ gridTemplateColumns: `repeat(${columns}, 16px)` }} onMouseLeave={() => setAt({ rows: 0, columns: 0 })}>
+            {Array.from({ length: rows * columns }, (_, index) => {
+              const [row, column] = [Math.floor(index / columns) + 1, (index % columns) + 1];
+              return (
+                <span key={index} aria-hidden="true" data-on={row <= at.rows && column <= at.columns ? '' : undefined}
+                  onMouseEnter={() => setAt({ rows: row, columns: column })} onMouseDown={(event) => event.preventDefault()} onClick={() => done(() => insert(row, column))} />
+              );
+            })}
+          </div>
+          <button type="button" role="menuitem" onMouseDown={(event) => event.preventDefault()} onClick={() => done(more.run)}
+            onKeyDown={(event) => { if (event.key === 'Tab') { event.preventDefault(); grid.current?.focus(); } }}>{more.label}</button>
         </Floating>
       )}
     </span>

@@ -1,11 +1,12 @@
 'use client';
 
 import { createDocument, openDocument, serializeDocument, type EditorDocument } from 'najm-editor';
-import { NDocumentEditor, useAutosave, type FontStacks, type NamedStyle, type NDocumentEditorHandle } from 'najm-editor/react';
+import { NDocumentEditor, useAutosave, type FileMenu, type FontStacks, type NamedStyle, type NDocumentEditorHandle } from 'najm-editor/react';
 import 'najm-editor/styles.css';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 import { sample } from './sample';
+import { useWord, type WordWords } from './word';
 
 /**
  * A writing screen, as a word processor's window: one line with back, File,
@@ -19,11 +20,16 @@ import { sample } from './sample';
  *    theme, zoom or language save nothing and add no undo step.
  * 4. **Back where you were.** Click somewhere in the sample, open the blank
  *    draft, come back: the caret is where it was. So after reloading the page.
+ * 5. **The File menu.** New, a Word file opened (looked at first, with what it
+ *    loses, then put in its place or at the caret as one step to undo), saved
+ *    now or again, a copy for Word, Print; the documents of this browser and a
+ *    template. Nothing of a Word file leaves the browser.
  *
  * The documents are kept in this browser only (localStorage). Nothing of this
  * page is the editor's: the line of the tabs and the status bar are given to it.
  */
-type Id = 'blank' | 'sample';
+/** `blank` and `sample` from the first visit; others as they are made. */
+type Id = string;
 type Locale = 'fr' | 'ar' | 'en' | 'es';
 /** A document as opened: `stamp` changes each time one is opened, even the same again. */
 type Opened = { id: Id; document: EditorDocument; title: string; isNew: boolean; stamp: number };
@@ -31,34 +37,43 @@ let opening = 0;
 type Theme = 'charcoal' | 'light';
 
 const WORDS: Record<Locale, {
-  back: string; file: string; blank: string; sample: string; restart: string; name: string; print: string;
+  back: string; file: string; name: string; print: string;
   saved: string; saving: string; dirty: string; failed: string; retry: string; theme: string; charcoal: string; light: string;
   zoom: string; fit: string; language: string; untitled: string; sampleTitle: string; subtitle: string; instruction: string;
   writing: string; preview: string; more: string;
+  newDoc: string; openWord: string; saveNow: string; saveCopy: string; sampleTemplate: string; word: WordWords;
 }> = {
   fr: {
-    back: 'Retour', file: 'Fichier', blank: 'Document vierge', sample: 'Exemple bilingue', restart: 'Recommencer ce document', name: 'Nom du document', print: 'Imprimer',
+    back: 'Retour', file: 'Fichier', name: 'Nom du document', print: 'Imprimer',
     saved: 'Enregistré', saving: 'Enregistrement…', dirty: 'Modifié', failed: 'Échec de l’enregistrement', retry: 'Réessayer', theme: 'Thème', charcoal: 'Sombre', light: 'Clair',
     zoom: 'Zoom', fit: 'Ajuster', language: 'Langue de l’interface', untitled: 'Sans titre', sampleTitle: 'Mathématiques · 6e A', subtitle: 'Sous-titre', instruction: 'Consigne',
     writing: 'Écriture', preview: 'Aperçu A4', more: 'Plus',
+    newDoc: 'Nouveau document', openWord: 'Ouvrir un fichier Word…', saveNow: 'Enregistrer maintenant', saveCopy: 'Enregistrer une copie Word', sampleTemplate: 'Devoir bilingue (exemple)',
+    word: { reading: 'Lecture du fichier Word…', writingWord: 'Écriture du fichier Word…', stop: 'Arrêter', openTitle: 'Ouvrir', replace: 'Remplacer le document', insertHere: 'Insérer au curseur', cancel: 'Annuler', nothingLost: 'Rien n’est perdu.', lost: 'Laissé de côté', toCheck: 'À vérifier', kept: 'Conservé autrement', replaced: 'Document remplacé. Ctrl+Z rétablit le précédent.', inserted: 'Inséré. Ctrl+Z l’enlève.', notTaken: 'Le document ne l’a pas accepté : cliquez où il doit aller.', incomplete: 'La copie Word sera sans :', pictures: 'image(s)', blocks: 'bloc(s)', saveWithout: 'Enregistrer sans eux', savedCopy: 'Copie Word enregistrée.', failed: { legacy: 'C’est un ancien fichier Word (.doc) : ouvrez-le dans Word et enregistrez-le en .docx.', encrypted: 'Ce fichier est protégé par un mot de passe.', notDocx: 'Ce fichier n’est pas un document Word (.docx).', damaged: 'Ce fichier est endommagé.', tooLarge: 'Ce fichier est trop volumineux.', empty: 'Ce fichier ne contient rien à ouvrir.', other: 'Ce fichier n’a pas pu être lu. Votre document n’a pas changé.' } },
   },
   ar: {
-    back: 'رجوع', file: 'ملف', blank: 'مستند فارغ', sample: 'نموذج ثنائي اللغة', restart: 'إعادة هذا المستند', name: 'اسم المستند', print: 'طباعة',
+    back: 'رجوع', file: 'ملف', name: 'اسم المستند', print: 'طباعة',
     saved: 'تم الحفظ', saving: 'جارٍ الحفظ…', dirty: 'معدَّل', failed: 'تعذّر الحفظ', retry: 'إعادة المحاولة', theme: 'المظهر', charcoal: 'داكن', light: 'فاتح',
     zoom: 'التكبير', fit: 'ملاءمة', language: 'لغة الواجهة', untitled: 'بدون عنوان', sampleTitle: 'الرياضيات · السادس أ', subtitle: 'عنوان فرعي', instruction: 'تعليمة',
     writing: 'الكتابة', preview: 'معاينة A4', more: 'المزيد',
+    newDoc: 'مستند جديد', openWord: 'فتح ملف Word…', saveNow: 'حفظ الآن', saveCopy: 'حفظ نسخة Word', sampleTemplate: 'فرض ثنائي اللغة (نموذج)',
+    word: { reading: 'قراءة ملف Word…', writingWord: 'كتابة ملف Word…', stop: 'إيقاف', openTitle: 'فتح', replace: 'استبدال المستند', insertHere: 'إدراج عند المؤشر', cancel: 'إلغاء', nothingLost: 'لا يضيع شيء.', lost: 'متروك', toCheck: 'للتحقق', kept: 'محفوظ بطريقة أخرى', replaced: 'تم استبدال المستند. Ctrl+Z يعيد السابق.', inserted: 'تم الإدراج. Ctrl+Z يزيله.', notTaken: 'لم يقبله المستند: انقر حيث يجب أن يوضع.', incomplete: 'ستكون نسخة Word بدون:', pictures: 'صورة', blocks: 'كتلة', saveWithout: 'الحفظ بدونها', savedCopy: 'تم حفظ نسخة Word.', failed: { legacy: 'هذا ملف Word قديم (.doc): افتحه في Word واحفظه بصيغة .docx.', encrypted: 'هذا الملف محمي بكلمة مرور.', notDocx: 'هذا الملف ليس مستند Word (.docx).', damaged: 'هذا الملف تالف.', tooLarge: 'هذا الملف كبير جدا.', empty: 'لا يحتوي هذا الملف على شيء.', other: 'تعذّرت قراءة الملف. لم يتغيّر مستندك.' } },
   },
   en: {
-    back: 'Back', file: 'File', blank: 'Blank document', sample: 'Bilingual sample', restart: 'Start this document again', name: 'Document name', print: 'Print',
+    back: 'Back', file: 'File', name: 'Document name', print: 'Print',
     saved: 'Saved', saving: 'Saving…', dirty: 'Changed', failed: 'Could not save', retry: 'Try again', theme: 'Theme', charcoal: 'Dark', light: 'Light',
     zoom: 'Zoom', fit: 'Fit', language: 'Interface language', untitled: 'Untitled', sampleTitle: 'Mathematics · Year 6 A', subtitle: 'Subtitle', instruction: 'Instruction',
     writing: 'Writing', preview: 'A4 preview', more: 'More',
+    newDoc: 'New document', openWord: 'Open a Word file…', saveNow: 'Save now', saveCopy: 'Save a Word copy', sampleTemplate: 'Bilingual test (sample)',
+    word: { reading: 'Reading the Word file…', writingWord: 'Writing the Word file…', stop: 'Stop', openTitle: 'Open', replace: 'Replace the document', insertHere: 'Insert at the caret', cancel: 'Cancel', nothingLost: 'Nothing is lost.', lost: 'Left out', toCheck: 'To check', kept: 'Kept another way', replaced: 'Document replaced. Ctrl+Z brings back the previous one.', inserted: 'Inserted. Ctrl+Z takes it out.', notTaken: 'The document did not take it: click where it goes.', incomplete: 'The Word copy will be without:', pictures: 'picture(s)', blocks: 'block(s)', saveWithout: 'Save without them', savedCopy: 'Word copy saved.', failed: { legacy: 'This is an old Word file (.doc): open it in Word and save it as .docx.', encrypted: 'This file is protected by a password.', notDocx: 'This file is not a Word document (.docx).', damaged: 'This file is damaged.', tooLarge: 'This file is too large.', empty: 'This file holds nothing to open.', other: 'The file could not be read. Your document has not changed.' } },
   },
   es: {
-    back: 'Volver', file: 'Archivo', blank: 'Documento en blanco', sample: 'Ejemplo bilingüe', restart: 'Empezar de nuevo este documento', name: 'Nombre del documento', print: 'Imprimir',
+    back: 'Volver', file: 'Archivo', name: 'Nombre del documento', print: 'Imprimir',
     saved: 'Guardado', saving: 'Guardando…', dirty: 'Modificado', failed: 'No se pudo guardar', retry: 'Reintentar', theme: 'Tema', charcoal: 'Oscuro', light: 'Claro',
     zoom: 'Zoom', fit: 'Ajustar', language: 'Idioma de la interfaz', untitled: 'Sin título', sampleTitle: 'Matemáticas · 6.º A', subtitle: 'Subtítulo', instruction: 'Consigna',
     writing: 'Escritura', preview: 'Vista A4', more: 'Más',
+    newDoc: 'Documento nuevo', openWord: 'Abrir un archivo de Word…', saveNow: 'Guardar ahora', saveCopy: 'Guardar una copia de Word', sampleTemplate: 'Examen bilingüe (ejemplo)',
+    word: { reading: 'Leyendo el archivo de Word…', writingWord: 'Escribiendo el archivo de Word…', stop: 'Detener', openTitle: 'Abrir', replace: 'Reemplazar el documento', insertHere: 'Insertar en el cursor', cancel: 'Cancelar', nothingLost: 'No se pierde nada.', lost: 'Omitido', toCheck: 'Para revisar', kept: 'Conservado de otra forma', replaced: 'Documento reemplazado. Ctrl+Z recupera el anterior.', inserted: 'Insertado. Ctrl+Z lo quita.', notTaken: 'El documento no lo aceptó: haga clic donde debe ir.', incomplete: 'La copia de Word quedará sin:', pictures: 'imagen(es)', blocks: 'bloque(s)', saveWithout: 'Guardar sin ellos', savedCopy: 'Copia de Word guardada.', failed: { legacy: 'Es un archivo de Word antiguo (.doc): ábralo en Word y guárdelo como .docx.', encrypted: 'Este archivo está protegido con contraseña.', notDocx: 'Este archivo no es un documento de Word (.docx).', damaged: 'Este archivo está dañado.', tooLarge: 'Este archivo es demasiado grande.', empty: 'Este archivo no contiene nada que abrir.', other: 'No se pudo leer el archivo. Su documento no ha cambiado.' } },
   },
 };
 
@@ -112,15 +127,20 @@ const read = <T,>(name: string): T | null => {
   try { const text = localStorage.getItem(`${KEY}:${name}`); return text ? JSON.parse(text) as T : null; } catch { return null; }
 };
 const write = (name: string, value: unknown) => { try { localStorage.setItem(`${KEY}:${name}`, JSON.stringify(value)); } catch { /* full or refused: the page goes on */ } };
-const forget = (name: string) => { try { localStorage.removeItem(`${KEY}:${name}`); } catch { /* nothing kept */ } };
 
-const fresh = (id: Id): EditorDocument => (id === 'sample' ? sample() : createDocument({ language: 'fr', blocks: [] }));
-function load(id: Id, words: (typeof WORDS)[Locale]): Opened {
-  const kept = read<Kept>(`doc:${id}`);
+const blank = () => createDocument({ language: 'fr', blocks: [] });
+const fresh = (id: Id): EditorDocument => (id === 'sample' ? sample() : blank());
+/** A document of this browser: its id and name, newest first. */
+type Recent = { id: Id; title: string; at: number };
+const recentList = () => (read<Recent[]>('recent') ?? []).filter((each) => typeof each?.id === 'string');
+const remember = (id: Id, title: string) => write('recent', [{ id, title, at: Date.now() }, ...recentList().filter((each) => each.id !== id)].slice(0, 8));
+function load(id: Id, words: (typeof WORDS)[Locale], made?: EditorDocument): Opened {
+  const kept = made ? null : read<Kept>(`doc:${id}`);
   const opened = kept && openDocument(kept.text);
   if (kept && opened && opened.status === 'ready') return { id, document: opened.document, title: kept.title, isNew: false, stamp: ++opening };
-  return { id, document: fresh(id), title: id === 'sample' ? words.sampleTitle : words.untitled, isNew: true, stamp: ++opening };
+  return { id, document: made ?? fresh(id), title: id === 'sample' || made?.blocks.length ? words.sampleTitle : words.untitled, isNew: true, stamp: ++opening };
 }
+const newId = () => `doc-${Date.now().toString(36)}`;
 
 export default function WritePage() {
   const [locale, setLocale] = useState<Locale>('fr');
@@ -134,7 +154,7 @@ export default function WritePage() {
     const settings = read<{ id?: Id; locale?: Locale; theme?: Theme }>('settings') ?? {};
     if (settings.locale && settings.locale in WORDS) setLocale(settings.locale);
     if (settings.theme === 'light' || settings.theme === 'charcoal') setTheme(settings.theme);
-    const id = settings.id === 'sample' ? 'sample' : 'blank';
+    const id = typeof settings.id === 'string' && settings.id ? settings.id : 'blank';
     setOpen(load(id, WORDS[settings.locale && settings.locale in WORDS ? settings.locale : 'fr']));
   }, []);
   useEffect(() => { if (open) write('settings', { id: open.id, locale, theme }); }, [open, locale, theme]);
@@ -173,6 +193,7 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
   // The name is not the document: changing it is kept at once and is no step to undo.
   const rename = (next: string) => {
     setTitle(next);
+    remember(id, next);
     const kept = read<Kept>(`doc:${id}`);
     write(`doc:${id}`, { text: kept?.text ?? serializeDocument(value), title: next } satisfies Kept);
   };
@@ -205,16 +226,43 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
     // Once each time a document is opened: not again as it is written in.
   }, [open.stamp]);
 
-  async function switchTo(next: Id, restart = false) {
+  /** Another document: one of this browser, or a new one, blank or from a template. */
+  async function switchTo(next: Id, made?: EditorDocument) {
     setMenu(false);
     keepCaret();
     // What was written is kept before another document is shown.
     if (!(await flush())) return;
-    if (restart) { forget(`doc:${next}`); forget(`caret:${next}`); }
-    const loaded = load(next, words);
+    const loaded = load(next, words, made);
+    remember(loaded.id, loaded.title);
     setTitle(loaded.title);
     setOpen(loaded);
   }
+  useEffect(() => { remember(id, titleRef.current); }, [id]);
+
+  const wordFiles = useWord({ editor, value, title, words: words.word });
+  const recent = recentList().filter((each) => each.id !== id).slice(0, 5);
+  const when = new Intl.DateTimeFormat(locale, { dateStyle: 'short', timeStyle: 'short' });
+  const file: FileMenu = {
+    label: words.file,
+    actions: [
+      { key: 'new', label: words.newDoc, run: () => void switchTo(newId(), blank()) },
+      { key: 'open', label: words.openWord, run: wordFiles.open, enabled: !wordFiles.busy },
+      status === 'failed'
+        ? { key: 'save', label: words.retry, detail: words.failed, run: () => void flush() }
+        : { key: 'save', label: words.saveNow, run: () => void flush(), enabled: status === 'dirty', keys: 'Ctrl+S' },
+      { key: 'copy', label: words.saveCopy, run: wordFiles.saveCopy, enabled: !wordFiles.busy },
+    ],
+    recent: recent.map((each) => ({ key: each.id, label: each.title || words.untitled, detail: when.format(each.at), run: () => void switchTo(each.id) })),
+    templates: [{ key: 'sample', label: words.sampleTemplate, run: () => void switchTo(newId(), sample()) }],
+  };
+  // Ctrl+S: saved now, not the browser's own « save the page ».
+  useEffect(() => {
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') { event.preventDefault(); void flush(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [flush]);
 
   // The File menu closes on Escape, on a press elsewhere, or once used.
   useEffect(() => {
@@ -237,7 +285,6 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
   const saying = status === 'saving' ? words.saving : status === 'failed' ? words.failed : status === 'dirty' ? words.dirty : words.saved;
   const control = 'h-7 rounded border border-[color:var(--ne-border)] bg-[color:var(--ne-field)] px-1 text-xs';
 
-  const item = '!h-8 !justify-start rounded !px-3 text-start';
   const settings = (
     <>
       <label className="flex items-center gap-1">
@@ -265,11 +312,7 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
       {menu && (
         <div role="menu" aria-label={narrow ? words.more : words.file} onKeyDown={onMenuKey}
           className={`absolute top-full z-10 mt-1 flex min-w-56 flex-col rounded-md border border-[color:var(--ne-border)] bg-[color:var(--ne-surface)] p-1 shadow-lg ${narrow ? '[inset-inline-end:0]' : '[inset-inline-start:0]'}`}>
-          <button type="button" role="menuitem" className={item} onClick={() => void switchTo('blank')}>{words.blank}</button>
-          <button type="button" role="menuitem" className={item} onClick={() => void switchTo('sample')}>{words.sample}</button>
-          <hr className="my-1 border-[color:var(--ne-border)]" />
-          <button type="button" role="menuitem" className={item} onClick={() => void switchTo(id, true)}>{words.restart}</button>
-          {narrow && <><hr className="my-1 border-[color:var(--ne-border)]" /><div className="flex flex-col gap-2 px-3 py-1 text-xs">{settings}</div></>}
+          <div className="flex flex-col gap-2 px-3 py-1 text-xs">{settings}</div>
         </div>
       )}
     </span>
@@ -299,7 +342,6 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
               <Link href="/editor" className="grid h-full place-items-center px-2 text-lg leading-none" aria-label={words.back} title={words.back}>
                 <span aria-hidden="true">{locale === 'ar' ? '→' : '←'}</span>
               </Link>
-              {!narrow && fileMenu}
             </>
           ),
           title: (
@@ -313,10 +355,11 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
             <>
               <span role="status" className="px-2 text-xs opacity-80">{saying}</span>
               {status === 'failed' && <button type="button" onClick={() => void flush()}>{words.retry}</button>}
-              <button type="button" aria-label={words.print} title={words.print} onClick={() => void editor.current?.print()}>{narrow ? <svg aria-hidden="true" viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round"><path d="M4.5 6V2h7v4M4.5 11.5H2V6h12v5.5h-2.5M4.5 9.5h7V14h-7z" /></svg> : words.print}</button>
+              {!narrow && <button type="button" aria-label={words.print} title={words.print} onClick={() => void editor.current?.print()}>{words.print}</button>}
               {narrow && fileMenu}
             </>
           ),
+          file,
           ...(narrow ? { below: <div role="group" aria-label={words.preview} className="flex gap-1">{mode(false, words.writing)}{mode(true, words.preview)}</div> } : {}),
         }}
         status={narrow ? false : {
@@ -333,6 +376,7 @@ function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZ
           ),
         }}
       />
+      {wordFiles.ui}
     </div>
   );
 }

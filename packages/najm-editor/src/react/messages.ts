@@ -71,6 +71,16 @@ export interface EditorMessages {
   /** Writing on a phone, as one column, and the A4 pages: for the host's switch between them. */
   writing: string; preview: string;
   fold: string; unfold: string; rowsColumns: string; size: string; look: string; arrange: string; position: string; remove: string;
+  /** The paste that takes the font, size and colour of where it goes. */
+  pasteMerge: string;
+  /** A table's size on the grid, `{columns}` × `{rows}`, and the dialog for another. */
+  tableSize: string; insertTableMore: string;
+  /** The Review tab: its groups, the keys listed, and what some keys do. */
+  /** The Insert tab's name, where it is not the verb: « Insertion » in French. */
+  insertTab: string;
+  review: string; checks: string; help: string; keyboardHelp: string; selectAll: string; toTools: string; backToText: string;
+  /** The File menu, and its sections the host fills. */
+  file: string; recent: string; templates: string;
 }
 
 export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages>> = {
@@ -98,6 +108,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pageFooter: 'Line at the foot', pageNumbers: 'Page numbers', numbersAuto: 'When there are several', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'None',
     pageNoRoom: 'These margins leave no room to write.', apply: 'Apply', tooTall: 'Something on page {page} is taller than a page. Make it smaller or split it.', show: 'Show it', printTitle: 'Some of this will not print as it should:', printAnyway: 'Print anyway',
     printTooTall: 'Taller than its page (page {page}).', printMissing: 'A picture cannot be shown (page {page}).', printUnknown: 'Content this application cannot show (page {page}).',
+    pasteMerge: 'Match the destination formatting', tableSize: '{columns} × {rows} table', insertTableMore: 'Insert a table…', insertTab: 'Insert', review: 'Review', checks: 'Checks', help: 'Help', keyboardHelp: 'Keyboard shortcuts', selectAll: 'Select all', toTools: 'Go to the tools', backToText: 'Back to the text', file: 'File', recent: 'Recent', templates: 'Templates',
     more: 'More', alignment: 'Alignment', lists: 'Lists', textSection: 'Text', paragraphSection: 'Paragraph', pageSection: 'Page', selectedText: 'The words selected', atCaret: 'What you type next', thisParagraph: 'This paragraph', selectedParagraphs: 'The paragraphs selected', wholeDocument: 'The whole document', writing: 'Writing', preview: 'A4 preview', ribbon: 'Ribbon', home: 'Home', layout: 'Layout', history: 'History', font: 'Font', paragraph: 'Paragraph', editing: 'Editing', page: 'Page', status: 'Status bar', pageOf: 'Page {page} of {pages}', fold: 'Collapse the ribbon', unfold: 'Keep the ribbon open', rowsColumns: 'Rows and columns', size: 'Size', look: 'Look', arrange: 'Arrange', position: 'Position', remove: 'Delete',
   },
   fr: {
@@ -124,6 +135,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pageFooter: 'Ligne en bas', pageNumbers: 'Numéros de page', numbersAuto: 'S’il y en a plusieurs', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'Aucun',
     pageNoRoom: 'Ces marges ne laissent pas de place pour écrire.', apply: 'Appliquer', tooTall: 'Un élément de la page {page} est plus haut qu’une page. Réduisez-le ou divisez-le.', show: 'Le montrer', printTitle: 'Une partie ne s’imprimera pas comme il faut :', printAnyway: 'Imprimer quand même',
     printTooTall: 'Plus haut que sa page (page {page}).', printMissing: 'Une image ne peut pas être affichée (page {page}).', printUnknown: 'Un contenu que cette application ne peut pas afficher (page {page}).',
+    pasteMerge: 'Fusionner avec la mise en forme de destination', tableSize: 'Tableau {columns} × {rows}', insertTableMore: 'Insérer un tableau…', insertTab: 'Insertion', review: 'Révision', checks: 'Vérifications', help: 'Aide', keyboardHelp: 'Raccourcis clavier', selectAll: 'Tout sélectionner', toTools: 'Aller aux outils', backToText: 'Revenir au texte', file: 'Fichier', recent: 'Récents', templates: 'Modèles',
     more: 'Plus', alignment: 'Alignement', lists: 'Listes', textSection: 'Texte', paragraphSection: 'Paragraphe', pageSection: 'Page', selectedText: 'Le texte sélectionné', atCaret: 'Ce que vous tapez ensuite', thisParagraph: 'Ce paragraphe', selectedParagraphs: 'Les paragraphes sélectionnés', wholeDocument: 'Tout le document', writing: 'Écriture', preview: 'Aperçu A4', ribbon: 'Ruban', home: 'Accueil', layout: 'Disposition', history: 'Historique', font: 'Police', paragraph: 'Paragraphe', editing: 'Modification', page: 'Page', status: 'Barre d’état', pageOf: 'Page {page} sur {pages}', fold: 'Réduire le ruban', unfold: 'Épingler le ruban', rowsColumns: 'Lignes et colonnes', size: 'Taille', look: 'Apparence', arrange: 'Organiser', position: 'Position', remove: 'Supprimer',
   },
   ar: {
@@ -150,6 +162,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pageFooter: 'سطر في الأسفل', pageNumbers: 'أرقام الصفحات', numbersAuto: 'عند وجود عدة صفحات', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'بدون',
     pageNoRoom: 'لا تترك هذه الهوامش مكانًا للكتابة.', apply: 'تطبيق', tooTall: 'عنصر في الصفحة {page} أطول من صفحة. صغّره أو قسّمه.', show: 'إظهاره', printTitle: 'جزء من هذا لن يُطبع كما ينبغي:', printAnyway: 'طباعة على أي حال',
     printTooTall: 'أطول من صفحته (الصفحة {page}).', printMissing: 'لا يمكن عرض صورة (الصفحة {page}).', printUnknown: 'محتوى لا يستطيع هذا التطبيق عرضه (الصفحة {page}).',
+    pasteMerge: 'دمج مع تنسيق الوجهة', tableSize: 'جدول {columns} × {rows}', insertTableMore: 'إدراج جدول…', insertTab: 'إدراج', review: 'مراجعة', checks: 'عمليات التحقق', help: 'مساعدة', keyboardHelp: 'اختصارات لوحة المفاتيح', selectAll: 'تحديد الكل', toTools: 'الانتقال إلى الأدوات', backToText: 'العودة إلى النص', file: 'ملف', recent: 'الأخيرة', templates: 'القوالب',
     more: 'المزيد', alignment: 'المحاذاة', lists: 'القوائم', textSection: 'النص', paragraphSection: 'الفقرة', pageSection: 'الصفحة', selectedText: 'النص المحدد', atCaret: 'ما ستكتبه بعد الآن', thisParagraph: 'هذه الفقرة', selectedParagraphs: 'الفقرات المحددة', wholeDocument: 'المستند كله', writing: 'الكتابة', preview: 'معاينة A4', ribbon: 'الشريط', home: 'الرئيسية', layout: 'تخطيط', history: 'السجل', font: 'الخط', paragraph: 'الفقرة', editing: 'تحرير', page: 'الصفحة', status: 'شريط الحالة', pageOf: 'الصفحة {page} من {pages}', fold: 'طي الشريط', unfold: 'تثبيت الشريط', rowsColumns: 'الصفوف والأعمدة', size: 'الحجم', look: 'المظهر', arrange: 'ترتيب', position: 'الموضع', remove: 'حذف',
   },
   es: {
@@ -176,6 +189,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pageFooter: 'Línea inferior', pageNumbers: 'Números de página', numbersAuto: 'Si hay varias', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'Ninguno',
     pageNoRoom: 'Estos márgenes no dejan espacio para escribir.', apply: 'Aplicar', tooTall: 'Un elemento de la página {page} es más alto que una página. Redúzcalo o divídalo.', show: 'Mostrarlo', printTitle: 'Una parte no se imprimirá como debe:', printAnyway: 'Imprimir de todos modos',
     printTooTall: 'Más alto que su página (página {page}).', printMissing: 'Una imagen no se puede mostrar (página {page}).', printUnknown: 'Contenido que esta aplicación no puede mostrar (página {page}).',
+    pasteMerge: 'Combinar con el formato de destino', tableSize: 'Tabla de {columns} × {rows}', insertTableMore: 'Insertar una tabla…', insertTab: 'Insertar', review: 'Revisar', checks: 'Comprobaciones', help: 'Ayuda', keyboardHelp: 'Atajos de teclado', selectAll: 'Seleccionar todo', toTools: 'Ir a las herramientas', backToText: 'Volver al texto', file: 'Archivo', recent: 'Recientes', templates: 'Plantillas',
     more: 'Más', alignment: 'Alineación', lists: 'Listas', textSection: 'Texto', paragraphSection: 'Párrafo', pageSection: 'Página', selectedText: 'El texto seleccionado', atCaret: 'Lo que escriba a continuación', thisParagraph: 'Este párrafo', selectedParagraphs: 'Los párrafos seleccionados', wholeDocument: 'Todo el documento', writing: 'Escritura', preview: 'Vista A4', ribbon: 'Cinta', home: 'Inicio', layout: 'Disposición', history: 'Historial', font: 'Fuente', paragraph: 'Párrafo', editing: 'Edición', page: 'Página', status: 'Barra de estado', pageOf: 'Página {page} de {pages}', fold: 'Contraer la cinta', unfold: 'Fijar la cinta', rowsColumns: 'Filas y columnas', size: 'Tamaño', look: 'Aspecto', arrange: 'Organizar', position: 'Posición', remove: 'Eliminar',
   },
 };

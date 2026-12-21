@@ -8,17 +8,24 @@
  * It checks the client boundary (drawn on the server, then taken over), two
  * editors, the first press and keys, a phone's width, that the styles the
  * page was built with touch nothing outside an editor, and the writing screen
- * (`/editor/write`) on a phone with its keyboard open and at a tablet's widths.
+ * (`/editor/write`) on a phone with its keyboard open and at a tablet's widths,
+ * and its File menu with a Word file written in Word (`test/fixtures/w3-word.docx`).
+ * `--word <folder>`: the copy saved for Word is kept there, to be opened in Word.
  */
 import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { chromium } from 'playwright-core';
 
 const at = process.argv.indexOf('--url');
 const base = (at < 0 ? 'http://127.0.0.1:3000' : process.argv[at + 1]).replace(/\/$/u, '');
+const keepAt = process.argv.indexOf('--word');
+const keepIn = keepAt < 0 ? null : process.argv[keepAt + 1];
 const browser = await chromium.launch();
 const notes = new Set<string>();
 let failed = 0;
 async function check(name: string, body: () => Promise<void>) {
+  if (process.env.ONLY && !name.includes(process.env.ONLY)) return;
   try { await body(); console.log(`ok    ${name}`); } catch (error) { failed++; console.log(`FAIL  ${name}\n${error instanceof Error ? error.message : error}`); }
 }
 async function open(path: string, width = 1400) {
@@ -147,9 +154,9 @@ async function step<T>(name: string, run: Promise<T>) {
   try { return await run; } catch (error) { throw new Error(`${name}: ${error instanceof Error ? error.message.split('\n')[0] : error}`); }
 }
 
-async function writing(width: number, height: number, locale = 'fr', phone = true) {
-  const context = await browser.newContext({ viewport: { width, height }, ...(phone ? { hasTouch: true, isMobile: true } : {}) });
-  await context.addInitScript(([l]) => { localStorage.setItem('najm-write:settings', JSON.stringify({ id: 'sample', theme: 'light', locale: l })); }, [locale]);
+async function writing(width: number, height: number, locale = 'fr', phone = true, id = 'sample') {
+  const context = await browser.newContext({ viewport: { width, height }, acceptDownloads: true, permissions: ['clipboard-read', 'clipboard-write'], ...(phone ? { hasTouch: true, isMobile: true } : {}) });
+  await context.addInitScript(([l, i]) => { if (!sessionStorage.getItem('set')) { sessionStorage.setItem('set', '1'); localStorage.setItem('najm-write:settings', JSON.stringify({ id: i, theme: 'light', locale: l })); } }, [locale, id]);
   if (phone) await context.addInitScript(KEYBOARD);
   const page = await context.newPage();
   const noise: string[] = [];
@@ -257,6 +264,163 @@ for (const width of [768, 1024]) {
     }
   });
 }
+
+const FIXTURES = new URL('../../test/fixtures/', import.meta.url);
+const fixture = (name: string) => readFileSync(new URL(name, FIXTURES));
+
+await check('the File menu and Word: a file written in Word looked at, cancelled, then put in its place; a paste, a table, a picture, a copy for Word read again; nothing sent anywhere', async () => {
+  const { page, noise, close } = await writing(1366, 768, 'fr', false, 'w3');
+  const sheet = page.locator('.ne-sheet');
+  const ribbon = page.locator('.ne-ribbon');
+  /** The document as kept by the page, once it is saved. */
+  const kept = async () => {
+    await page.waitForFunction(() => /Enregistré/u.test(document.querySelector('.ne-strip')!.textContent!), null, { timeout: 10_000 });
+    const text = await page.evaluate(() => localStorage.getItem('najm-write:doc:w3'));
+    return JSON.parse(JSON.parse(text!).text) as { blocks: { id: string; kind: string; paragraphs?: string[]; rows?: string[][]; merges?: unknown[]; layout?: { index: number; list?: string; direction?: string }[]; runs?: { start: number; end: number; underline?: true; bold?: true }[]; width?: number }[] };
+  };
+  const words = async () => (await kept()).blocks.flatMap((block) => block.paragraphs ?? block.rows?.flat() ?? []).join('\n');
+  // Everything the page asks of a server from here: none takes the document, none goes elsewhere.
+  const asked: string[] = [];
+  page.on('request', (request) => {
+    const url = new URL(request.url());
+    if (request.method() !== 'GET' || request.postData() || url.origin !== new URL(base).origin) asked.push(`${request.method()} ${request.url()}`);
+  });
+  const menu = async (item: string | RegExp) => {
+    await ribbon.getByRole('button', { name: 'Fichier' }).click();
+    await page.getByRole('menu', { name: 'Fichier' }).getByRole('menuitem', { name: item }).click();
+  };
+  const openWord = async (file: { name: string; mimeType: string; buffer: Buffer }) => {
+    const chooser = page.waitForEvent('filechooser');
+    await menu(/Ouvrir un fichier Word/u);
+    await (await chooser).setFiles(file);
+  };
+  const docx = { name: 'w3-word.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: fixture('w3-word.docx') };
+
+  await step('a draft', (async () => {
+    await sheet.click();
+    await page.keyboard.type('Brouillon à garder.');
+    assert.match(await words(), /^Brouillon à garder\.$/u);
+  })());
+  const draft = await kept();
+
+  await step('a Word file looked at, then cancelled: the draft as it was', (async () => {
+    await openWord(docx);
+    const dialog = page.getByRole('dialog', { name: /Ouvrir · w3-word\.docx/u });
+    await dialog.waitFor();
+    await dialog.getByText('Contrôle de mathématiques').first().waitFor();
+    assert.match(await dialog.innerText(), /الكمية[\s\S]*Cahier/u);
+    assert.match(await dialog.innerText(), /Rien n’est perdu|Laissé de côté|À vérifier|Conservé autrement/u);
+    await dialog.getByRole('button', { name: 'Annuler' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.deepEqual(await kept(), draft);
+  })());
+
+  await step('then put in its place: its heading, lists, Arabic, equation, table and picture, one step to undo', (async () => {
+    await openWord(docx);
+    const dialog = page.getByRole('dialog', { name: /Ouvrir · w3-word\.docx/u });
+    await dialog.getByRole('button', { name: 'Remplacer le document' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await page.getByRole('status').filter({ hasText: 'Document remplacé' }).waitFor();
+    const { blocks } = await kept();
+    const text = await words();
+    for (const part of ['Contrôle de mathématiques', 'Premier point', 'Question deux', 'أجب عن الأسئلة التالية.', 'Article', 'الكمية', 'Fin du devoir.']) assert.ok(text.includes(part), `${part} is missing: ${text}`);
+    const layouts = blocks.flatMap((block) => block.layout ?? []);
+    assert.ok(layouts.some((item) => item.list === 'bullet') && layouts.some((item) => item.list === 'number'), 'the lists');
+    // A direction its words give already is not written: the Arabic line is drawn from the right by them.
+    assert.ok(!layouts.some((item) => item.direction === 'ltr'), 'a line made left to right');
+    assert.equal(await sheet.getByText('أجب عن الأسئلة التالية.').evaluate((item) => getComputedStyle(item).direction), 'rtl', 'the Arabic line');
+    assert.ok(blocks.some((block) => block.kind === 'image'), 'the picture');
+    assert.ok(/a\s*\+\s*b/u.test(text), `the equation: ${text}`);
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await kept(), draft, 'one step back is the draft');
+    await page.keyboard.press('Control+y');
+    assert.ok((await words()).includes('Contrôle de mathématiques'));
+  })());
+
+  await step('an old .doc is said to be one, and changes nothing', (async () => {
+    const before = await kept();
+    await openWord({ name: 'ancien.doc', mimeType: 'application/msword', buffer: Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1, ...new Array(504).fill(0)]) });
+    await page.getByRole('alert').filter({ hasText: '.doc' }).waitFor();
+    assert.deepEqual(await kept(), before);
+  })());
+
+  await step('a paste from Word: the line under its word only, one step to undo', (async () => {
+    await sheet.getByText('Fin du devoir.').click();
+    await page.keyboard.press('End');
+    const before = await kept();
+    await page.evaluate(() => navigator.clipboard.write([new ClipboardItem({
+      'text/html': new Blob(['<html><body><!--StartFragment--><p class=MsoNormal><span style="font-family:Arial">Le mot <u>souligné</u> seul.</span></p><!--EndFragment--></body></html>'], { type: 'text/html' }),
+      'text/plain': new Blob(['Le mot souligné seul.'], { type: 'text/plain' }),
+    })]));
+    await ribbon.getByRole('tab', { name: 'Accueil' }).click();
+    await ribbon.getByRole('button', { name: 'Coller', exact: true }).click();
+    await sheet.getByText('souligné', { exact: true }).waitFor();
+    const { blocks } = await kept();
+    const last = blocks.findLast((block) => block.paragraphs?.some((line) => line.includes('souligné')))!;
+    const all = last.paragraphs!.join('\n');
+    assert.deepEqual(last.runs!.filter((run) => run.underline).map((run) => all.slice(run.start, run.end)), ['souligné']);
+    await page.keyboard.press('Control+z');
+    assert.deepEqual(await kept(), before);
+  })());
+
+  await step('a 3 × 3 table at the caret, two cells merged, a picture made larger', (async () => {
+    const tables = async () => (await kept()).blocks.filter((block) => block.kind === 'table');
+    const had = (await tables()).map((block) => block.id);
+    await sheet.getByText('Fin du devoir.').click();
+    await page.keyboard.press('End');
+    await ribbon.getByRole('tab', { name: 'Insertion' }).click();
+    await ribbon.getByRole('button', { name: 'Tableau', exact: true }).click();
+    const cell = page.locator('.ne-grid > span').nth(2 * 10 + 2);
+    await cell.hover();
+    assert.equal(await page.locator('.ne-grid-size').innerText(), 'Tableau 3 × 3');
+    await cell.click();
+    const made = (await tables()).find((block) => !had.includes(block.id))!;
+    assert.deepEqual([made.rows!.length, made.rows![0].length], [3, 3]);
+    await sheet.locator(`[data-block="${made.id}"] [data-cell="0:0"]`).click();
+    await page.keyboard.press('Shift+ArrowRight');
+    await ribbon.getByRole('button', { name: 'Fusionner les cellules' }).click();
+    assert.equal((await tables()).find((block) => block.id === made.id)!.merges!.length, 1);
+    await sheet.getByText('Fin du devoir.').click();
+    await page.keyboard.press('End');
+    await ribbon.getByRole('tab', { name: 'Insertion' }).click();
+    const chooser = page.waitForEvent('filechooser');
+    await ribbon.getByRole('button', { name: 'Insérer une image' }).click();
+    await (await chooser).setFiles({ name: 'flag.png', mimeType: 'image/png', buffer: fixture('flag.png') });
+    await page.waitForFunction(() => document.querySelectorAll('.ne-sheet img').length >= 2);
+    const pictures = async () => (await kept()).blocks.filter((block) => block.kind === 'image');
+    const [, added] = await pictures();
+    await sheet.locator(`[data-block="${added.id}"]`).click();
+    await ribbon.getByRole('button', { name: 'Image plus grande' }).click();
+    const [, larger] = await pictures();
+    assert.ok(larger.width! > added.width!, `${added.width} → ${larger.width}`);
+  })());
+
+  let copy: Buffer | null = null;
+  await step('a copy for Word, under the document’s name, read again in the editor', (async () => {
+    const saved = page.waitForEvent('download');
+    await menu('Enregistrer une copie Word');
+    const download = await saved;
+    assert.equal(download.suggestedFilename(), 'Sans titre.docx');
+    copy = readFileSync(await download.path());
+    if (keepIn) writeFileSync(join(keepIn, 'w3-copy.docx'), copy);
+    const before = await kept();
+    await menu('Nouveau document');
+    await sheet.click();
+    await openWord({ name: 'Sans titre.docx', mimeType: docx.mimeType, buffer: copy });
+    const dialog = page.getByRole('dialog', { name: /Ouvrir · Sans titre\.docx/u });
+    await dialog.getByRole('button', { name: 'Remplacer le document' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    const again = await kept();
+    const kinds = (blocks: typeof again.blocks) => blocks.map((block) => block.kind).filter((kind) => kind !== 'text');
+    assert.deepEqual(kinds(again.blocks), kinds(before.blocks), 'tables and pictures in the same order');
+    assert.ok(again.blocks.some((block) => block.kind === 'table' && (block.merges?.length ?? 0) === 1), 'the merged cells');
+    assert.ok((await words()).includes('Contrôle de mathématiques'));
+  })());
+
+  assert.deepEqual(asked, [], 'something was sent');
+  assert.deepEqual(noise, []);
+  await close();
+});
 
 await browser.close();
 for (const note of notes) console.log(`note  ${note}`);

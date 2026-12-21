@@ -83,7 +83,7 @@ receives the next one with what was done (`operation`, `base`, `selection`).
 | `permissions` | `{ copy: false }` refuses copying, cutting and dragging out. `{ print: false }` takes the print button away and leaves Ctrl+P to the browser. |
 | `locale`, `messages` | The editor's own words: `en`, `fr`, `ar` or `es`, and your own for any of them. Apart from the document's `language` and each paragraph's direction. |
 | `toolbar` | `false` for none, or a function of `(state, commands)` drawing yours. |
-| `ribbon` | A word processor's ribbon in place of the small bar, `{ folded: true }` to start with its tabs only, `start`, `title` and `end` for your own things on the line of its tabs, and `below` for a line of yours under it (Writing and A4 preview on a phone). |
+| `ribbon` | A word processor's ribbon in place of the small bar, `{ folded: true }` to start with its tabs only, `start`, `title` and `end` for your own things on the line of its tabs, `below` for a line of yours under it (Writing and A4 preview on a phone), `file` for a File menu of your actions, and `checks` for your checks of the document in the Review tab. |
 | `layout` | `'fill'`: as tall as the room you give it, the tools and status bar staying while the pages alone scroll. `'page'` (by default): as tall as the document. |
 | `status` | A status bar at the foot: the page in sight out of how many and the document's language, with `{ start, end }` for your own things. |
 | `extensions` | How the host's own blocks are drawn and the tools they add (below). Keep the same list between renders. |
@@ -213,9 +213,10 @@ time: another fails with an `InvalidStateError`.
 <NDocumentEditor value={value} onChange={setValue} ribbon={{ folded: true }} />
 ```
 
-A word processor's ribbon in place of the small bar: Home, Insert and Layout
-tabs over two rows of tools in named groups, and a tab of its own while a table,
-a picture or a block of the host's is selected. The small bar stays the default.
+A word processor's ribbon in place of the small bar: Home, Insert, Layout and
+Review tabs over two rows of tools in named groups, and a tab of its own while a
+table, a picture or a block of the host's is selected. The small bar stays the
+default.
 
 - **Keys**: Alt+F10 goes to the tabs, the arrows along them (the other way in
   right-to-left), Home and End to the ends, Arrow Down into the tools, Escape
@@ -230,6 +231,31 @@ a picture or a block of the host's is selected. The small bar stays the default.
   or a font not offered. Enter sets once, Escape leaves it as it was, and the
   words get the keyboard back. Words in a cell keep Home; the table's tab is
   offered beside it.
+- **File**, first on the line of the tabs, lists your actions, the editor's
+  Print, and your recent documents and templates when you give some. You open,
+  save and name files; the editor only lists what you give:
+
+  ```tsx
+  ribbon={{ file: {
+    actions: [
+      { key: 'new', label: 'Nouveau document', run: create },
+      { key: 'open', label: 'Ouvrir un fichier Word…', run: chooseWordFile },
+      { key: 'save', label: 'Enregistrer maintenant', run: flush, enabled: status === 'dirty', keys: 'Ctrl+S' },
+      { key: 'copy', label: 'Enregistrer une copie Word', run: saveWordCopy },
+    ],
+    recent: documents.map((each) => ({ key: each.id, label: each.title, detail: each.when, run: () => open(each.id) })),
+  }, checks: [{ key: 'points', label: 'Vérifier le barème', run: checkPoints }] }}
+  ```
+
+  `/editor/write` in the playground opens a Word file there: read in the
+  browser, shown with what it loses before anything changes, then put in the
+  document's place or at the caret as one step to undo.
+- **Insert** chooses a table's size on a grid, by the pointer or the arrows and
+  Enter, with « Insert a table… » under it for any size typed. **Paste** keeps
+  the formatting, matches the destination's (the words keep their emphasis,
+  lists and direction, and take the font, size and colour where they go), or
+  keeps the words only. **Review** has Find and Replace (Ctrl+F, Ctrl+H), your
+  checks, and the keys listed (Ctrl+/).
 - **Narrower**, groups are put away in a menu each, the least used first.
 - **On a phone** (under 600 pixels), the line of the tabs keeps your things and
   the document's name, and the tools go to the foot of the editor, over the
@@ -373,8 +399,9 @@ In the repository, `apps/playground` shows an invoice at `/editor/invoice`.
   as one step to undo, checked by its definition's `check`; changes with the
   same `typing` name soon after one another are one step. A field of the host's
   inside it keeps its keys and its focus.
-- **`tools`** are on the ribbon's Insert tab unless `tab` says Home, Layout, or
-  `selected`: on a tab of its own while one is selected. With the small bar they
+- **`tools`** are on the ribbon's Insert tab unless `tab` says Home, Layout,
+  Review (a check of the document), or `selected`: on a tab of its own while one
+  is selected. With the small bar they
   are at its end, and those of `selected` at the bottom. `enabled` and `pressed`
   read the editor's state; `state.extension` is the block selected, if any.
 - **Keys** need Ctrl or Alt. A type given twice, a type with no definition in

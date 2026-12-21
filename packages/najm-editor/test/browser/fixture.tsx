@@ -38,9 +38,13 @@ export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissi
   ownBar?: boolean;
   /** The host draws its boxes, and adds their tools. */
   extended?: boolean;
+  /** A File menu of the host's: its actions, and its recent documents and templates when said. Each one run is in `ran`. */
+  fileMenu?: { recent?: boolean; templates?: boolean; print?: boolean };
+  /** Checks of the host's in the Review tab, run into `ran`. */
+  checks?: boolean;
 }
 
-interface Place { layouts: PageLayout[]; value: EditorDocument; editor: NDocumentEditorHandle; changes: Omit<DocumentChange, 'base'>[]; based: boolean; refused: string[]; set: (value: EditorDocument) => void; asked: string[]; stored: (() => void)[]; released: string[]; saves: { value: EditorDocument; answer: (kept: boolean) => void }[]; autosave?: Autosave; keep: (key: HistoryKey) => string; setHost: (more: Partial<EditorHost>) => void; setDocument: (id: string, value: EditorDocument) => void; setView: (view: Shown['view']) => void }
+interface Place { layouts: PageLayout[]; value: EditorDocument; editor: NDocumentEditorHandle; changes: Omit<DocumentChange, 'base'>[]; based: boolean; refused: string[]; set: (value: EditorDocument) => void; asked: string[]; stored: (() => void)[]; released: string[]; saves: { value: EditorDocument; answer: (kept: boolean) => void }[]; ran: string[]; autosave?: Autosave; keep: (key: HistoryKey) => string; setHost: (more: Partial<EditorHost>) => void; setDocument: (id: string, value: EditorDocument) => void; setView: (view: Shown['view']) => void }
 const DOT = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
 const places: Record<string, Place> = {};
 let root: Root | undefined;
@@ -76,14 +80,14 @@ const BOXES: readonly EditorExtension[] = [{
   ],
 }];
 
-function Editor({ name, shown: { value: first, documentId: firstId, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, extended, remount, height, ...props } }: { name: string; shown: Shown }) {
+function Editor({ name, shown: { value: first, documentId: firstId, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, extended, remount, height, fileMenu, checks, ...props } }: { name: string; shown: Shown }) {
   const [value, setValue] = useState(first);
   const [documentId, setDocumentId] = useState(firstId);
   const editor = useRef<NDocumentEditorHandle>(null);
   const [host, setHost] = useState<EditorHost>(() => ({ ...known, limits, math, ...(plainFirst ? { firstPageHeader: false } : {}), ...(store ? { resolveAsset: (src: string) => (src === 'stored:gone' ? 'data:image/png;base64,AAAA' : src.startsWith('stored:') ? DOT : src.startsWith('data:') ? src : null) } : {}) }));
   const [steps, setSteps] = useState({ past: [] as EditorDocument[], future: [] as EditorDocument[] });
   const [start] = useState(() => kept && openHistory(kept.text, kept.key, host));
-  const place: Place = places[name] ??= { layouts: [], value, editor: null!, changes: [], based: true, refused: [], set: () => {}, asked: [], stored: [], released: [], saves: [], keep: (key: HistoryKey): string => keepHistory(places[name].editor.getHistory(), key), setHost: () => {}, setDocument: () => {}, setView: () => {} };
+  const place: Place = places[name] ??= { layouts: [], value, editor: null!, changes: [], based: true, refused: [], set: () => {}, asked: [], stored: [], released: [], saves: [], ran: [], keep: (key: HistoryKey): string => keepHistory(places[name].editor.getHistory(), key), setHost: () => {}, setDocument: () => {}, setView: () => {} };
   place.setHost = (more) => flushSync(() => setHost((was) => ({ ...was, ...more })));
   // Writing or the A4 pages, as a host's switch changes them: the same editor, drawn again.
   const [view, setView] = useState(props.view);
@@ -92,9 +96,20 @@ function Editor({ name, shown: { value: first, documentId: firstId, answer = 'ke
   place.value = value;
   place.set = (next) => flushSync(() => setValue(next));
   place.setDocument = (id, next) => flushSync(() => { setDocumentId(id); setValue(next); });
+  const ran = (key: string) => () => { place.ran.push(key); };
+  const ribbon = fileMenu || checks ? {
+    ...(typeof props.ribbon === 'object' ? props.ribbon : {}),
+    ...(fileMenu ? { file: {
+      actions: [{ key: 'new', label: 'New', run: ran('new') }, { key: 'open', label: 'Open Word', run: ran('open') }, { key: 'save', label: 'Save now', run: ran('save'), enabled: false, keys: 'Ctrl+S' }, null],
+      ...(fileMenu.recent ? { recent: [{ key: 'r1', label: 'Letter', detail: 'yesterday', run: ran('recent:r1') }] } : {}),
+      ...(fileMenu.templates ? { templates: [{ key: 't1', label: 'Invoice', run: ran('template:t1') }] } : {}),
+      ...(fileMenu.print === false ? { print: false } : {}),
+    } } : {}),
+    ...(checks ? { checks: [{ key: 'points', label: 'Check the points', run: ran('check:points') }] } : {}),
+  } : props.ribbon;
   return (
     <section id={name} style={height ? { height } : undefined}>
-      <NDocumentEditor key={remount ? documentId : undefined} {...props} view={view} documentId={documentId} host={host} value={value} extensions={extended ? BOXES : undefined}
+      <NDocumentEditor key={remount ? documentId : undefined} {...props} ribbon={ribbon} view={view} documentId={documentId} host={host} value={value} extensions={extended ? BOXES : undefined}
         history={ownSteps ? {
           canUndo: steps.past.length > 0, canRedo: steps.future.length > 0,
           undo: () => { setSteps({ past: steps.past.slice(0, -1), future: [value, ...steps.future] }); setValue(steps.past.at(-1)!); },

@@ -28,8 +28,8 @@ export interface ExtensionTool {
   /** Its name, in the language of the editor's own words: it is said and shown. */
   label: string;
   icon?: ReactNode;
-  /** The ribbon's tab it is on, `insert` unless said; `selected`: shown while its block is selected alone. */
-  tab?: 'home' | 'insert' | 'layout' | 'selected';
+  /** The ribbon's tab it is on, `insert` unless said; `review`: a check of the document; `selected`: shown while its block is selected alone. */
+  tab?: 'home' | 'insert' | 'layout' | 'review' | 'selected';
   /** Its keys, as `Ctrl+Shift+T` or `Alt+Shift+I`. Ctrl (⌘ on a Mac) or Alt is needed: a plain key is for typing. */
   shortcut?: string;
   enabled?: (state: EditorState) => boolean;

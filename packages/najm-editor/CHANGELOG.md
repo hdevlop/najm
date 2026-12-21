@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+File, Insert, Paste and Review where Word has them (W3 of the editor plan).
+
+- **A File menu** (`ribbon.file`), first on the line of the tabs: the host's
+  actions (new, open, save, a copy for Word…), then the editor's Print, then
+  the host's recent documents and templates, only when it gives some. Arrow
+  keys go along it past what cannot be used; Escape goes back to its button.
+  The host opens and saves files, and names them.
+- **Insert:** a table's size chosen on a grid, said as it grows (« 3 × 4
+  table »), by the pointer or the arrows and Enter; « Insert a table… » under it
+  for any other size, typed. On a phone the size is typed.
+- **Paste:** a third way, « Match the destination formatting »: the words keep
+  their bold, italic, underline, lists, indents and direction, and take the
+  font, size and colour of where they go (`paste({ merge: true })`). Each way
+  is one step to undo; a clipboard the browser will not let the page read says
+  to press Ctrl+V.
+- **A Review tab:** Find and Replace, the host's checks (`ribbon.checks`, or a
+  tool with `tab: 'review'`), and the keys listed (Ctrl+/).
+- **The tabs of what is selected:** a picture's size and crop, how the words go
+  round it and where it stands, its moves, and deleting it apart, last; a
+  table's deleting last, after what adds and arranges.
+- **The Insert tab's name** is a message of its own (`insertTab`): « Insertion »
+  in French, where the button stays « Insérer ».
+- **Fix:** a menu, palette or grid opened from the keyboard now has the
+  keyboard once it is shown; it was hidden while it was placed, and the focus
+  stayed on its button.
+
 Writing on a phone (W2 of the editor plan).
 
 - **The tools at the foot, over the keyboard:** under 600 pixels the ribbon

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, us
 import type { DocumentPage } from '../document/model';
 import { isTextSelection } from '../document/selection';
 import { Dock } from './Dock';
+import { FileButton, type FileMenu, type RibbonAction } from './FileMenu';
 import { ICONS } from './icons';
 import { pictureTools, tableTools, ToolControl, writingTools, type HomeSetup, type ToolItem } from './items';
 import type { EditorMessages } from './messages';
@@ -12,19 +13,27 @@ import type { EditorCommands } from './Toolbar';
 export type RibbonGroup = { key: string; label: string; rows: readonly [readonly (ToolItem | null | false)[], readonly (ToolItem | null | false)[]]; fold?: number };
 type Tab = { key: string; label: string; contextual?: boolean; groups: RibbonGroup[] };
 /** The host's blocks' tools: for each regular tab, and those of the block selected. */
-export interface OwnTools { tabs: (tab: 'home' | 'insert' | 'layout') => RibbonGroup[]; selected: { type: string; label: string; items: ToolItem[] } | null }
+export interface OwnTools { tabs: (tab: 'home' | 'insert' | 'layout' | 'review') => RibbonGroup[]; selected: { type: string; label: string; items: ToolItem[] } | null }
 export interface RibbonHandle { fold: () => void; focusTab: () => void }
 /**
  * What the host puts on the line of the tabs, so that one line holds them all:
  * before the tabs (back, a file menu), in the middle (the document's name) and
  * after them (how it is saved, print). They keep their own keys and focus.
  */
-export interface RibbonSlots { start?: ReactNode; title?: ReactNode; end?: ReactNode; below?: ReactNode }
+export interface RibbonSlots {
+  start?: ReactNode; title?: ReactNode; end?: ReactNode; below?: ReactNode;
+  /** The File menu, first on the line of the tabs: the host's actions, its recent documents and templates when it has some. */
+  file?: FileMenu;
+  /** The host's checks of the document, in the Review tab. */
+  checks?: readonly RibbonAction[];
+}
 
 /** Narrower than this, the tools are at the foot of the editor, over the keyboard (`Dock`). */
 const COMPACT_PX = 600;
 const wide = (item: ToolItem): ToolItem => (item.kind === 'button' ? { ...item, wide: true } : item);
 export const halves = (items: readonly ToolItem[]): RibbonGroup['rows'] => [items.slice(0, Math.ceil(items.length / 2)), items.slice(Math.ceil(items.length / 2))];
+/** A host's action as a tool of the ribbon. */
+const actionItem = ({ label, run, enabled, icon, keys }: RibbonAction): ToolItem => ({ kind: 'button', label, run, enabled, icon, keys, wide: true });
 const present = (items: readonly (ToolItem | null | false)[]) => items.filter((item): item is ToolItem => Boolean(item));
 const FOCUSABLE = 'button:enabled, select:enabled';
 
@@ -109,7 +118,7 @@ function FoldedGroup({ group, rows }: { group: RibbonGroup; rows: ReactNode }) {
  * one opens its tools over the page for a moment. On a narrow screen it is
  * one row of tools, taken sideways.
  */
-export function Ribbon({ state, commands, messages: m, page, find, print, own, home, folded: startFolded = false, handle, start, title, end, below }: {
+export function Ribbon({ state, commands, messages: m, page, find, print, own, home, folded: startFolded = false, handle, start, title, end, below, file, checks = [] }: {
   state: EditorState; commands: EditorCommands; messages: EditorMessages; page: DocumentPage; find: boolean; print: boolean; own: OwnTools; home?: HomeSetup;
   folded?: boolean; handle?: Ref<RibbonHandle>;
 } & RibbonSlots) {
@@ -135,25 +144,38 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
         { key: 'editing', label: m.editing, fold: 1, rows: [[find && wide(t.find)], [find && writing && wide(t.replace)]] },
       ],
     },
-    { key: 'insert', label: m.insert, groups: [history, { key: 'insert', label: m.insert, rows: [[wide(t.insertTable), wide(t.insertPicture)], [wide(t.pageBreak)]] }, ...own.tabs('insert')] },
+    { key: 'insert', label: m.insertTab, groups: [history, { key: 'insert', label: m.insert, rows: [[t.insertTable, wide(t.insertPicture)], [wide(t.pageBreak)]] }, ...own.tabs('insert')] },
     { key: 'layout', label: m.layout, groups: [history, { key: 'page', label: m.page, rows: [[wide(t.pageSetup), print && wide(t.print)], [t.portrait, t.landscape]] }, ...own.tabs('layout')] },
+    {
+      // Looking over the document: its words found and replaced, the host's checks, the keys.
+      key: 'review', label: m.review, groups: [
+        history,
+        ...(find ? [{ key: 'find', label: m.editing, rows: [[wide(t.find)], [writing && wide(t.replace)]] } satisfies RibbonGroup] : []),
+        ...(checks.length ? [{ key: 'checks', label: m.checks, rows: halves(checks.map(actionItem)) } satisfies RibbonGroup] : []),
+        ...own.tabs('review'),
+        { key: 'help', label: m.help, rows: [[wide(t.keysHelp)], []] },
+      ],
+    },
   ];
   const context: Tab | null = picture ? {
     key: 'picture', label: m.picture, contextual: true, groups: [
       history,
-      { key: 'size', label: m.size, rows: [[picture.smaller, picture.width, picture.larger], []] },
-      { key: 'position', label: m.position, rows: [[picture.left, picture.center, picture.right], [picture.below, picture.wrap, picture.crop]] },
-      { key: 'arrange', label: m.arrange, fold: 1, rows: [[picture.moveUp, picture.moveDown], [wide(picture.remove)]] },
+      // Its size, its crop, how the words go round it and where it stands, together; taking it away, apart.
+      { key: 'size', label: m.size, rows: [[picture.smaller, picture.width, picture.larger], [picture.crop && wide(picture.crop)]] },
+      { key: 'position', label: m.position, rows: [[picture.left, picture.center, picture.right], [picture.below, picture.wrap]] },
+      { key: 'arrange', label: m.arrange, fold: 1, rows: [[picture.moveUp], [picture.moveDown]] },
+      { key: 'remove', label: m.remove, fold: 2, rows: [[wide(picture.remove)], []] },
     ],
   } : table ? {
     key: 'table', label: m.table, contextual: true, groups: [
       history,
+      // What is added first, what is taken away last, apart from it.
       { key: 'rows', label: m.rowsColumns, rows: [[table.rowAbove, table.rowBelow], [table.columnBefore, table.columnAfter]] },
-      { key: 'remove', label: m.remove, fold: 3, rows: [[table.deleteRow, table.deleteColumn], [table.deleteTable]] },
       { key: 'merge', label: m.merge, fold: 2, rows: [[table.merge], [table.split]] },
       { key: 'size', label: m.size, rows: [[table.narrower, table.wider, table.evenColumns], [table.shorter, table.taller, table.autoHeight]] },
       { key: 'look', label: m.look, fold: 1, rows: [[table.header, table.shading], [table.borders]] },
       { key: 'arrange', label: m.arrange, fold: 4, rows: [[wide(table.insertPicture)], [table.moveUp, table.moveDown]] },
+      { key: 'remove', label: m.remove, fold: 3, rows: [[table.deleteRow, table.deleteColumn], [table.deleteTable]] },
     ],
   } : own.selected?.items.length ? {
     key: `own:${own.selected.type}`, label: own.selected.label, contextual: true,
@@ -221,8 +243,11 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
   const rows = (group: RibbonGroup) => (!present(group.rows[1]).length && present(group.rows[0]).length === 1 && present(group.rows[0])[0].kind === 'tiles'
     ? <div className="ne-rows ne-span">{row(group.rows[0])}</div>
     : <div className="ne-rows"><div>{row(group.rows[0])}</div><div>{row(group.rows[1])}</div></div>);
+  // On a phone a table's size is typed: no pointer moves over a grid.
+  const forPhone = (each: Tab): Tab => ({ ...each, groups: each.groups.map((group) => ({ ...group, rows: [group.rows[0].map(phoneTool), group.rows[1].map(phoneTool)] })) });
+  const phoneTool = (item: ToolItem | null | false) => (item && item.kind === 'grid' ? wide(t.tableDialog) : item);
   const docked = compact ? (
-    <Dock id={id} tabs={tabs} tab={tab} choose={setChosen} t={t} m={m} state={state} insert={regular.find((item) => item.key === 'insert')} />
+    <Dock id={id} tabs={tabs.map(forPhone)} tab={forPhone(tab)} choose={setChosen} t={t} m={m} state={state} insert={forPhone(regular.find((item) => item.key === 'insert')!)} />
   ) : null;
   const panel = compact ? null : (
     <div className="ne-toolbar ne-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab.key}`} data-peek={folded ? '' : undefined} onKeyDown={onPanelKey}>
@@ -239,6 +264,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
     <div ref={setRoot} className="ne-ribbon" data-compact={compact ? '' : undefined}>
       <div ref={strip} className="ne-strip">
         {start !== undefined && <div className="ne-own ne-start">{start}</div>}
+        {file && <FileButton menu={file} m={m} print={print ? () => { void commands.print(); } : null} compact={compact} />}
         {compact && title !== undefined && <div className="ne-own ne-title">{title}</div>}
         {compact && end !== undefined && <div className="ne-own ne-end">{end}</div>}
         {compact ? null : (

@@ -34,6 +34,7 @@ import { EditorSession, fieldPlace, whole, type DocumentChange, type EditorState
 import { blockOf, edgeLine, paintSelection, readsFromRight, scrollerOf, showOn, showPoint } from './sheet';
 import { TextContent, type ContentOptions, type FontStacks } from './TextContent';
 import { TableDialog } from './TableDialog';
+import { KeysDialog, keysOf } from './KeysDialog';
 import { TextField } from './TextField';
 import { Toolbar, type EditorCommands } from './Toolbar';
 import { ExtensionView, pressed, setUpExtensions, type EditorExtension, type ExtensionTool, type ExtensionViewProps } from './extensions';
@@ -156,7 +157,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   // Drawn on a server, and its scripts not there yet: what would be written then would be lost.
   const ready = useSyncExternalStore(never, () => true, () => false);
   const chooser = useRef<HTMLInputElement>(null);
-  const [asking, setAsking] = useState<'table' | 'crop' | 'page' | null>(null);
+  const [asking, setAsking] = useState<'table' | 'crop' | 'page' | 'keys' | null>(null);
   const desk = useRef<HTMLDivElement>(null);
   const board = useRef<HTMLDivElement>(null);
   const printer = useRef<NDocumentPagesHandle>(null);
@@ -269,6 +270,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       insertPicture: (file) => now(() => (session.composing ? Promise.resolve(false) : paster.insertPicture(file, session.selection))),
       open: (what) => now(() => {
         const { selection, picture, table } = session.state();
+        if (what === 'keys') { setAsking(what); return; }
         if ((!selection && what !== 'page') || session.composing) return;
         if (what === 'picture') chooser.current?.click();
         else if (what === 'page') { if (!session.options.readOnly) setAsking(what); }
@@ -284,7 +286,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       // The browser copies what has the keyboard: the words selected are given it first.
       copy: () => now(() => { session.focus(); return root.current?.ownerDocument.execCommand('copy') ?? false; }),
       cut: () => now(() => { if (session.options.readOnly || session.composing) return false; session.focus(); return root.current?.ownerDocument.execCommand('cut') ?? false; }),
-      paste: async ({ plain = false } = {}) => {
+      paste: async ({ plain = false, merge = false } = {}) => {
         look();
         if (session.options.readOnly || !session.selection || session.composing) return false;
         const data = new DataTransfer();
@@ -308,6 +310,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
         if (!session.attached || !session.selection) return false;
         setHint(null);
         paster.plain = plain;
+        paster.merge = merge && !plain;
         paster.paste(data, session.selection);
         return true;
       },
@@ -490,6 +493,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     const take = (run: () => void) => { event.preventDefault(); event.stopPropagation(); run(); };
     if (mod && find && (key === 'f' || (key === 'h' && !readOnly)) && !event.shiftKey) { take(() => commands.find({ replace: key === 'h' })); return; }
     if (mod && key === 'p' && !event.shiftKey && permissions?.print !== false) { take(() => void commands.print()); return; }
+    if (mod && event.key === '/' && !event.shiftKey) { take(() => commands.open('keys')); return; }
     if (readOnly) return;
     if (key === 'escape' && painting) { take(() => setPainting(null)); return; }
     if (key === 'f10' && event.altKey && ribbonHandle.current) { take(() => ribbonHandle.current!.focusTab()); return; }
@@ -563,8 +567,10 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   }
 
   const state = session.state();
+  const limits = { ...DEFAULT_LIMITS, ...host.limits };
   const home: HomeSetup = {
     defaults: value.defaults, fonts: fonts ? Object.keys(fonts) : DEFAULT_FONTS, stacks: fonts, locale, painting: Boolean(painting), back: () => session.focus(),
+    limits: { tableRows: limits.tableRows, tableColumns: limits.tableColumns },
     styles: [...BUILT_IN_STYLES(messages).filter((each) => !ownStyles?.some((mine) => mine.key === each.key)), ...(ownStyles ?? [])],
     paint: (keep) => {
       const now = Date.now();
@@ -598,12 +604,11 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const copying = permissions?.copy === false ? { onCopyCapture: refuse, onCutCapture: refuse, onDragStartCapture: refuse } : {};
   const printable = permissions?.print !== false;
   const bar = typeof toolbar === 'function' ? toolbar(state, commands) : !toolbar || readOnly ? null : ribbon
-    ? <Ribbon state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={ownTools} home={home} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end, below: ribbon.below } : {})} />
+    ? <Ribbon state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={ownTools} home={home} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end, below: ribbon.below, file: ribbon.file, checks: ribbon.checks } : {})} />
     : <Toolbar state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={Array.from(setup.byType.values()).flatMap(({ tools = [] }) => tools.filter((tool) => tool.tab !== 'selected').map(toolItem))} />;
   const { selected, table } = state;
   const taken = isCellSelection(selection) && table ? `${messages.cells} ${table.cells.rows} × ${table.cells.columns}` : selected && (['paragraphs', 'tables', 'pictures', 'others'] as const).flatMap((kind) => (selected[kind] ? [`${messages[kind]} ${selected[kind]}`] : [])).join(', ');
   const said = taken ? `${messages.selected} ${taken}` : isPictureSelection(selection) ? `${messages.selected} ${messages.pictures} 1` : '';
-  const limits = { ...DEFAULT_LIMITS, ...host.limits };
   const close = () => { setAsking(null); session.focus(); };
 
   return (
@@ -670,6 +675,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       {asking === 'table' && (
         <TableDialog rows={limits.tableRows} columns={limits.tableColumns} messages={messages} onCancel={close} onInsert={(rows, columns, header) => { close(); session.run({ type: 'insertTable', rows, columns, header }); }} />
       )}
+      {asking === 'keys' && <KeysDialog keys={keysOf(messages, { find, print: printable, writing: !readOnly })} messages={messages} onClose={close} />}
       {asking === 'page' && (
         <PageDialog page={value.page} messages={messages} onCancel={close} accept={(page) => session.result({ type: 'page', page }).status !== 'refused'} onSet={(page) => { close(); session.run({ type: 'page', page }); }} />
       )}

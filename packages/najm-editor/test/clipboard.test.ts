@@ -48,3 +48,33 @@ describe('what Word puts on the clipboard', () => {
     expect([pastedHighlight('yellow'), pastedHighlight('white'), pastedHighlight('rgb(1, 2, 3)')]).toEqual(['yellow', null, undefined]);
   });
 });
+
+describe('a paste with the destination’s formatting', () => {
+  // Imported here, not at the top: the React side's helper, which needs no browser.
+  const merge = async () => (await import('../src/react/clipboard/merge')).withDestinationLook;
+  const look = { font: 'Georgia', pt: 14 } as const;
+
+  it('keeps the emphasis where it was, takes the font, size and colour of where it goes, and covers the words between', async () => {
+    const withLook = await merge();
+    const { blocks: [out] } = withLook({ blocks: [text(['Gras et souligné ici'], {
+      runs: [{ start: 0, end: 4, bold: true, font: 'Arial', pt: 16, color: 'ff0000' }, { start: 8, end: 16, underline: true, font: 'Arial', highlight: 'yellow' }],
+      layout: [{ index: 0, title: true, align: 'center', list: 'bullet', direction: 'rtl', before: 6, after: 12, spacing: 'airy' }],
+    })] }, look);
+    expect((out as TextBlock).runs).toEqual([
+      { start: 0, end: 4, bold: true, ...look }, { start: 4, end: 8, ...look }, { start: 8, end: 16, underline: true, ...look }, { start: 16, end: 20, ...look },
+    ]);
+    expect((out as TextBlock).layout).toEqual([{ index: 0, list: 'bullet', direction: 'rtl' }]);
+  });
+
+  it('leaves words without a look of their own bare where the caret has none, and does the same in each cell of a table', async () => {
+    const withLook = await merge();
+    const { blocks: [bare] } = withLook({ blocks: [text(['un deux'], { runs: [{ start: 0, end: 2, italic: true, color: '00ff00' }] })] }, {});
+    expect((bare as TextBlock).runs).toEqual([{ start: 0, end: 2, italic: true }]);
+    const table: Block = { id: 't', kind: 'table', rows: [['a b', 'c']], align: ['left', 'left'], header: false, formats: [{ row: 0, column: 0, runs: [{ start: 0, end: 1, bold: true, font: 'Arial' }] }] };
+    const { blocks: [cells] } = withLook({ blocks: [table] }, look);
+    expect((cells as Extract<Block, { kind: 'table' }>).formats).toEqual([
+      { row: 0, column: 0, runs: [{ start: 0, end: 1, bold: true, ...look }, { start: 1, end: 3, ...look }] },
+      { row: 0, column: 1, runs: [{ start: 0, end: 1, ...look }] },
+    ]);
+  });
+});
