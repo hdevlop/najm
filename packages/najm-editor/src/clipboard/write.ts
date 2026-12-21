@@ -4,7 +4,7 @@ import type { Block, CellPicture, ImageBlock, TableBlock, TextBlock, TextStyle }
 import { textOf } from '../document/text';
 import { cellText, type CellPlace } from '../text/cells';
 import { textPieces, type TextFragment } from '../text/edit';
-import { HIGHLIGHT_CSS, INDENT_MM, LINE_HEIGHT, SIZE_SCALE } from './look';
+import { HIGHLIGHT_CSS, INDENT_MM, SIZE_SCALE, lineHeightOf } from './look';
 
 /** What a copy gives other programs: plain words, and HTML that Word, a mail or another editor reads. */
 export interface ClipboardText { plain: string; html: string }
@@ -31,7 +31,7 @@ function textHtml(fragment: TextFragment, usual: number): string {
   let list: string | undefined;
   let html = '';
   fragment.paragraphs.forEach((paragraph, index) => {
-    const { list: kind, title, direction, align, indent, before, after, spacing } = layouts.get(index) ?? { index };
+    const { list: kind, title, direction, align, indent, before, after, spacing, lineSpacing } = layouts.get(index) ?? { index };
     const words = textPieces(fragment, { start, end: start + paragraph.length })
       .map((piece) => {
         const span = `<span${spanStyle(piece, usual)}>${escaped(value.slice(piece.start, piece.end)).replaceAll('\u2028', '<br>')}</span>`;
@@ -45,7 +45,7 @@ function textHtml(fragment: TextFragment, usual: number): string {
     const tag = wanted ? 'li' : title ? 'h2' : 'p';
     html += `<${tag} dir="${direction ?? 'auto'}"${css({
       'text-align': align, 'margin-inline-start': indent && !wanted ? `${indent * INDENT_MM}mm` : undefined,
-      'margin-top': before ? `${before}pt` : undefined, 'margin-bottom': after ? `${after}pt` : undefined, 'line-height': spacing && `${LINE_HEIGHT[spacing]}`,
+      'margin-top': before ? `${before}pt` : undefined, 'margin-bottom': after ? `${after}pt` : undefined, 'line-height': ((height) => (height === undefined ? undefined : `${height}`))(lineHeightOf({ spacing, lineSpacing })),
     })}>${words || '<br>'}</${tag}>`;
   });
   return html + (list ? `</${list}>` : '');

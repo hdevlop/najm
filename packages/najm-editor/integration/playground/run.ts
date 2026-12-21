@@ -676,13 +676,46 @@ await check('the page made predictable: margins and orientation undone, zooms th
   await close();
 });
 
+await check('line spacing said exactly: the whole sample at 2.0 then exactly 20 pt, the pages counted the same in the editor, the preview and the PDF', async () => {
+  const { page, noise, close } = await writing(1366, 768, 'fr', false);
+  const spacing = page.locator('.ne-ribbon .ne-panel select[aria-label="Interligne"]');
+  const counted = () => page.evaluate(() => Number(/sur (\d+)/u.exec(document.querySelector('.ne-status')!.textContent!)?.[1] ?? 0));
+  await page.locator('.ne-sheet').getByText('Je pose et j’effectue les opérations suivantes.').click();
+  const before = await counted();
+  await page.keyboard.press('Control+a');
+  await spacing.selectOption('lines:2');
+  await page.waitForFunction(() => parseFloat(getComputedStyle(document.querySelector('.ne-sheet [data-paragraph]')!).lineHeight) > 30, null, { timeout: 10_000 });
+  await spacing.selectOption('more');
+  const dialog = page.getByRole('dialog', { name: 'Espacement du paragraphe' });
+  await dialog.locator('select[name=way]').selectOption('pt');
+  await dialog.locator('input[name=at]').fill('20');
+  await dialog.getByRole('button', { name: 'Appliquer' }).click();
+  await page.waitForTimeout(600);
+  const pages = await counted();
+  assert.ok(pages >= before && pages > 0, `${before} then ${pages} pages`);
+  await page.keyboard.press('Control+p');
+  const preview = page.getByRole('dialog', { name: 'Aperçu avant impression' });
+  await preview.getByText(`${pages} pages`).waitFor({ timeout: 15_000 });
+  await preview.getByRole('button', { name: 'Imprimer', exact: true }).click();
+  await page.waitForFunction(() => (window as unknown as { sent?: string }).sent, null, { timeout: 20_000 });
+  const sent = await page.evaluate(() => (window as unknown as { sent: string }).sent);
+  assert.match(sent, /line-height: 20pt/u);
+  const paper = await page.context().newPage();
+  await paper.setContent(sent, { waitUntil: 'load' });
+  const pdf = await paper.pdf({ preferCSSPageSize: true });
+  assert.equal(pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/gu)?.length, pages, 'pages in the PDF');
+  await paper.close();
+  assert.deepEqual(noise, []);
+  await close();
+});
+
 for (const width of [360, 412]) {
   await check(`W4 review on a phone ${width} px wide: one view said by both switches, navigation leaves what it found in sight, every word of the bar fits in four languages`, async () => {
     for (const locale of ['fr', 'en', 'ar', 'es']) {
       const { page, noise, close } = await writing(width, 780, locale);
       await page.locator('.ne-dock select.ne-tab-list').selectOption('view');
       await page.waitForTimeout(300);
-      const cut = await page.locator('.ne-dock-tools button').evaluateAll((all) => all.filter((button) => button.scrollWidth > button.clientWidth + 1 || button.getBoundingClientRect().width < 44).map((button) => button.title || button.textContent));
+      const cut = await page.locator('.ne-dock-tools button').evaluateAll((all) => all.filter((button) => button.scrollWidth > button.clientWidth + 1 || button.getBoundingClientRect().width < 44).map((button) => (button as HTMLElement).title || button.textContent));
       assert.deepEqual(cut, [], `${locale}: cut or too small`);
       if (locale === 'fr') {
         const sheet = page.locator('.ne-sheet');

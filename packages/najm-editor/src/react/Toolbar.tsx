@@ -24,7 +24,7 @@ export interface EditorCommands {
   insertPicture: (file: Blob) => Promise<boolean>;
   /** Asks for a new table's size, a picture's file, the part of the picture selected to keep, or how the pages are; or lists the keys. */
   /** A dialog: `header` and `footer` open the page's, at that line. */
-  open: (what: 'table' | 'picture' | 'crop' | 'page' | 'header' | 'footer' | 'keys') => void;
+  open: (what: 'table' | 'picture' | 'crop' | 'page' | 'header' | 'footer' | 'keys' | 'paragraph') => void;
   /** The browser's printer window, after asking when something will not be on paper as it should. False when nothing was sent to it. */
   /**
    * `preview`: the pages shown first, counted, and sent only when asked from

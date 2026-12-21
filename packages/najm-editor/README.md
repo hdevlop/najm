@@ -227,7 +227,8 @@ default.
   size in points that takes `11,5` or `11.5`, larger and smaller, clear, bold,
   italic, underline, strikethrough, subscript and superscript, highlight and
   font colour), Paragraph (lists, indents,
-  direction, alignment, line spacing), Styles and Editing. The fields show
+  direction, alignment, line spacing: the editor's steps, Word's 1.0, 1.15,
+  1.5 and 2.0, and « Line spacing options… »), Styles and Editing. The fields show
   what is at the caret, and say when it is the document's own, several at once
   or a font not offered. Enter sets once, Escape leaves it as it was, and the
   words get the keyboard back. Words in a cell keep Home; the table's tab is
@@ -386,6 +387,13 @@ if (result.status === 'done') save(result.document);
   blocks, cells (`{ blockId, cells }`), words of a cell (`{ blockId, cell, start,
   end }`), a picture in one (`{ blockId, cell, picture }`) or a place where a
   text would begin (`{ before }`).
+- A paragraph's line height is one of the editor's steps (`spacing`:
+  `compact`, `normal`, `airy`) or said exactly (`lineSpacing`): `{ lines: 1.15 }`
+  is Word's « Multiple » (1 is its single line, by hundredths, 0.5 to 5),
+  `{ pt: 18 }` its « Exactly » (by twentieths of a point, 1 to 400).
+  `lineSpacing` is the one drawn where both are said; a command that sets one
+  takes the other away. Older documents, with steps only, are read as before.
+  `before` and `after` are the room around it, in points.
 - `format` takes a look for words (`bold`, `font`, `pt`, `highlight`…, and
   `{ toggle }` for `bold`, `italic`, `underline`, `strike`, `subscript` and
   `superscript`: on for all where it is on for some only), a
@@ -514,13 +522,18 @@ One from Word keeps what a document can hold:
 
 | | Examples |
 | --- | --- |
-| **As it was** | Words, soft breaks, blank lines. Bold, italic, underline, strikethrough (double as single), words raised or lowered (« 1er », « Mme »), colours, highlight, fonts and sizes. Alignment, direction, indents, spacing. Headings as bold words of their size. « 1. » and bulleted lists. Tables with joined cells, shading, column widths and rows. Pictures with their size, side and words beside them. Page size, margins, page breaks, one header and one footer line, page numbers. Fractions, powers, indices and roots, as `3/4` and `x^2` |
+| **As it was** | Words, soft breaks, blank lines. Bold, italic, underline, strikethrough (double as single), words raised or lowered (« 1er », « Mme »), colours, highlight, fonts and sizes. Alignment, direction, indents, the room before and after paragraphs, line spacing as Word says it (lines, or exactly in points). Headings as bold words of their size. « 1. » and bulleted lists. Tables with joined cells, shading, column widths and rows. Pictures with their size, side and words beside them. Page size, margins, page breaks, one header and one footer line, page numbers. Fractions, powers, indices and roots, as `3/4` and `x^2` |
 | **Simplified, and said** | A document with upright and sideways pages takes the first section's sheet. Columns follow one another. « a) » or « Article 1 » numbers become words. A table in a table is joined to it. A text box follows its paragraph. A picture over the words stands after them. Tracked changes are read as accepted. A link keeps its words. A table style's colours and tab stops are left out |
 | **Left out, and said** | Comments, footnotes, charts, drawn shapes, objects of other programs, equations beyond the above, linked pictures, headers of the first or even pages only. Where a thing stood among words, a mark stays: `[…]`, or what `mark` gives |
 | **Refused** | `.doc`, passwords, macros, damaged files, files past the limits |
 
 Two small things change without a notice. Two texts in a row come back as one,
 without the 1.5 mm between them. A block's id is a new one.
+
+Line spacing is read as Word says it, never rounded to one of the editor's
+steps: Word's single line comes back as `{ lines: 1 }`, 1.5 lines as
+`{ lines: 1.5 }`, « Exactly 18 pt » as `{ pt: 18 }`. « At least » is kept as
+« exactly », and said once (`lineAtLeast`).
 
 A number raised or lowered is mathematics, in Word as in the papers written
 there: « m² » or « H₂O » comes back with the characters ² and ₂, which look the

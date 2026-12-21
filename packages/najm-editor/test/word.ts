@@ -163,7 +163,7 @@ export function anyDocument(seed: number, src: { png: string; jpeg: string }): E
     }
     const layout = paragraphs.flatMap((_, index) => {
       const said = {
-        ...(maybe(0.15) ? { title: true as const } : {}), ...(maybe() ? { align: one(['left', 'center', 'right', 'justify'] as const) } : {}), ...(maybe(0.2) ? { spacing: one(['compact', 'normal', 'airy'] as const) } : {}), ...(maybe(0.15) ? { direction: one(['ltr', 'rtl'] as const) } : {}),
+        ...(maybe(0.15) ? { title: true as const } : {}), ...(maybe() ? { align: one(['left', 'center', 'right', 'justify'] as const) } : {}), ...(maybe(0.2) ? { spacing: one(['compact', 'normal', 'airy'] as const) } : maybe(0.15) ? { lineSpacing: one([{ lines: 1 }, { lines: 1.15 }, { lines: 1.5 }, { lines: 2.5 }, { pt: 14 }, { pt: 20.55 }]) } : {}), ...(maybe(0.15) ? { direction: one(['ltr', 'rtl'] as const) } : {}),
         ...(maybe() ? { list: one(['bullet', 'number'] as const) } : {}), ...(maybe(0.2) ? { indent: 1 + below(6) } : {}), ...(maybe(0.2) ? { before: below(40) / 2, after: below(40) / 2 } : {}), ...(!cell && maybe(0.1) ? { pageBreak: true as const } : {}),
       };
       return Object.keys(said).length ? [{ index, ...said }] : [];

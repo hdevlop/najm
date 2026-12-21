@@ -1,5 +1,5 @@
 import type { DocumentPage, TextSize } from '../document/model';
-import { SIZE_SCALE } from '../clipboard/look';
+import { SIZE_SCALE, WORD_LINE } from '../clipboard/look';
 import { all, amount, child, elements, find, NOTHING, onOff, val, type XmlNode } from './xml';
 
 /**
@@ -27,8 +27,7 @@ export const HEADER_SHADE = 'f1f5f9';
 export const LINE_COLOR = '475569';
 /** A document's own sizes in half points, as Word keeps them: of its words, a title's, a cell's. */
 export const halfPoints = (pt: number) => ({ text: Math.round(pt * 2), title: Math.round(pt * TITLE_SCALE * 2), cell: Math.round(pt * TABLE_SCALE * 2) });
-/** Word's line is as high as its font asks: about 1.15 times its size, where a page's is its size. */
-export const WORD_LINE = 1.15;
+export { WORD_LINE };
 
 /** Styles that say something of the editor's and nothing to Word. */
 export const OWN = {
@@ -75,6 +74,8 @@ export type ParaProps = {
   jc?: string; bidi?: boolean;
   /** The height of its lines, as a page counts it; `exact`: in points, whatever its words. */
   line?: number; exact?: number;
+  /** `exact` is Word's « at least ». */
+  atLeast?: boolean;
   num?: NumberRef; pageBreakBefore?: boolean;
   /** A border or a colour a document does not have. */
   other?: boolean; tabs?: boolean;
@@ -125,7 +126,7 @@ export function paraProps(pPr: XmlNode | undefined): ParaProps {
     left: amount(ind['w:start'] ?? ind['w:left']), hanging: amount(ind['w:hanging'], 0) ?? (ind['w:firstLine'] === undefined ? undefined : 0), firstLine: amount(ind['w:firstLine'], 0),
     before: room('before'), after: room('after'), contextual: onOff(child(pPr, 'w:contextualSpacing')),
     jc: val(child(pPr, 'w:jc')), bidi: onOff(child(pPr, 'w:bidi')),
-    line: line && relative ? (line / 240) * WORD_LINE : undefined, exact: line && !relative ? line / 20 : undefined,
+    line: line && relative ? (line / 240) * WORD_LINE : undefined, exact: line && !relative ? line / 20 : undefined, atLeast: line && spacing['w:lineRule'] === 'atLeast' ? true : undefined,
     num: id === undefined ? undefined : { id, level: amount(val(child(numPr, 'w:ilvl')), 0, 8) ?? 0 },
     pageBreakBefore: onOff(child(pPr, 'w:pageBreakBefore')),
     other: borders || fillOf(child(pPr, 'w:shd')) !== undefined || undefined,

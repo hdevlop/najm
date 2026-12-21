@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { HIGHLIGHT_CSS, INDENT_MM, LINE_HEIGHT, SIZE_SCALE } from '../clipboard/look';
+import { HIGHLIGHT_CSS, INDENT_MM, SIZE_SCALE, lineHeightOf } from '../clipboard/look';
 import { wayOf } from '../document/direction';
 import type { TextBlock, TextRun } from '../document/model';
 import { leftToRight } from '../math/expressions';
@@ -63,7 +63,7 @@ export function TextContent({ content, part, turns, listFrom = 0, pageBreak, fon
         // An empty paragraph goes the document's way: its words are not there yet to say theirs.
         dir={layout.direction ?? (!paragraph ? undefined : begins ? 'auto' : wayOf(paragraph, math))} data-page-break={layout.pageBreak && begins ? pageBreak ?? '' : undefined}
         style={{
-          textAlign: layout.align, textAlignLast: layout.align === 'justify' && !ends ? 'justify' : undefined, lineHeight: layout.spacing && LINE_HEIGHT[layout.spacing], fontWeight: layout.title ? 700 : undefined, fontSize: layout.title ? '1.35em' : undefined,
+          textAlign: layout.align, textAlignLast: layout.align === 'justify' && !ends ? 'justify' : undefined, lineHeight: lineHeightOf(layout), fontWeight: layout.title ? 700 : undefined, fontSize: layout.title ? '1.35em' : undefined,
           marginInlineStart: layout.indent ? `${layout.indent * INDENT_MM}mm` : undefined,
           marginBlockStart: turn ? `${turn.push}px` : layout.before && begins ? `${layout.before}pt` : undefined, marginBlockEnd: layout.after && ends ? `${layout.after}pt` : undefined,
         }}>

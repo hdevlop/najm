@@ -181,7 +181,7 @@ class DocumentWriter {
       return {
         runs: paragraphRuns(paragraph, pieces, styleOf, { rtl, math: this.math }), rtl, ...(align ? { align } : {}),
         ...(cell ? { style: layout.title ? OWN.cellTitle : OWN.cell } : layout.title ? { style: OWN.title } : {}),
-        ...(layout.pageBreak ? { pageBreakBefore: true } : {}), ...(layout.spacing ? { line: LINE_HEIGHT[layout.spacing] } : {}), ...(marked ? { list: marked } : {}),
+        ...(layout.pageBreak ? { pageBreakBefore: true } : {}), ...(layout.lineSpacing ? ('pt' in layout.lineSpacing ? { exact: layout.lineSpacing.pt } : { lines: layout.lineSpacing.lines }) : layout.spacing ? { line: LINE_HEIGHT[layout.spacing] } : {}), ...(marked ? { list: marked } : {}),
         ...(layout.indent ? { indent: layout.indent * twips(INDENT_MM) } : {}), ...(layout.before === undefined ? {} : { before: layout.before }), ...(layout.after === undefined ? {} : { after: layout.after }),
       };
     });

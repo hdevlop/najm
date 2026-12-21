@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+Line spacing said exactly (W5 of the editor plan, its second part).
+
+- `ParagraphLayout.lineSpacing` (type `LineSpacing`): `{ lines }`, Word's
+  « Multiple » by hundredths (1 is its single line), or `{ pt }`, its
+  « Exactly » by twentieths of a point. It is drawn over `spacing` where both
+  are said; setting one takes the other away, in text and table cells, one
+  step to undo. Older documents keep their steps.
+- **Home › Paragraph:** the line spacing menu has Word's 1.0, 1.15, 1.5 and 2.0
+  after the editor's steps, the height said when it is none of them
+  (« Exactly 18 pt »), and « Line spacing options… ». The dialog (also Layout ›
+  Paragraph, and the phone's Paragraph sheet) sets the room before and after in
+  points and the line height as a step, lines or points, says the limits of a
+  wrong value and applies nothing until it is right.
+- **Word** is read as it says, never rounded to a step: single lines are
+  `{ lines: 1 }` (they were « Narrow »), 1.5 is `{ lines: 1.5 }` (it was
+  « Normal »), « Exactly » in points; « At least » is kept as « exactly »,
+  said once (`lineAtLeast`). The editor's own files still come back with their
+  steps. Written: `w:lineRule="auto"` for lines, `exact` for points.
+- **Copied and pasted** as `line-height`: a step where it is one, else lines or
+  points; Word's percentages are read as its lines.
+- The pages are counted at the height drawn, the same in the preview and on
+  paper.
+- A dialog's disabled button now looks disabled (Page setup's too).
+
 The W4 review's nine findings fixed.
 
 - **A print cancelled sends nothing.** Each `print()` has its own id and signal:

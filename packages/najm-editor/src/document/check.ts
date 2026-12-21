@@ -125,6 +125,17 @@ class Check {
   private readonly color = this.text(COLOR, 'six hexadecimal digits in lower case');
   private readonly font = this.text(FONT, 'a font name');
   private readonly points = this.number(1, 400, 0.5);
+  /** By `parts` of one: hundredths, twentieths; read without the float's dust (1.15 / 0.01). */
+  private shares(min: number, max: number, parts: number): Reader {
+    return (value, path) => {
+      if (typeof value !== 'number' || !Number.isFinite(value)) this.say(path, 'type', 'must be a number');
+      else if (value < min || value > max || Math.abs(Math.round(value * parts) - value * parts) > 1e-9) this.say(path, 'value', `must be from ${min} to ${max}, by 1/${parts}`);
+    };
+  }
+  private readonly lineSpacing: Reader = (value, path) => {
+    if (isObject(value) && Object.hasOwn(value, 'pt')) this.object(value, path, { pt: this.shares(1, 400, 20) });
+    else this.object(value, path, { lines: this.shares(0.5, 5, 100) });
+  };
   private readonly line = this.text(/^[^\r\n\u0000\u2028\u2029]{0,200}$/u, 'one line, 200 characters at most');
 
   private count(what: keyof Check['used'], amount: number, path: string) {
@@ -210,7 +221,7 @@ class Check {
     let next = 0;
     this.list(value, path, paragraphs, (item, at) => {
       if (!this.object(item, at, { index: this.index }, {
-        title: this.on, align: this.one(['left', 'center', 'right', 'justify']), spacing: this.one(['compact', 'normal', 'airy']),
+        title: this.on, align: this.one(['left', 'center', 'right', 'justify']), spacing: this.one(['compact', 'normal', 'airy']), lineSpacing: this.lineSpacing,
         direction: this.one(['ltr', 'rtl']), list: this.one(['bullet', 'number']), indent: this.number(1, 6, 1),
         before: this.number(0, 400), after: this.number(0, 400),
         ...(inCell ? {} : { pageBreak: this.on, annotations: this.annotations }),

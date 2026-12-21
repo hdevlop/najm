@@ -32,7 +32,7 @@ export type { HistoryKey, HistoryScope } from './history/store';
 
 export { DEFAULT_MARGINS, HIGHLIGHTS, SCHEMA_VERSION, TEXT_SIZES, pageGeometry } from './document/model';
 export type {
-  Block, CellFormat, CellMerge, CellParagraphLayout, CellPicture, DocumentPage, EditorDocument, ExtensionBlock, Highlight, ImageBlock, ImageCrop, Json,
+  Block, CellFormat, CellMerge, CellParagraphLayout, CellPicture, DocumentPage, EditorDocument, ExtensionBlock, Highlight, ImageBlock, ImageCrop, Json, LineSpacing,
   PageMargins, ParagraphLayout, TableBlock, TextBlock, TextRun, TextSize, TextStyle,
 } from './document/model';
 export { DocumentError, createDocument, openDocument, serializeDocument } from './document/document';

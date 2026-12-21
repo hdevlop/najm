@@ -165,6 +165,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
       key: 'layout', label: m.layout, groups: [
         history,
         { key: 'page', label: m.page, rows: [[t.margins, t.orientation, t.sheetSize], [wide(t.pageSetup), wide(t.pageBreak)]] },
+        { key: 'paragraph', label: m.paragraph, fold: 3, rows: [[wide(t.paragraphSpacing)], [t.spacing]] },
         { key: 'headerFooter', label: m.headerFooterGroup, fold: 2, rows: [[wide(t.headerFooter)], [t.pageNumbers]] },
         ...(print ? [{ key: 'print', label: m.print, fold: 1, rows: [[wide(t.printPreview)], []] } satisfies RibbonGroup] : []),
         ...own.tabs('layout'),

@@ -2709,7 +2709,7 @@ await check('Layout: margins, orientation, size and page numbers said exactly, e
   await paged(6);
   await focus('t1', 2);
   await ribbon().getByRole('tab', { name: 'Layout' }).click();
-  assert.deepEqual(await ribbon().locator('.ne-group-name').allInnerTexts(), ['History', 'Page', 'Header and footer', 'Print']);
+  assert.deepEqual(await ribbon().locator('.ne-group-name').allInnerTexts(), ['History', 'Page', 'Paragraph', 'Header and footer', 'Print']);
   const menu = page.locator('.ne-ways-menu');
   const choices = () => menu.locator('[role=menuitemradio]').evaluateAll((items) => items.map((item) => `${item.getAttribute('aria-checked') === 'true' ? '✓' : ''}${item.querySelector('span:not(.ne-check)')!.textContent}`));
   // Its own margins, 25 and 20 mm: none of Word's is checked, and each says its sizes.
@@ -3020,6 +3020,66 @@ await check('W4 review: one page fits under the ruler; every result of a search 
   const last = (await stateOf()).selection as { blockId: string; start: number; end: number };
   const words = (await block('q')).paragraphs.join('\n');
   assert.equal(words.slice(last.start, last.end + 3), 'Question 83');
+});
+
+await check('line spacing said exactly: Word’s lines from the menu, any height from the dialog, one step each; an older step kept; cells; the pages counted at that height; pasted as said', async () => {
+  const many = Array.from({ length: 40 }, (_, at) => `Ligne ${at + 1} d’un devoir assez longue pour être une ligne.`);
+  await show({ a: { value: doc([text('p', many, { layout: [{ index: 0, spacing: 'airy' }] }), { id: 'g', kind: 'table', header: false, align: ['left', 'left'], rows: [['a', 'b']] }]), ribbon: true } });
+  const spacing = () => ribbon().locator('.ne-panel select[aria-label="Line spacing"]');
+  const layoutOfP = async () => (await block('p')).layout;
+  const height = () => field('p').locator('[data-paragraph]').first().evaluate((line) => [parseFloat(getComputedStyle(line).lineHeight) / parseFloat(getComputedStyle(line).fontSize)].map((share) => Math.round(share * 1000) / 1000)[0]);
+  // An older step: shown and drawn as before.
+  await focus('p', 3);
+  assert.deepEqual([await spacing().inputValue(), await height()], ['airy', 2]);
+  assert.deepEqual(await spacing().locator('option').allInnerTexts(), ['Automatic', 'Narrow', 'Normal', 'Wide', '1.0', '1.15', '1.5', '2.0', 'Line spacing options…']);
+  await spacing().selectOption('lines:1.5');
+  assert.deepEqual([(await layoutOfP())?.[0], await height()], [{ index: 0, lineSpacing: { lines: 1.5 } }, 1.725]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await layoutOfP())?.[0], { index: 0, spacing: 'airy' });
+  // The dialog: a wrong height said and refused, then the room around and an exact height, one step.
+  await spacing().selectOption('more');
+  const dialog = page.locator('#a dialog[open]');
+  assert.equal(await dialog.locator('p').first().innerText(), 'Paragraph spacing');
+  await dialog.locator('select[name=way]').selectOption('pt');
+  assert.equal(await dialog.locator('input[name=at]').inputValue(), '14');
+  await dialog.locator('input[name=at]').fill('500');
+  assert.deepEqual([await dialog.getByRole('button', { name: 'Apply' }).isDisabled(), await dialog.getByRole('alert').innerText()], [true, 'From 1 to 400']);
+  await dialog.locator('input[name=at]').fill('18,5');
+  await dialog.locator('input[name=before]').fill('6');
+  await dialog.locator('input[name=after]').fill('3');
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  assert.deepEqual([await dialog.count(), await focused(), (await layoutOfP())?.[0]], [0, 'a', { index: 0, before: 6, after: 3, lineSpacing: { pt: 18.5 } }]);
+  assert.deepEqual([await spacing().inputValue(), await spacing().locator('option:checked').innerText()], ['pt:18.5', 'Exactly 18.5 pt']);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await layoutOfP())?.[0], { index: 0, spacing: 'airy' });
+  // Escape: nothing changed.
+  await spacing().selectOption('more');
+  await page.keyboard.press('Escape');
+  assert.deepEqual([await dialog.count(), (await layoutOfP())?.[0]], [0, { index: 0, spacing: 'airy' }]);
+  // Cells.
+  const cell = (place: string) => page.locator(`#a .ne-sheet [data-block=g] [data-cell="${place}"]`).boundingBox().then((box) => ({ x: box!.x + 5, y: box!.y + 5 }));
+  await field('g').scrollIntoViewIfNeeded();
+  await drag(await cell('0:0'), await cell('0:1'));
+  assert.deepEqual(await at(), ['g', 0, 0, 1, 2]);
+  await ribbon().getByRole('tab', { name: 'Home', exact: true }).click();
+  await spacing().selectOption('lines:2');
+  assert.deepEqual((await block<TableBlock>('g')).formats, [{ row: 0, column: 0, layout: [{ index: 0, lineSpacing: { lines: 2 } }] }, { row: 0, column: 1, layout: [{ index: 0, lineSpacing: { lines: 2 } }] }]);
+  await page.keyboard.press('Escape');
+  // The pages are counted at the height drawn.
+  await show({ a: { value: doc([text('p', many)]) } });
+  await page.waitForFunction(() => document.querySelectorAll('#a .ne-bands .ne-edge').length > 0);
+  await settled();
+  const fewer = (await layoutOf()).pages.length;
+  await show({ a: { value: doc([text('p', many, { layout: many.map((_, index) => ({ index, lineSpacing: { pt: 40 } })) })]) } });
+  await page.waitForFunction(() => document.querySelectorAll('#a .ne-bands .ne-edge').length > 1);
+  const more = (await layoutOf()).pages.length;
+  assert.ok(more > fewer, `${fewer} then ${more} pages`);
+  // Pasted: as said, a step where it is one.
+  await show({ a: { value: doc([text('p', ['x'])]) } });
+  await focus('p', 1);
+  // The first joins the paragraph it is pasted in, which keeps its own.
+  await paste({ 'text/html': '<p>Un</p><p style="line-height:1.725">Deux</p><p style="line-height:18pt">Trois</p><p style="line-height:2">Quatre</p>', 'text/plain': 'Un\nDeux\nTrois\nQuatre' });
+  assert.deepEqual((await layoutOfP())?.map(({ index, lineSpacing, spacing: step }) => [index, lineSpacing ?? step]), [[1, { lines: 1.5 }], [2, { pt: 18 }], [3, 'airy']]);
 });
 
 await check('struck through, under and over the line: from the ribbon, the keys and a paste, each one step undone, the line as high as before', async () => {

@@ -23,6 +23,8 @@ export type WordParagraph = {
   pageBreakBefore?: boolean; keepNext?: boolean;
   /** The height of its lines, as a page counts it (`LINE_HEIGHT`); `single`: Word's own, for a picture's. */
   line?: number | 'single';
+  /** Said exactly, over `line`: Word's own lines, or points whatever the words' size. */
+  lines?: number; exact?: number;
   /** In points. */
   before?: number; after?: number;
   /** A list of the file's (`Writer.list`), and what its paragraphs are set in by. */
@@ -89,7 +91,7 @@ export class Writer {
       + `</pic:pic></a:graphicData></a:graphic></wp:${wrap ? 'anchor' : 'inline'}></w:drawing></w:r>`;
   }
 
-  private paragraphXml({ runs, rtl, align, style, pageBreakBefore, keepNext, line, before, after, list, indent }: WordParagraph) {
+  private paragraphXml({ runs, rtl, align, style, pageBreakBefore, keepNext, line, lines: said, exact, before, after, list, indent }: WordParagraph) {
     let props = style ? `<w:pStyle w:val="${style}"/>` : '';
     if (keepNext) props += '<w:keepNext/>';
     if (pageBreakBefore) props += '<w:pageBreakBefore/>';
@@ -97,7 +99,9 @@ export class Writer {
     if (rtl) props += '<w:bidi/>';
     const spacing = [
       before === undefined ? '' : `w:before="${Math.round(before * 20)}"`, after === undefined ? '' : `w:after="${Math.round(after * 20)}"`,
-      line === undefined ? '' : `w:line="${line === 'single' ? 240 : lines(line)}" w:lineRule="auto"`,
+      exact !== undefined ? `w:line="${Math.round(exact * 20)}" w:lineRule="exact"`
+        : said !== undefined ? `w:line="${Math.round(said * 240)}" w:lineRule="auto"`
+          : line === undefined ? '' : `w:line="${line === 'single' ? 240 : lines(line)}" w:lineRule="auto"`,
     ].filter(Boolean).join(' ');
     if (spacing) props += `<w:spacing ${spacing}/>`;
     if (indent) props += `<w:ind w:left="${indent + (list?.left ?? 0)}"/>`;

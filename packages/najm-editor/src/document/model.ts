@@ -69,10 +69,19 @@ export interface TextStyle {
 /** A style over UTF-16 offsets of the text (`textOf`), the end not included. */
 export type TextRun = TextStyle & { start: number; end: number };
 
+/**
+ * A line height said exactly, as in Word's paragraph dialog: `lines`, its
+ * « Multiple » (1 is Word's single line, 1.5 one and a half, by hundredths);
+ * `pt`, its « Exactly », whatever the words' size (by twentieths of a point).
+ */
+export type LineSpacing = { lines: number } | { pt: number };
+
 export interface CellParagraphLayout {
   title?: true;
   align?: 'left' | 'center' | 'right' | 'justify';
+  /** One of the editor's line heights. `lineSpacing`, where it is said too, is the one drawn. */
   spacing?: 'compact' | 'normal' | 'airy';
+  lineSpacing?: LineSpacing;
   direction?: 'ltr' | 'rtl';
   list?: 'bullet' | 'number';
   /** Steps in from the line's start, 1 to 6. */

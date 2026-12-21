@@ -98,6 +98,7 @@ const NOTICES = {
   // Words.
   formatting: ['warning', 'check', 'Formatting a document does not have is left out, the words kept'],
   tabs: ['warning', 'check', 'Tab stops set in Word are left out, the tabs kept'],
+  lineAtLeast: ['info', 'check', 'A line height of « at least » is kept as « exactly »'],
   numbering: ['info', undefined, 'Numbers the editor does not count itself are written as words'],
   pageBreak: ['warning', 'check', 'A page break inside a cell is left out'],
   link: ['warning', 'check', 'The address of a link is left out, its words kept'],

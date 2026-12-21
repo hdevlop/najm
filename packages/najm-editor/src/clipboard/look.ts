@@ -1,4 +1,4 @@
-import type { Highlight } from '../document/model';
+import type { CellParagraphLayout, Highlight } from '../document/model';
 
 /** Each of Word's highlight colours, as Word draws it. */
 export const HIGHLIGHT_CSS: Readonly<Record<Highlight, string>> = {
@@ -9,6 +9,19 @@ export const HIGHLIGHT_CSS: Readonly<Record<Highlight, string>> = {
 /** A step of the document's own size, as a share of it. */
 export const SIZE_SCALE = { small: 0.9, normal: 1, large: 1.12, xlarge: 1.28, xxlarge: 1.44 } as const;
 export const LINE_HEIGHT = { compact: 1.2, normal: 1.5, airy: 2 } as const;
+/** Word's line is as high as its font asks: about 1.15 times its size, where a page's is its size. */
+export const WORD_LINE = 1.15;
+/** The height a paragraph's lines are drawn at, as CSS takes it: said exactly, else its step, else none (the document's own). */
+export function lineHeightOf({ spacing, lineSpacing }: Pick<CellParagraphLayout, 'spacing' | 'lineSpacing'>): number | string | undefined {
+  if (lineSpacing) return 'pt' in lineSpacing ? `${lineSpacing.pt}pt` : Math.round(lineSpacing.lines * WORD_LINE * 10_000) / 10_000;
+  return spacing && LINE_HEIGHT[spacing];
+}
+/** A CSS line height, a share of the words' size, as Word's lines: one of the editor's steps where it is one. */
+export function spacingOfHeight(height: number): Pick<CellParagraphLayout, 'spacing' | 'lineSpacing'> {
+  const step = (Object.keys(LINE_HEIGHT) as (keyof typeof LINE_HEIGHT)[]).find((name) => Math.abs(LINE_HEIGHT[name] - height) < 0.005);
+  if (step) return { spacing: step };
+  return { lineSpacing: { lines: Math.min(5, Math.max(0.5, Math.round((height / WORD_LINE) * 100) / 100)) } };
+}
 /** One indent step, Word's: 1.27 cm. */
 export const INDENT_MM = 12.7;
 

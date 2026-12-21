@@ -3,7 +3,7 @@ import { HIGHLIGHT_CSS, SIZE_SCALE } from '../clipboard/look';
 import type { PictureChange, TableChange } from '../commands/objects';
 import { languageOf } from '../document/direction';
 import { isGapSelection, isTextSelection } from '../document/selection';
-import { DEFAULT_MARGINS, HIGHLIGHTS, type EditorDocument, type DocumentPage, type PageMargins } from '../document/model';
+import { DEFAULT_MARGINS, HIGHLIGHTS, type EditorDocument, type DocumentPage, type LineSpacing, type PageMargins, type ParagraphLayout } from '../document/model';
 import { SIZES, sameSize } from './PageDialog';
 import { PT_STEPS, toggledOn, type StylePreset, type Toggle } from '../text/edit';
 import { ChoiceButton, ComboField, GridButton, MenuButton, PaletteButton, type ChoiceProps, type ComboProps, type GridProps, type MenuProps, type PaletteProps } from './controls';
@@ -126,6 +126,13 @@ const BASE_PT = 12;
 const MOST_PT = 1638;
 const half = (value: number) => Math.round(value * 2) / 2;
 /** A size as the reader's language writes it: 11,5 in French, 11.5 in English. */
+/** Word's own line heights, offered first as in its menu. */
+const LINES = [1, 1.15, 1.5, 2] as const;
+/** What opens the dialog among a list's values. */
+const MORE = 'more';
+const spacingValue = ({ spacing, lineSpacing }: ParagraphLayout) => (lineSpacing ? ('pt' in lineSpacing ? `pt:${lineSpacing.pt}` : `lines:${lineSpacing.lines}`) : spacing ?? '');
+export const sayLines = (lines: number, locale: string) => new Intl.NumberFormat(`${languageOf(locale)}-u-nu-latn`, { minimumFractionDigits: 1, maximumFractionDigits: 2 }).format(lines);
+export const saySpacing = (spacing: LineSpacing, m: EditorMessages, locale: string) => ('pt' in spacing ? `${m.lineExactly} ${new Intl.NumberFormat(`${languageOf(locale)}-u-nu-latn`, { maximumFractionDigits: 2 }).format(spacing.pt)} pt` : sayLines(spacing.lines, locale));
 const sayPt = (pt: number, locale: string) => new Intl.NumberFormat(`${languageOf(locale)}-u-nu-latn`, { maximumFractionDigits: 1 }).format(pt);
 /** A size typed: 11,5 and 11.5 alike, by halves. Null when it is none. */
 export function readPt(text: string): number | null {
@@ -255,10 +262,21 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
     alignLeft: align('left', m.alignLeft), alignCenter: align('center', m.alignCenter), alignRight: align('right', m.alignRight), justify: align('justify', m.justify),
     leftToRight: direction('ltr', m.leftToRight), rightToLeft: direction('rtl', m.rightToLeft),
     spacing: {
-      kind: 'select', label: m.spacing, enabled: on, value: paragraph.spacing ?? '',
-      options: [{ value: '', label: m.spacingAuto }, { value: 'compact', label: m.compact }, { value: 'normal', label: m.normal }, { value: 'airy', label: m.airy }],
-      onChange: (value) => commands.format({ paragraph: { spacing: (value || undefined) as typeof paragraph.spacing } }),
+      kind: 'select', label: m.spacing, enabled: on, value: spacingValue(paragraph),
+      // The editor's steps, Word's lines, the one said here when it is none of them, and the dialog for any other.
+      options: [
+        { value: '', label: m.spacingAuto }, { value: 'compact', label: m.compact }, { value: 'normal', label: m.normal }, { value: 'airy', label: m.airy },
+        ...LINES.map((lines) => ({ value: `lines:${lines}`, label: sayLines(lines, locale) })),
+        ...(paragraph.lineSpacing && !LINES.some((lines) => spacingValue(paragraph) === `lines:${lines}`) ? [{ value: spacingValue(paragraph), label: saySpacing(paragraph.lineSpacing, m, locale) }] : []),
+        { value: MORE, label: m.spacingOptions },
+      ],
+      onChange: (value) => {
+        if (value === MORE) { commands.open('paragraph'); return; }
+        const lines = value.startsWith('lines:') ? Number(value.slice(6)) : undefined;
+        commands.format({ paragraph: lines ? { lineSpacing: { lines } } : { spacing: (value || undefined) as typeof paragraph.spacing, lineSpacing: undefined } });
+      },
     } satisfies ToolItem as ToolItem,
+    paragraphSpacing: button(m.spacingOptions, ICONS.lineSpacing, () => commands.open('paragraph'), { enabled: on }),
     insertTable: {
       kind: 'grid', label: m.table, icon: ICONS.table, enabled: Boolean(selection) && !state.table && !state.readOnly,
       rows: Math.min(8, home?.limits?.tableRows ?? 8), columns: Math.min(10, home?.limits?.tableColumns ?? 10),

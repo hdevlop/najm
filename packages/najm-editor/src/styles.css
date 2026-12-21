@@ -264,6 +264,7 @@
 .najm-editor :is(.ne-dialog form>div,.ne-dialog>div:last-child){display:flex;flex-wrap:wrap;justify-content:flex-end;gap:8px}
 .najm-editor .ne-dialog button{min-height:36px;padding:0 14px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:transparent;color:inherit;font:inherit;cursor:pointer}
 .najm-editor .ne-dialog .ne-main{border-color:var(--ne-accent,#2563eb);background:var(--ne-accent,#2563eb);color:#fff}
+.najm-editor .ne-dialog button:disabled{opacity:.45;cursor:default}
 .najm-editor .ne-dialog button:focus-visible{outline:2px solid var(--ne-accent,#2563eb);outline-offset:2px}
 
 /* Mathematics, drawn from the text. */
@@ -331,6 +332,10 @@
 .najm-editor .ne-fields input[type=number]{width:5em}
 .najm-editor .ne-fields input[type=text]{width:100%}
 .najm-editor .ne-fields label:has(input[type=text]){flex:1 0 100%;flex-direction:column;align-items:stretch}
+.najm-editor .ne-fields label:has(input.ne-number){flex:0 1 auto;flex-direction:row;flex-wrap:wrap;align-items:center}
+.najm-editor .ne-fields input.ne-number{width:5em}
+.najm-editor .ne-fields input[aria-invalid]{border-color:#b91c1c}
+.najm-editor .ne-fields label small[role=alert]{flex-basis:100%;color:#b91c1c;font-size:12px}
 .najm-editor .ne-fields :is(input[type=number],input[type=text],select){height:36px;padding:0 6px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font:inherit}
 .najm-editor .ne-dialog .ne-note{margin:8px 0;font-weight:400}
 .najm-editor .ne-stage{position:relative;max-width:100%;max-height:50vh;margin:0 auto 14px;overflow:hidden;touch-action:none;user-select:none}

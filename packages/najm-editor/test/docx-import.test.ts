@@ -20,7 +20,7 @@ describe('the words of a Word file', () => {
       p(r('Société Exemple')), p(r('Classe : 2e étage, porte B')), p(), p(r('1. Nos conditions (2 pts)')), p(r('Réponse : oui ……………')), p(r('Veuillez agréer nos salutations.'), '<w:jc w:val="center"/>'),
     ].join(''));
     expect(texts(document)).toEqual([['Société Exemple', 'Classe : 2e étage, porte B', '', '1. Nos conditions (2 pts)', 'Réponse : oui ……………', 'Veuillez agréer nos salutations.']]);
-    expect(only(document, 'text')[0].layout).toEqual([...[0, 1, 2, 3, 4].map((index) => ({ index, spacing: 'compact' as const })), { index: 5, align: 'center', spacing: 'compact' }]);
+    expect(only(document, 'text')[0].layout).toEqual([...[0, 1, 2, 3, 4].map((index) => ({ index, lineSpacing: { lines: 1 } })), { index: 5, align: 'center', lineSpacing: { lines: 1 } }]);
     expect(notices).toEqual([]);
     expect(checkDocument(document)).toEqual([]);
   });
@@ -34,7 +34,7 @@ describe('the words of a Word file', () => {
     ].join(''), { styles });
     expect(document.defaults).toEqual({ font: 'Calibri', pt: 11 });
     const [block] = only(document, 'text');
-    expect(block.layout?.[0]).toEqual({ index: 0, title: true, spacing: 'compact' });
+    expect(block.layout?.[0]).toEqual({ index: 0, title: true, lineSpacing: { lines: 1 } });
     // A title at 16 pt beside words of 11 is larger than the editor draws one; Arabic has its own bold.
     expect(styled(block)).toEqual([
       ['Objet de la lettre', { pt: 16 }], ['gras', { bold: true }], [' souligné', { underline: true }], [' Petit', { pt: 8 }], [' rouge', { color: 'c00000' }], [' surligné', { highlight: 'yellow' }], [' Arial', { font: 'Arial' }], [' بكم', { bold: true }],
@@ -46,7 +46,7 @@ describe('the words of a Word file', () => {
       p(r('مرحبا'), '<w:bidi/><w:jc w:val="left"/>'), p(r('شكرا'), '<w:bidi/><w:jc w:val="right"/>'), p(r('Total'), '<w:jc w:val="right"/>'), p(r('Total'), '<w:bidi/>'),
     ].join(''));
     expect(document.language).toBe('und');
-    expect(only(document, 'text')[0].layout?.map(({ spacing: _spacing, index: _index, ...layout }) => layout)).toEqual([{}, { align: 'left' }, { align: 'right' }, { direction: 'rtl' }]);
+    expect(only(document, 'text')[0].layout?.map(({ lineSpacing: _spacing, index: _index, ...layout }) => layout)).toEqual([{}, { align: 'left' }, { align: 'right' }, { direction: 'rtl' }]);
   });
 
   it('numbers « 1. », « 2. » itself, and writes any other label as Word shows it', async () => {
@@ -73,7 +73,7 @@ describe('the words of a Word file', () => {
     const { document } = await opened([
       p(r('a'), '<w:pStyle w:val="Corps"/>'), p(r('b'), '<w:pStyle w:val="Corps"/>'), p(r('c'), '<w:spacing w:before="240" w:line="480" w:lineRule="auto"/><w:ind w:left="1440"/>'), p(r('d'), '<w:spacing w:line="312" w:lineRule="auto"/><w:ind w:left="720" w:hanging="720"/>'),
     ].join(''), { styles });
-    expect(only(document, 'text')[0].layout).toEqual([{ index: 0, spacing: 'compact' }, { index: 1, spacing: 'compact', after: 8 }, { index: 2, spacing: 'airy', indent: 2, before: 12 }]);
+    expect(only(document, 'text')[0].layout).toEqual([{ index: 0, lineSpacing: { lines: 1.08 } }, { index: 1, lineSpacing: { lines: 1.08 }, after: 8 }, { index: 2, lineSpacing: { lines: 2 }, indent: 2, before: 12 }, { index: 3, lineSpacing: { lines: 1.3 } }]);
   });
 
   it('begins a page where Word does', async () => {

@@ -23,6 +23,7 @@ import { Handles } from './Handles';
 import { straighten, type Laid, type PageProblem, type Shift } from './measure';
 import { messagesFor, type EditorMessages } from './messages';
 import { PageDialog } from './PageDialog';
+import { ParagraphDialog } from './ParagraphDialog';
 import { NDocumentPages, PageBands, PageMeasure, sheetSizes, typeOf, type BlockWords, type NDocumentPagesHandle, type NDocumentPagesProps, type PageDecoration, type PageLayout } from './Pages';
 import { PasteDialog } from './PasteDialog';
 import { useKeepInSight, useKeyboardInset, useViewAnchor } from './phone';
@@ -182,7 +183,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   // Drawn on a server, and its scripts not there yet: what would be written then would be lost.
   const ready = useSyncExternalStore(never, () => true, () => false);
   const chooser = useRef<HTMLInputElement>(null);
-  const [asking, setAsking] = useState<'table' | 'crop' | 'page' | 'header' | 'footer' | 'keys' | null>(null);
+  const [asking, setAsking] = useState<'table' | 'crop' | 'page' | 'header' | 'footer' | 'keys' | 'paragraph' | null>(null);
   const desk = useRef<HTMLDivElement>(null);
   const board = useRef<HTMLDivElement>(null);
   const printer = useRef<NDocumentPagesHandle>(null);
@@ -333,6 +334,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       open: (what) => now(() => {
         const { selection, picture, table } = session.state();
         if (what === 'keys') { setAsking(what); return; }
+        if (what === 'paragraph') { if (!session.options.readOnly && !session.composing && session.state().text) setAsking(what); return; }
         const paging = what === 'page' || what === 'header' || what === 'footer';
         if ((!selection && !paging) || session.composing) return;
         if (what === 'picture') chooser.current?.click();
@@ -805,6 +807,11 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
         <TableDialog rows={limits.tableRows} columns={limits.tableColumns} messages={messages} onCancel={close} onInsert={(rows, columns, header) => { close(); session.run({ type: 'insertTable', rows, columns, header }); }} />
       )}
       {asking === 'keys' && <KeysDialog keys={keysOf(messages, { find, print: printable, writing: !readOnly })} messages={messages} onClose={close} />}
+      {asking === 'paragraph' && state.text && (
+        <ParagraphDialog layout={state.text.paragraph} locale={locale} messages={messages} onCancel={close}
+          accept={(change) => !session.selection || session.result({ type: 'format', format: { paragraph: change } }).status !== 'refused'}
+          onSet={(change) => { close(); session.format({ paragraph: change }); }} />
+      )}
       {(asking === 'page' || asking === 'header' || asking === 'footer') && (
         <PageDialog page={value.page} messages={messages} onCancel={close} focus={asking === 'page' ? undefined : asking} accept={(page) => session.result({ type: 'page', page }).status !== 'refused'} onSet={(page) => { close(); session.run({ type: 'page', page }); }} />
       )}

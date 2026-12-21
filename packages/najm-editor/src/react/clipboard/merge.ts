@@ -33,7 +33,7 @@ function restyle(runs: readonly TextRun[] = [], length: number, look: TextStyle)
   return out;
 }
 
-/** What a paragraph keeps: its list, indent, direction and page break; not its title, alignment or spacing. */
+/** What a paragraph keeps: its list, indent, direction and page break; not its title, alignment or line spacing. */
 const kept = ({ list, indent, direction, pageBreak, annotations }: ParagraphLayout) =>
   ({ ...(list ? { list } : {}), ...(indent ? { indent } : {}), ...(direction ? { direction } : {}), ...(pageBreak ? { pageBreak } : {}), ...(annotations ? { annotations } : {}) });
 

@@ -1,4 +1,4 @@
-import { INDENT_MM, hexColor, pastedColor, pastedHighlight } from '../../clipboard/look';
+import { INDENT_MM, WORD_LINE, hexColor, pastedColor, pastedHighlight, spacingOfHeight } from '../../clipboard/look';
 import type { DocumentContent } from '../../commands/content';
 import type { Block, CellMerge, CellParagraphLayout, ImageBlock, TableBlock, TextRun, TextStyle } from '../../document/model';
 import { textOf } from '../../document/text';
@@ -104,10 +104,17 @@ function layoutOf(el: HTMLElement, parent: CellParagraphLayout, kind: Source['ki
     const steps = side && /^(?:p|h[1-6])$/.test(el.localName) ? Math.round((Number(side[1]) * { pt: 25.4 / 72, cm: 10, in: 25.4, mm: 1 }[side[2] as 'pt']) / INDENT_MM) : 0;
     if (steps > 0) layout.indent = Math.min(6, steps);
   }
+  // As said, never rounded to a step: one of the editor's steps where it is one, else Word's lines or points.
   const height = el.style.lineHeight;
+  const exact = /^(\d+(?:\.\d+)?)(pt|px)$/u.exec(height);
   if (/^\d+(?:\.\d+)?%?$/.test(height)) {
     const ratio = parseFloat(height) / (height.endsWith('%') ? 100 : 1);
-    layout.spacing = ratio >= 1.8 ? 'airy' : ratio >= 1.4 ? 'normal' : 'compact';
+    // Word says its own lines (« 150% » for one and a half), others a share of the words' size.
+    const { spacing, lineSpacing } = spacingOfHeight(kind === 'word' ? ratio * WORD_LINE : ratio);
+    if (spacing) { layout.spacing = spacing; delete layout.lineSpacing; } else if (lineSpacing) { layout.lineSpacing = lineSpacing; delete layout.spacing; }
+  } else if (exact) {
+    const pt = Number(exact[1]) * (exact[2] === 'px' ? 0.75 : 1);
+    if (pt >= 1 && pt <= 400) { layout.lineSpacing = { pt: Math.round(pt * 20) / 20 }; delete layout.spacing; }
   }
   return layout;
 }

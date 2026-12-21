@@ -51,7 +51,7 @@ export type TextState = {
 
 const STYLE_KEYS = ['bold', 'italic', 'underline', 'strike', 'script', 'size', 'pt', 'font', 'color', 'highlight'] as const;
 /** What clearing takes from a paragraph: its look, never its list, direction, page break or annotations. */
-const PARAGRAPH_LOOK = ['title', 'align', 'spacing', 'indent', 'before', 'after'] as const;
+const PARAGRAPH_LOOK = ['title', 'align', 'spacing', 'lineSpacing', 'indent', 'before', 'after'] as const;
 /** Word's sizes, the steps an exact size goes through. */
 export const PT_STEPS = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72] as const;
 const INDENT_MOST = 6;
@@ -192,7 +192,9 @@ export function formatText(block: TextBlock, range: TextRange, command: TextComm
         : 'preset' in command ? command.preset.paragraph ?? {}
         : 'indent' in command ? { indent: Math.min(INDENT_MOST, Math.max(0, (now.indent ?? 0) + command.indent)) || undefined }
           : Object.fromEntries(PARAGRAPH_LOOK.map((key) => [key, undefined]));
-      const next = said({ ...now, ...change });
+      // A line height is said one way: a step said takes the exact one away, and the other way round.
+      const one = 'lineSpacing' in change && change.lineSpacing ? { spacing: undefined } : 'spacing' in change && change.spacing ? { lineSpacing: undefined } : {};
+      const next = said({ ...now, ...change, ...one });
       if (Object.keys(next).length) layouts.set(index, next);
       else layouts.delete(index);
     }

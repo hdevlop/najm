@@ -1,4 +1,4 @@
-import { INDENT_MM, LINE_HEIGHT } from '../clipboard/look';
+import { INDENT_MM, LINE_HEIGHT, WORD_LINE, spacingOfHeight } from '../clipboard/look';
 import { KEPT_TAG } from './extensions';
 import { RTL_LETTER } from '../document/direction';
 import type { DocumentLimits } from '../document/host';
@@ -25,7 +25,7 @@ import { NOTHING, all, amount, child, elements, find, onOff, ownText, val, type 
 export type Piece = { text: string; props: RunProps; math?: true; clear?: true; parts?: { text: string; props: RunProps }[] };
 export type Marker = { bullet: true } | { label: string; value: number; plain: boolean };
 export type Paragraph = {
-  type: 'paragraph'; pieces: Piece[]; layout: Pick<ParagraphLayout, 'title' | 'align' | 'spacing' | 'direction' | 'indent' | 'pageBreak' | 'list'>; marker?: Marker;
+  type: 'paragraph'; pieces: Piece[]; layout: Pick<ParagraphLayout, 'title' | 'align' | 'spacing' | 'lineSpacing' | 'direction' | 'indent' | 'pageBreak' | 'list'>; marker?: Marker;
   /** Room before and after in points; none between two paragraphs of one `style` when it is `contextual`. */
   room: { before: number; after: number; contextual: boolean; style?: string };
 };
@@ -236,8 +236,6 @@ const rowHeight = (trPr: XmlNode | undefined) => tallOf(mmOf(amount(val(child(tr
 /** As many columns as a table of Word's has. */
 const MOST_COLUMNS = 64;
 const INDENT_TWIPS = twips(INDENT_MM);
-/** Nothing is told of what a paragraph's words look like until they are written: the size its lines are counted from. */
-const USUAL_HALF = 24;
 
 type Placing = { rightToLeft: boolean; header: boolean; near: string; whole?: boolean };
 
@@ -245,6 +243,8 @@ export class DocumentReader {
   entries: Read[] = [];
   readonly notes: Note[] = [];
   private counters = new Map<string, number[]>();
+  /** « At least » said once a file. */
+  private atLeast = false;
   private current: Paragraph | null = null;
   /** Text boxes and pictures met in the paragraph being read: they follow it. */
   private boxes: Box[] = [];
@@ -627,15 +627,23 @@ export class DocumentReader {
     return Math.min(6, Math.max(0, Math.round(from / INDENT_TWIPS)));
   }
 
-  /** The editor's line height nearest to the paragraph's; none for its usual one. */
-  private spacing(para: ParaProps, direct: ParaProps, half: number): Paragraph['layout']['spacing'] {
-    const height = para.exact ? para.exact / (half / 2) : para.line;
-    if (height === undefined) return this.own ? undefined : 'compact';
-    const said = this.own && direct.line !== undefined;
-    if (this.own && !said) return undefined;
-    const usual = this.table && !said ? 1.4 : LINE_HEIGHT.normal;
-    const [nearest] = ([['compact', LINE_HEIGHT.compact], ['normal', usual], ['airy', LINE_HEIGHT.airy]] as const).toSorted((a, b) => Math.abs(a[1] - height) - Math.abs(b[1] - height));
-    return nearest[0] === 'normal' && !said ? undefined : nearest[0];
+  /**
+   * The paragraph's line height as Word says it, never rounded to one of the
+   * editor's steps: a step where it is one (the editor's own files write
+   * them), else Word's lines or points. None for the usual one.
+   */
+  private spacing(para: ParaProps, direct: ParaProps): Pick<Paragraph['layout'], 'spacing' | 'lineSpacing'> {
+    const said = direct.line !== undefined || direct.exact !== undefined;
+    if (this.own && !said) return {};
+    if (para.exact !== undefined) {
+      if (para.atLeast && !this.atLeast) { this.atLeast = true; this.note('lineAtLeast'); }
+      return { lineSpacing: { pt: Math.min(400, Math.max(1, Math.round(para.exact * 20) / 20)) } };
+    }
+    // Word's single line, where the file says nothing.
+    const height = para.line ?? WORD_LINE;
+    // A table's cells are drawn at their own height, and the document's at its usual: what is that is not said.
+    if (!said && Math.abs(height - (this.table ? 1.4 : LINE_HEIGHT.normal)) < 0.005) return {};
+    return spacingOfHeight(height);
   }
 
   private paragraph(node: XmlNode) {
@@ -660,8 +668,7 @@ export class DocumentReader {
     else if (jc === 'both' || jc === 'distribute' || jc?.endsWith('Kashida')) layout.align = 'justify';
     else if (jc === 'right' || jc === 'end') layout.align = para.bidi ? 'left' : 'right';
     else if ((jc === 'left' || jc === 'start') && own) layout.align = para.bidi ? 'right' : 'left';
-    const spacing = this.spacing(para, direct, runBase.size ?? USUAL_HALF);
-    if (spacing) layout.spacing = spacing;
+    Object.assign(layout, this.spacing(para, direct));
     const steps = this.indentSteps(para, direct, inherited);
     if (steps) layout.indent = steps;
     const points = (twip: number | undefined) => Math.round((twip ?? 0) / 10) / 2;
