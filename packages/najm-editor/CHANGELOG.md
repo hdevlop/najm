@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+A writing screen (W0 of the editor plan). Nothing that was there changes for a
+host that does not use the new options; the ribbon is a little more compact.
+
+- **`layout="fill"`:** the editor is as tall as the room it is given. The ribbon
+  and the status bar stay, and only the pages scroll between them. The grips of
+  tables and pictures, the line a block is dragged to, Page Up and Page Down,
+  and the words found all follow the pages as they scroll.
+- **`status`:** a status bar with the page in sight out of how many and the
+  document's language, and the host's own things before and after them.
+- **Ribbon slots:** `ribbon={{ start, title, end }}` puts the host's things on
+  the line of the tabs, so that back, File, the name, how it is saved and Print
+  share one line with them. They keep their own keys.
+- **Sizes:** the line of the tabs is 38 px and the two rows of tools with
+  their names 82 px (30 px tools; 44 px still on a touch screen).
+- **Colours:** `--ne-muted` (the names of the groups) and `--ne-field` (behind
+  the fields of the tools), so that a dark ribbon reads well. The sheet keeps
+  `--ne-paper` and `--ne-ink`.
+
 ## 0.2.2 - unreleased
 
 Fixes found in a further review, of 0.2.1.

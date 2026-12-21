@@ -12,6 +12,12 @@ type Tab = { key: string; label: string; contextual?: boolean; groups: RibbonGro
 /** The host's blocks' tools: for each regular tab, and those of the block selected. */
 export interface OwnTools { tabs: (tab: 'home' | 'insert' | 'layout') => RibbonGroup[]; selected: { type: string; label: string; items: ToolItem[] } | null }
 export interface RibbonHandle { fold: () => void; focusTab: () => void }
+/**
+ * What the host puts on the line of the tabs, so that one line holds them all:
+ * before the tabs (back, a file menu), in the middle (the document's name) and
+ * after them (how it is saved, print). They keep their own keys and focus.
+ */
+export interface RibbonSlots { start?: ReactNode; title?: ReactNode; end?: ReactNode }
 
 /** Narrower than this, it is one row of tools taken sideways, under a list of its tabs. */
 const COMPACT_PX = 600;
@@ -99,10 +105,10 @@ function FoldedGroup({ group, rows }: { group: RibbonGroup; rows: ReactNode }) {
  * one opens its tools over the page for a moment. On a narrow screen it is
  * one row of tools, taken sideways.
  */
-export function Ribbon({ state, commands, messages: m, page, find, print, own, folded: startFolded = false, handle }: {
+export function Ribbon({ state, commands, messages: m, page, find, print, own, folded: startFolded = false, handle, start, title, end }: {
   state: EditorState; commands: EditorCommands; messages: EditorMessages; page: DocumentPage; find: boolean; print: boolean; own: OwnTools;
   folded?: boolean; handle?: Ref<RibbonHandle>;
-}) {
+} & RibbonSlots) {
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -220,11 +226,14 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, f
   return (
     <div ref={setRoot} className="ne-ribbon" data-compact={compact ? '' : undefined}>
       <div ref={strip} className="ne-strip">
+        {start !== undefined && <div className="ne-own ne-start">{start}</div>}
         {compact ? (
           <select className="ne-tab-list" aria-label={m.ribbon} aria-controls={`${id}-panel`} value={tab.key} onChange={({ target }) => setChosen(target.value)}>
             {tabs.map((item) => <option key={item.key} value={item.key}>{item.label}</option>)}
           </select>
-        ) : (
+        ) : null}
+        {compact && end !== undefined && <div className="ne-own ne-end">{end}</div>}
+        {compact ? null : (
           <>
             <div role="tablist" aria-label={m.ribbon} onKeyDown={onTabKey}>
               {tabs.map((item) => (
@@ -235,6 +244,8 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, f
                 </button>
               ))}
             </div>
+            {title !== undefined && <div className="ne-own ne-title">{title}</div>}
+            {end !== undefined && <div className="ne-own ne-end">{end}</div>}
             <button type="button" className="ne-fold" title={folded ? m.unfold : m.fold} aria-label={folded ? m.unfold : m.fold} aria-pressed={!folded}
               onMouseDown={(event) => event.preventDefault()} onClick={() => { setFolded(!folded); setPeek(false); }}>
               {folded ? ICONS.unfold : ICONS.fold}

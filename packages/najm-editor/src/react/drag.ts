@@ -251,7 +251,7 @@ export function dragThing(session: EditorSession, sheet: HTMLElement, event: Poi
       const around = line.parentElement!;
       const desk = around.getBoundingClientRect();
       const scale = scaleOf(around);
-      Object.assign(line.style, { top: `${(box.top + spot.y - desk.top) / scale}px`, left: `${(writing.left - desk.left) / scale + around.scrollLeft}px`, width: `${writing.width / scale}px` });
+      Object.assign(line.style, { top: `${(box.top + spot.y - desk.top) / scale + around.scrollTop}px`, left: `${(writing.left - desk.left) / scale + around.scrollLeft}px`, width: `${writing.width / scale}px` });
       if (block.kind === 'image') line.dataset.side = side ?? block.align; else delete line.dataset.side;
     },
     end: (kept) => {

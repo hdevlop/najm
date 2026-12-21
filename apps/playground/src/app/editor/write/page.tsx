@@ -1,0 +1,278 @@
+'use client';
+
+import { createDocument, openDocument, serializeDocument, type EditorDocument } from 'najm-editor';
+import { NDocumentEditor, useAutosave, type NDocumentEditorHandle } from 'najm-editor/react';
+import 'najm-editor/styles.css';
+import Link from 'next/link';
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
+import { sample } from './sample';
+
+/**
+ * A writing screen, as a word processor's window: one line with back, File,
+ * the tabs, the document's name, how it is saved and Print; two rows of tools;
+ * the pages, which alone scroll; a status bar at the foot. What to look at:
+ *
+ * 1. **The first key.** Open the blank draft and type at once, without a click.
+ * 2. **Tools in reach.** Scroll the sample to page two, fold the ribbon (Ctrl+F1
+ *    or the arrow): the tabs stay, and the caret stays in sight.
+ * 3. **Nothing written by itself.** Opening, focusing, folding, changing the
+ *    theme, zoom or language save nothing and add no undo step.
+ * 4. **Back where you were.** Click somewhere in the sample, open the blank
+ *    draft, come back: the caret is where it was. So after reloading the page.
+ *
+ * The documents are kept in this browser only (localStorage). Nothing of this
+ * page is the editor's: the line of the tabs and the status bar are given to it.
+ */
+type Id = 'blank' | 'sample';
+type Locale = 'fr' | 'ar' | 'en' | 'es';
+/** A document as opened: `stamp` changes each time one is opened, even the same again. */
+type Opened = { id: Id; document: EditorDocument; title: string; isNew: boolean; stamp: number };
+let opening = 0;
+type Theme = 'charcoal' | 'light';
+
+const WORDS: Record<Locale, {
+  back: string; file: string; blank: string; sample: string; restart: string; name: string; print: string;
+  saved: string; saving: string; dirty: string; failed: string; retry: string; theme: string; charcoal: string; light: string;
+  zoom: string; fit: string; language: string; untitled: string; sampleTitle: string;
+}> = {
+  fr: {
+    back: 'Retour', file: 'Fichier', blank: 'Document vierge', sample: 'Exemple bilingue', restart: 'Recommencer ce document', name: 'Nom du document', print: 'Imprimer',
+    saved: 'Enregistré', saving: 'Enregistrement…', dirty: 'Modifié', failed: 'Échec de l’enregistrement', retry: 'Réessayer', theme: 'Thème', charcoal: 'Sombre', light: 'Clair',
+    zoom: 'Zoom', fit: 'Ajuster', language: 'Langue de l’interface', untitled: 'Sans titre', sampleTitle: 'Mathématiques · 6e A',
+  },
+  ar: {
+    back: 'رجوع', file: 'ملف', blank: 'مستند فارغ', sample: 'نموذج ثنائي اللغة', restart: 'إعادة هذا المستند', name: 'اسم المستند', print: 'طباعة',
+    saved: 'تم الحفظ', saving: 'جارٍ الحفظ…', dirty: 'معدَّل', failed: 'تعذّر الحفظ', retry: 'إعادة المحاولة', theme: 'المظهر', charcoal: 'داكن', light: 'فاتح',
+    zoom: 'التكبير', fit: 'ملاءمة', language: 'لغة الواجهة', untitled: 'بدون عنوان', sampleTitle: 'الرياضيات · السادس أ',
+  },
+  en: {
+    back: 'Back', file: 'File', blank: 'Blank document', sample: 'Bilingual sample', restart: 'Start this document again', name: 'Document name', print: 'Print',
+    saved: 'Saved', saving: 'Saving…', dirty: 'Changed', failed: 'Could not save', retry: 'Try again', theme: 'Theme', charcoal: 'Dark', light: 'Light',
+    zoom: 'Zoom', fit: 'Fit', language: 'Interface language', untitled: 'Untitled', sampleTitle: 'Mathematics · Year 6 A',
+  },
+  es: {
+    back: 'Volver', file: 'Archivo', blank: 'Documento en blanco', sample: 'Ejemplo bilingüe', restart: 'Empezar de nuevo este documento', name: 'Nombre del documento', print: 'Imprimir',
+    saved: 'Guardado', saving: 'Guardando…', dirty: 'Modificado', failed: 'No se pudo guardar', retry: 'Reintentar', theme: 'Tema', charcoal: 'Oscuro', light: 'Claro',
+    zoom: 'Zoom', fit: 'Ajustar', language: 'Idioma de la interfaz', untitled: 'Sin título', sampleTitle: 'Matemáticas · 6.º A',
+  },
+};
+
+/** The tools' colours only: the sheet stays white with black words, as on paper. */
+const THEMES: Record<Theme, CSSProperties> = {
+  charcoal: {
+    colorScheme: 'dark', '--ne-surface': '#262626', '--ne-text': '#f4f4f5', '--ne-border': '#3f3f46', '--ne-desk': '#3a3a3d',
+    '--ne-muted': '#a1a1aa', '--ne-field': '#1c1c1e', '--ne-accent': '#93c5fd',
+  } as CSSProperties,
+  light: {
+    colorScheme: 'light', '--ne-surface': '#f8fafc', '--ne-text': '#1f2937', '--ne-border': '#d1d5db', '--ne-desk': '#e5e7eb',
+    '--ne-muted': '#6b7280', '--ne-field': '#ffffff', '--ne-accent': '#2563eb',
+  } as CSSProperties,
+};
+const ZOOMS = [undefined, 0.75, 1, 1.25] as const;
+
+// ---- What this browser keeps -------------------------------------------------
+const KEY = 'najm-write';
+type Kept = { text: string; title: string };
+const read = <T,>(name: string): T | null => {
+  try { const text = localStorage.getItem(`${KEY}:${name}`); return text ? JSON.parse(text) as T : null; } catch { return null; }
+};
+const write = (name: string, value: unknown) => { try { localStorage.setItem(`${KEY}:${name}`, JSON.stringify(value)); } catch { /* full or refused: the page goes on */ } };
+const forget = (name: string) => { try { localStorage.removeItem(`${KEY}:${name}`); } catch { /* nothing kept */ } };
+
+const fresh = (id: Id): EditorDocument => (id === 'sample' ? sample() : createDocument({ language: 'fr', blocks: [] }));
+function load(id: Id, words: (typeof WORDS)[Locale]): Opened {
+  const kept = read<Kept>(`doc:${id}`);
+  const opened = kept && openDocument(kept.text);
+  if (kept && opened && opened.status === 'ready') return { id, document: opened.document, title: kept.title, isNew: false, stamp: ++opening };
+  return { id, document: fresh(id), title: id === 'sample' ? words.sampleTitle : words.untitled, isNew: true, stamp: ++opening };
+}
+
+export default function WritePage() {
+  const [locale, setLocale] = useState<Locale>('fr');
+  const [theme, setTheme] = useState<Theme>('charcoal');
+  const [zoom, setZoom] = useState<(typeof ZOOMS)[number]>(undefined);
+  const [open, setOpen] = useState<Opened | null>(null);
+  const words = WORDS[locale];
+
+  // Read after the page is drawn: the server has no browser storage to read.
+  useEffect(() => {
+    const settings = read<{ id?: Id; locale?: Locale; theme?: Theme }>('settings') ?? {};
+    if (settings.locale && settings.locale in WORDS) setLocale(settings.locale);
+    if (settings.theme === 'light' || settings.theme === 'charcoal') setTheme(settings.theme);
+    const id = settings.id === 'sample' ? 'sample' : 'blank';
+    setOpen(load(id, WORDS[settings.locale && settings.locale in WORDS ? settings.locale : 'fr']));
+  }, []);
+  useEffect(() => { if (open) write('settings', { id: open.id, locale, theme }); }, [open, locale, theme]);
+
+  if (!open) return <div className="fixed inset-0" style={{ background: THEMES[theme]['--ne-desk' as keyof CSSProperties] as string }} />;
+  return (
+    <Writing key="writing" open={open} setOpen={setOpen} locale={locale} setLocale={setLocale} theme={theme} setTheme={setTheme} zoom={zoom} setZoom={setZoom} />
+  );
+}
+
+function Writing({ open, setOpen, locale, setLocale, theme, setTheme, zoom, setZoom }: {
+  open: Opened;
+  setOpen: (open: Opened) => void;
+  locale: Locale; setLocale: (locale: Locale) => void; theme: Theme; setTheme: (theme: Theme) => void;
+  zoom: (typeof ZOOMS)[number]; setZoom: (zoom: (typeof ZOOMS)[number]) => void;
+}) {
+  const words = WORDS[locale];
+  const editor = useRef<NDocumentEditorHandle>(null);
+  const frame = useRef<HTMLDivElement>(null);
+  const { id, document: value } = open;
+  const [title, setTitle] = useState(open.title);
+  const [menu, setMenu] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+
+  const titleRef = useRef(title);
+  titleRef.current = title;
+  // One save owner: this hook, for this document's id.
+  const { status, flush } = useAutosave(value, async (document) => {
+    write(`doc:${id}`, { text: serializeDocument(document), title: titleRef.current } satisfies Kept);
+  }, { key: id, delay: 600 });
+
+  // The name is not the document: changing it is kept at once and is no step to undo.
+  const rename = (next: string) => {
+    setTitle(next);
+    const kept = read<Kept>(`doc:${id}`);
+    write(`doc:${id}`, { text: kept?.text ?? serializeDocument(value), title: next } satisfies Kept);
+  };
+
+  // Where the caret was in each document, to put it back on reopening.
+  const keepCaret = useCallback(() => {
+    const selection = editor.current?.getState().selection;
+    if (selection) write(`caret:${id}`, selection);
+  }, [id]);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const later = () => { clearTimeout(timer); timer = setTimeout(keepCaret, 300); };
+    document.addEventListener('selectionchange', later);
+    window.addEventListener('pagehide', keepCaret);
+    return () => { clearTimeout(timer); document.removeEventListener('selectionchange', later); window.removeEventListener('pagehide', keepCaret); };
+  }, [keepCaret]);
+
+  // The first key goes to the page: on a desktop, once the editor is drawn, unless
+  // the reader has gone somewhere already or a dialog is open. A phone waits for a tap.
+  useEffect(() => {
+    if (window.matchMedia('(pointer: coarse)').matches) return;
+    const frameId = requestAnimationFrame(() => {
+      const active = document.activeElement;
+      if (active && active !== document.body && !frame.current?.contains(active)) return;
+      if (frame.current?.querySelector('dialog[open]')) return;
+      const caret = open.isNew ? null : read<Parameters<NDocumentEditorHandle['focus']>[0]>(`caret:${id}`);
+      editor.current?.focus(caret ?? undefined);
+    });
+    return () => cancelAnimationFrame(frameId);
+    // Once each time a document is opened: not again as it is written in.
+  }, [open.stamp]);
+
+  async function switchTo(next: Id, restart = false) {
+    setMenu(false);
+    keepCaret();
+    // What was written is kept before another document is shown.
+    if (!(await flush())) return;
+    if (restart) { forget(`doc:${next}`); forget(`caret:${next}`); }
+    const loaded = load(next, words);
+    setTitle(loaded.title);
+    setOpen(loaded);
+  }
+
+  // The File menu closes on Escape, on a press elsewhere, or once used.
+  useEffect(() => {
+    if (!menu) return;
+    const away = (event: PointerEvent) => { if (!(event.target instanceof Node && menuButton.current?.parentElement?.contains(event.target))) setMenu(false); };
+    document.addEventListener('pointerdown', away, true);
+    return () => document.removeEventListener('pointerdown', away, true);
+  }, [menu]);
+  const onMenuKey = (event: KeyboardEvent<HTMLDivElement>) => {
+    const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role=menuitem]'));
+    const at = items.indexOf(event.target as HTMLElement);
+    if (event.key === 'Escape') { event.preventDefault(); setMenu(false); menuButton.current?.focus(); }
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      items[(at + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus();
+    }
+  };
+  useEffect(() => { if (menu) menuButton.current?.parentElement?.querySelector<HTMLElement>('[role=menuitem]')?.focus(); }, [menu]);
+
+  const saying = status === 'saving' ? words.saving : status === 'failed' ? words.failed : status === 'dirty' ? words.dirty : words.saved;
+  const control = 'h-7 rounded border border-[color:var(--ne-border)] bg-[color:var(--ne-field)] px-1 text-xs';
+
+  return (
+    <div ref={frame} className="fixed inset-0" style={THEMES[theme]}>
+      <NDocumentEditor
+        ref={editor}
+        value={value}
+        documentId={`${id}:${open.stamp}`}
+        onChange={(document) => setOpen({ ...open, document })}
+        locale={locale}
+        layout="fill"
+        zoom={zoom}
+        title={title}
+        ribbon={{
+          start: (
+            <>
+              <Link href="/editor" className="grid h-full place-items-center px-2 text-lg leading-none" aria-label={words.back} title={words.back}>
+                <span aria-hidden="true">{locale === 'ar' ? '→' : '←'}</span>
+              </Link>
+              <span className="relative h-full">
+                <button ref={menuButton} type="button" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu(!menu)} style={{ height: '100%' }}>{words.file}</button>
+                {menu && (
+                  <div role="menu" aria-label={words.file} onKeyDown={onMenuKey}
+                    className="absolute top-full z-10 mt-1 flex min-w-56 flex-col rounded-md border border-[color:var(--ne-border)] bg-[color:var(--ne-surface)] p-1 shadow-lg [inset-inline-start:0]">
+                    <button type="button" role="menuitem" className="!h-8 !justify-start rounded !px-3 text-start" onClick={() => void switchTo('blank')}>{words.blank}</button>
+                    <button type="button" role="menuitem" className="!h-8 !justify-start rounded !px-3 text-start" onClick={() => void switchTo('sample')}>{words.sample}</button>
+                    <hr className="my-1 border-[color:var(--ne-border)]" />
+                    <button type="button" role="menuitem" className="!h-8 !justify-start rounded !px-3 text-start" onClick={() => void switchTo(id, true)}>{words.restart}</button>
+                  </div>
+                )}
+              </span>
+            </>
+          ),
+          title: (
+            <input aria-label={words.name} value={title} onChange={(event) => rename(event.target.value)} spellCheck={false}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === 'Escape') { event.preventDefault(); editor.current?.focus(); }
+              }}
+              className="w-full max-w-80 truncate rounded border border-transparent bg-transparent px-2 py-0.5 text-center text-sm font-semibold text-inherit hover:border-[color:var(--ne-border)] focus:border-[color:var(--ne-accent)] focus:outline-none" />
+          ),
+          end: (
+            <>
+              <span role="status" className="px-2 text-xs opacity-80">{saying}</span>
+              {status === 'failed' && <button type="button" onClick={() => void flush()}>{words.retry}</button>}
+              <button type="button" onClick={() => void editor.current?.print()}>{words.print}</button>
+            </>
+          ),
+        }}
+        status={{
+          end: (
+            <>
+              <label className="flex items-center gap-1">
+                <span>{words.zoom}</span>
+                <select className={control} value={String(zoom ?? 'fit')} onChange={(event) => setZoom(event.target.value === 'fit' ? undefined : Number(event.target.value) as (typeof ZOOMS)[number])}>
+                  {ZOOMS.map((each) => <option key={String(each ?? 'fit')} value={String(each ?? 'fit')}>{each === undefined ? words.fit : `${Math.round(each * 100)} %`}</option>)}
+                </select>
+              </label>
+              <label className="flex items-center gap-1">
+                <span>{words.theme}</span>
+                <select className={control} value={theme} onChange={(event) => setTheme(event.target.value as Theme)}>
+                  <option value="charcoal">{words.charcoal}</option>
+                  <option value="light">{words.light}</option>
+                </select>
+              </label>
+              <label className="flex items-center gap-1">
+                <span className="sr-only">{words.language}</span>
+                <select className={control} aria-label={words.language} value={locale} onChange={(event) => setLocale(event.target.value as Locale)}>
+                  <option value="fr">Français</option>
+                  <option value="ar">العربية</option>
+                  <option value="en">English</option>
+                  <option value="es">Español</option>
+                </select>
+              </label>
+            </>
+          ),
+        }}
+      />
+    </div>
+  );
+}

@@ -75,6 +75,9 @@ export default function Home() {
               <Link href="/editor">Document editor</Link>
             </Button>
             <Button variant="outline" className="mt-2 w-full" asChild>
+              <Link href="/editor/write">Document editor: writing screen</Link>
+            </Button>
+            <Button variant="outline" className="mt-2 w-full" asChild>
               <Link href="/editor/documents">Document editor: several documents</Link>
             </Button>
             <Button variant="outline" className="mt-2 w-full" asChild>

@@ -35,7 +35,7 @@ export function Handles({ session, sheet, active }: { session: EditorSession; sh
     const put = (handle: HTMLElement | null, x: number | null, y = 0) => {
       if (!handle) return;
       handle.hidden = x === null;
-      if (x !== null) Object.assign(handle.style, { left: `${(x - base.left) / scale + desk.scrollLeft}px`, top: `${(y - base.top) / scale}px` });
+      if (x !== null) Object.assign(handle.style, { left: `${(x - base.left) / scale + desk.scrollLeft}px`, top: `${(y - base.top) / scale + desk.scrollTop}px` });
     };
     const { picture, table, cell } = handledAt(session, on, selection);
     const only = isRangeSelection(selection) && selection.anchor.blockId === selection.focus.blockId && (selection.anchor.whole || selection.focus.whole) ? selection.anchor.blockId : null;

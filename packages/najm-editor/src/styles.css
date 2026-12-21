@@ -4,6 +4,8 @@
  * --ne-font, --ne-size, --ne-line-height, --ne-gap   the document's words
  * --ne-ink, --ne-paper                               the sheet
  * --ne-surface, --ne-text, --ne-border, --ne-accent, --ne-desk   around it
+ * --ne-muted, --ne-field                             group names, fields of the tools
+ * The tools' colours never reach the sheet: it is --ne-paper and --ne-ink, on screen and on paper.
  */
 .najm-editor{position:relative;display:flex;flex-direction:column;min-width:0;color:var(--ne-text,#1f2937);font:14px/1.4 system-ui,sans-serif}
 .najm-editor *{box-sizing:border-box}
@@ -16,12 +18,19 @@
 .najm-editor :is(.ne-toolbar,.ne-find) button[aria-pressed=true]{border-color:var(--ne-accent,#2563eb);background:color-mix(in srgb,var(--ne-accent,#2563eb) 16%,transparent)}
 .najm-editor :is(.ne-toolbar,.ne-find) button:disabled{opacity:.4;cursor:default}
 @media (pointer:coarse){.najm-editor :is(.ne-toolbar,.ne-find) :is(button,select,input[type=text]){min-width:44px;height:44px}}
-.najm-editor :is(.ne-toolbar select,.ne-find input[type=text]){height:32px;padding:0 6px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font:inherit}
+.najm-editor :is(.ne-toolbar select,.ne-find input[type=text]){height:32px;padding:0 6px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-field,var(--ne-paper,#fff));color:inherit;font:inherit}
 .najm-editor :is(.ne-toolbar select,.ne-find input):focus-visible{outline:2px solid var(--ne-accent,#2563eb);outline-offset:1px}
 
 /* The ribbon: tabs over two rows of tools in named groups. It stays the same height whatever the tab. */
 .najm-editor .ne-ribbon{position:relative;z-index:3;background:var(--ne-surface,#f8fafc);border:1px solid var(--ne-border,#d1d5db)}
-.najm-editor .ne-strip{display:flex;align-items:stretch;justify-content:space-between;gap:8px;min-height:34px;padding:0 6px}
+.najm-editor .ne-strip{display:flex;align-items:stretch;gap:8px;min-height:38px;padding:0 6px}
+.najm-editor .ne-strip [role=tablist]{flex:0 1 auto}
+.najm-editor .ne-strip .ne-fold{margin-inline-start:auto}
+/* The host's own things on the line of the tabs: the name in the middle gives way before anything else. */
+.najm-editor .ne-own{display:flex;flex:none;align-items:center;gap:4px;min-width:0}
+.najm-editor .ne-strip .ne-title{flex:1 1 0;justify-content:center;overflow:hidden;white-space:nowrap}
+.najm-editor .ne-strip .ne-end{margin-inline-start:auto}
+.najm-editor .ne-strip .ne-title~.ne-end,.najm-editor .ne-strip .ne-end~.ne-fold{margin-inline-start:0}
 .najm-editor .ne-ribbon:not([data-compact]) .ne-strip:has(+.ne-panel:not([data-peek])){border-bottom:1px solid var(--ne-border,#d1d5db)}
 .najm-editor .ne-strip [role=tablist]{display:flex;min-width:0;overflow-x:auto;scrollbar-width:none}
 .najm-editor .ne-strip button{position:relative;flex:none;min-width:32px;margin:0;padding:0 12px;border:0;background:none;color:inherit;font:inherit;cursor:pointer}
@@ -33,16 +42,19 @@
 .najm-editor .ne-strip button:focus-visible{outline:2px solid var(--ne-accent,#2563eb);outline-offset:-2px}
 .najm-editor .ne-strip .ne-fold{display:inline-grid;place-items:center;padding:0 8px}
 .najm-editor .ne-tab-list{height:32px;margin:3px 0;padding:0 6px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font:inherit;font-weight:600}
-.najm-editor .ne-ribbon .ne-panel{flex-wrap:nowrap;align-items:stretch;gap:0;padding:4px 2px 0;border:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
+.najm-editor .ne-ribbon .ne-panel{flex-wrap:nowrap;align-items:stretch;gap:0;padding:3px 2px 1px;border:0;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin}
 .najm-editor .ne-ribbon .ne-panel[data-peek]{position:absolute;top:100%;inset-inline:-1px;border:1px solid var(--ne-border,#d1d5db);box-shadow:0 8px 20px rgb(0 0 0 / .14)}
 .najm-editor .ne-ribbon .ne-panel[data-compact]{gap:4px 10px;padding:4px 6px}
 .najm-editor .ne-panel[data-compact]>span{flex:none}
 .najm-editor .ne-group{display:flex;flex:none;flex-direction:column;align-items:center;padding:0 8px;border-inline-end:1px solid var(--ne-border,#d1d5db)}
 .najm-editor .ne-group:last-child{border-inline-end:0}
 .najm-editor .ne-rows{display:flex;flex-direction:column;gap:2px}
-.najm-editor .ne-rows>div{display:flex;align-items:center;gap:2px;min-height:34px}
-.najm-editor .ne-group-name{margin-top:1px;color:#6b7280;font-size:11px;line-height:17px;white-space:nowrap}
-.najm-editor .ne-group[data-folded]{justify-content:center;padding-block:2px 19px}
+.najm-editor .ne-rows>div{display:flex;align-items:center;gap:2px;min-height:30px}
+.najm-editor .ne-ribbon .ne-panel:not([data-compact]) button{min-width:30px;height:30px}
+.najm-editor .ne-ribbon .ne-panel:not([data-compact]) select{height:28px}
+@media (pointer:coarse){.najm-editor .ne-ribbon .ne-panel:not([data-compact]) :is(button,select){min-width:44px;height:44px}}
+.najm-editor .ne-group-name{color:var(--ne-muted,#6b7280);font-size:11px;line-height:15px;white-space:nowrap}
+.najm-editor .ne-group[data-folded]{justify-content:center;padding-block:2px 17px}
 .najm-editor .ne-panel .ne-group[data-folded]>button{display:flex;flex-direction:column;gap:2px;height:auto;min-height:60px;padding:6px 10px;font-size:12px}
 .najm-editor .ne-popup{position:fixed;z-index:20;display:block;padding:6px;border-radius:8px;box-shadow:0 8px 24px rgb(0 0 0 / .18)}
 .najm-editor :is(.ne-toolbar,.ne-find) button[data-wide]{display:inline-flex;align-items:center;gap:6px;font-size:13px}
@@ -52,6 +64,15 @@
 /* At the foot of the screen while any of the page is on it: coming there, they move nothing. */
 .najm-editor .ne-tools{position:sticky;bottom:0;z-index:2;align-items:center}
 .najm-editor .ne-tools output{display:inline-grid;place-items:center;min-width:4em;font-variant-numeric:tabular-nums}
+
+/* Filling its room: only the pages scroll, between the tools and the status bar. */
+.najm-editor[data-layout=fill]{height:100%;min-height:0}
+.najm-editor[data-layout=fill]>.ne-desk{flex:1 1 auto;min-height:0;overflow:auto;overscroll-behavior:contain;padding-top:12px}
+.najm-editor[data-layout=fill]>.ne-ribbon{flex:none;border-inline:0;border-top:0}
+.najm-editor .ne-status{display:flex;flex:none;align-items:center;gap:4px 16px;min-height:30px;padding:0 10px;background:var(--ne-surface,#f8fafc);border-top:1px solid var(--ne-border,#d1d5db);font-size:12px;white-space:nowrap;overflow:hidden}
+.najm-editor:not([data-layout=fill])>.ne-status{position:sticky;bottom:0;z-index:2;border:1px solid var(--ne-border,#d1d5db)}
+.najm-editor .ne-status .ne-end{margin-inline-start:auto}
+.najm-editor .ne-page-of{font-variant-numeric:tabular-nums}
 
 /* Stays in sight while the sheet goes under it to each word found. */
 .najm-editor .ne-find{position:sticky;top:0;z-index:2;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;padding:6px 8px;background:var(--ne-surface,#f8fafc);border:1px solid var(--ne-border,#d1d5db);border-top:0}

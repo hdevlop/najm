@@ -83,7 +83,9 @@ receives the next one with what was done (`operation`, `base`, `selection`).
 | `permissions` | `{ copy: false }` refuses copying, cutting and dragging out. `{ print: false }` takes the print button away and leaves Ctrl+P to the browser. |
 | `locale`, `messages` | The editor's own words: `en`, `fr`, `ar` or `es`, and your own for any of them. Apart from the document's `language` and each paragraph's direction. |
 | `toolbar` | `false` for none, or a function of `(state, commands)` drawing yours. |
-| `ribbon` | A word processor's ribbon in place of the small bar, `{ folded: true }` to start with its tabs only. |
+| `ribbon` | A word processor's ribbon in place of the small bar, `{ folded: true }` to start with its tabs only, and `start`, `title` and `end` for your own things on the line of its tabs. |
+| `layout` | `'fill'`: as tall as the room you give it, the tools and status bar staying while the pages alone scroll. `'page'` (by default): as tall as the document. |
+| `status` | A status bar at the foot: the page in sight out of how many and the document's language, with `{ start, end }` for your own things. |
 | `extensions` | How the host's own blocks are drawn and the tools they add (below). Keep the same list between renders. |
 | `fonts` | The CSS of each font name your documents use. |
 | `find` | `false` leaves Ctrl+F and Ctrl+H to the browser. |
@@ -119,7 +121,10 @@ with the Arabic layout on.
 **Looks** are CSS variables on the editor or above it: `--ne-font`, `--ne-size`,
 `--ne-line-height` and `--ne-gap` for the words, `--ne-ink` and `--ne-paper`
 for the sheet, `--ne-surface`, `--ne-text`, `--ne-border`, `--ne-accent` and
-`--ne-desk` around it. Every rule is under `.najm-editor`. A document with
+`--ne-desk` around it, `--ne-muted` for the names of the ribbon's groups and
+`--ne-field` behind the fields of the tools. The colours of the tools never
+reach the sheet: a dark ribbon keeps a white page, on screen and on paper.
+Every rule is under `.najm-editor`. A document with
 `defaults: { font, pt }` sets its own font and size over them.
 
 ### Selecting and pasting
@@ -217,6 +222,23 @@ a picture or a block of the host's is selected. The small bar stays the default.
   over the page until one is used.
 - **Narrower**, groups are put away in a menu each, the least used first. Under
   600 pixels it is one row of tools, taken sideways, under a list of its tabs.
+- **A writing screen.** With `layout="fill"` in a box as tall as the window,
+  your own things on the line of the tabs and a status bar, the tools never
+  scroll out of reach:
+
+  ```tsx
+  <div style={{ position: 'fixed', inset: 0 }}>
+    <NDocumentEditor ref={editor} value={value} onChange={setValue} documentId={id} layout="fill"
+      ribbon={{ start: <BackAndFile />, title: <NameField />, end: <><SaveState /><PrintButton /></> }}
+      status={{ end: <ZoomField /> }} />
+  </div>
+  ```
+
+  Things you put there keep their own keys: Ctrl+B in your name field is yours,
+  and Escape there is yours to handle first. To take the first key on a new
+  document, call `editor.current.focus()` once it is drawn, as
+  `/editor/write` in the playground does: never on a phone, before its keyboard
+  is asked for, nor when the reader has gone somewhere else already.
 - **Without a ribbon or a bar** (`toolbar={false}`), or with one of the host's
   (`toolbar={(state, commands) => …}`), the same state and commands draw any
   controls: `getState()` and `run()` on the handle.

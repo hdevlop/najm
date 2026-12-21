@@ -18,6 +18,7 @@ import { Paster } from './clipboard/paste';
 import { CropDialog } from './CropDialog';
 import { rowHeight } from './drag';
 import { FindBar } from './FindBar';
+import { StatusBar } from './StatusBar';
 import { Handles } from './Handles';
 import { straighten, type Laid, type PageProblem, type Shift } from './measure';
 import { messagesFor, type EditorMessages } from './messages';
@@ -36,7 +37,7 @@ import { TextField } from './TextField';
 import { Toolbar, type EditorCommands } from './Toolbar';
 import { ExtensionView, pressed, setUpExtensions, type EditorExtension, type ExtensionTool, type ExtensionViewProps } from './extensions';
 import type { ToolItem } from './items';
-import { halves, Ribbon, type OwnTools, type RibbonHandle } from './Ribbon';
+import { halves, Ribbon, type OwnTools, type RibbonHandle, type RibbonSlots } from './Ribbon';
 import { Tools } from './Tools';
 
 export interface NDocumentEditorProps {
@@ -86,7 +87,15 @@ export interface NDocumentEditorProps {
   /** The small bar (by default, unless read-only), none, or one of the host's. */
   toolbar?: boolean | ((state: EditorState, commands: EditorCommands) => ReactNode);
   /** A word processor's ribbon in place of the small bar, `folded` to its tabs at first or not. A `toolbar` of the host's comes first. */
-  ribbon?: boolean | { folded?: boolean };
+  ribbon?: boolean | ({ folded?: boolean } & RibbonSlots);
+  /**
+   * `page` (by default): as tall as the document, the page around it scrolls.
+   * `fill`: as tall as the room it is given, as a word processor's window: the
+   * tools at the top and the status bar at the foot stay, and only the pages scroll.
+   */
+  layout?: 'page' | 'fill';
+  /** A status bar at the foot: the page in sight, the document's language, and the host's own things before and after them. */
+  status?: boolean | { start?: ReactNode; end?: ReactNode };
   /**
    * How the host's blocks are drawn, and the tools and keys they add, each
    * with its definition in `host.extensions`. Checked when given: a type or a
@@ -130,7 +139,7 @@ function shortcutKey({ key, keyCode }: KeyboardEvent) {
 }
 
 export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditorProps>(function NDocumentEditor({
-  value, documentId, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, ribbon = false, extensions, find = true, fonts, history = NO_HISTORY,
+  value, documentId, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, ribbon = false, layout = 'page', status = false, extensions, find = true, fonts, history = NO_HISTORY,
   storePicture, releasePicture, confirmPaste, view = 'auto', zoom, decoratePage, onPages, title, className, style,
 }, ref) {
   const root = useRef<HTMLDivElement>(null);
@@ -503,7 +512,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const copying = permissions?.copy === false ? { onCopyCapture: refuse, onCutCapture: refuse, onDragStartCapture: refuse } : {};
   const printable = permissions?.print !== false;
   const bar = typeof toolbar === 'function' ? toolbar(state, commands) : !toolbar || readOnly ? null : ribbon
-    ? <Ribbon state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={ownTools} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} />
+    ? <Ribbon state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={ownTools} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end } : {})} />
     : <Toolbar state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={Array.from(setup.byType.values()).flatMap(({ tools = [] }) => tools.filter((tool) => tool.tab !== 'selected').map(toolItem))} />;
   const { selected, table } = state;
   const taken = isCellSelection(selection) && table ? `${messages.cells} ${table.cells.rows} × ${table.cells.columns}` : selected && (['paragraphs', 'tables', 'pictures', 'others'] as const).flatMap((kind) => (selected[kind] ? [`${messages[kind]} ${selected[kind]}`] : [])).join(', ');
@@ -512,7 +521,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const close = () => { setAsking(null); session.focus(); };
 
   return (
-    <div ref={root} className={className ? `najm-editor ${className}` : 'najm-editor'} style={style} lang={locale} dir={directionOf(locale)} data-read-only={readOnly ? '' : undefined} onKeyDown={onKeyDown}>
+    <div ref={root} className={className ? `najm-editor ${className}` : 'najm-editor'} style={style} lang={locale} dir={directionOf(locale)} data-read-only={readOnly ? '' : undefined} data-layout={layout === 'fill' ? 'fill' : undefined} onKeyDown={onKeyDown}>
       {bar}
       {finding && <FindBar session={session} document={value} sheet={sheet} replacing={finding.replace} asked={finding.asked} readOnly={readOnly} messages={messages} onClose={() => setFinding(null)} />}
       <div ref={desk} className="ne-desk" {...copying}>
@@ -553,6 +562,10 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
         </div>
       )}
       {toolbar === true && !readOnly && !ribbon && <Tools state={state} commands={commands} messages={messages} own={ownTools.selected ?? undefined} />}
+      {status && (
+        <StatusBar sheet={sheet} pages={pages} scale={scale} language={value.language} locale={locale} messages={messages} ready={ready}
+          {...(typeof status === 'object' ? { start: status.start, end: status.end } : {})} />
+      )}
       {!readOnly && (
         <input ref={chooser} type="file" accept="image/*" hidden aria-hidden="true" tabIndex={-1} onChange={({ currentTarget }) => {
           const file = currentTarget.files?.[0];

@@ -5,7 +5,7 @@ import { flowOf, isTextSelection, textAt, valueOf } from '../document/selection'
 import type { FindOptions } from '../text/find';
 import type { EditorMessages } from './messages';
 import type { EditorSession } from './session';
-import { paintFound, showOn } from './sheet';
+import { paintFound, scrollerOf, showOn } from './sheet';
 import { ICONS } from './icons';
 
 /** A match as a selection: its words, in their cell when they are in one. */
@@ -45,7 +45,9 @@ export function FindBar({ session, document, sheet, replacing, asked, readOnly, 
     const on = sheet.current;
     if (!on) return;
     const { now: shown, clear } = paintFound(on, matches, now);
-    showOn(on, shown, bar.current?.offsetHeight);
+    // The bar covers the top of what scrolls only when it is inside it: not when the editor fills its room.
+    const over = bar.current && scrollerOf(on).contains(bar.current) ? bar.current.offsetHeight : 0;
+    showOn(on, shown, over);
     return clear;
   }, [sheet, matches, now]);
 

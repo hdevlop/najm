@@ -53,6 +53,8 @@ export interface EditorMessages {
   shades: string;
   /** The ribbon, its tabs, the names of its groups, and its fold. */
   ribbon: string; home: string; layout: string; history: string; font: string; paragraph: string; editing: string; page: string;
+  /** The status bar, and where it says which page is in sight: « Page {page} of {pages} ». */
+  status: string; pageOf: string;
   fold: string; unfold: string; rowsColumns: string; size: string; look: string; arrange: string; position: string; remove: string;
 }
 
@@ -81,7 +83,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pageFooter: 'Line at the foot', pageNumbers: 'Page numbers', numbersAuto: 'When there are several', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'None',
     pageNoRoom: 'These margins leave no room to write.', apply: 'Apply', tooTall: 'Something on page {page} is taller than a page. Make it smaller or split it.', show: 'Show it', printTitle: 'Some of this will not print as it should:', printAnyway: 'Print anyway',
     printTooTall: 'Taller than its page (page {page}).', printMissing: 'A picture cannot be shown (page {page}).', printUnknown: 'Content this application cannot show (page {page}).',
-    ribbon: 'Ribbon', home: 'Home', layout: 'Layout', history: 'History', font: 'Font', paragraph: 'Paragraph', editing: 'Editing', page: 'Page', fold: 'Collapse the ribbon', unfold: 'Keep the ribbon open', rowsColumns: 'Rows and columns', size: 'Size', look: 'Look', arrange: 'Arrange', position: 'Position', remove: 'Delete',
+    ribbon: 'Ribbon', home: 'Home', layout: 'Layout', history: 'History', font: 'Font', paragraph: 'Paragraph', editing: 'Editing', page: 'Page', status: 'Status bar', pageOf: 'Page {page} of {pages}', fold: 'Collapse the ribbon', unfold: 'Keep the ribbon open', rowsColumns: 'Rows and columns', size: 'Size', look: 'Look', arrange: 'Arrange', position: 'Position', remove: 'Delete',
   },
   fr: {
     toolbar: 'Mise en forme', undo: 'Annuler', redo: 'Rétablir', title: 'Titre', smaller: 'Texte plus petit', larger: 'Texte plus grand', bold: 'Gras', italic: 'Italique', underline: 'Souligné',
@@ -107,7 +109,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pageFooter: 'Ligne en bas', pageNumbers: 'Numéros de page', numbersAuto: 'S’il y en a plusieurs', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'Aucun',
     pageNoRoom: 'Ces marges ne laissent pas de place pour écrire.', apply: 'Appliquer', tooTall: 'Un élément de la page {page} est plus haut qu’une page. Réduisez-le ou divisez-le.', show: 'Le montrer', printTitle: 'Une partie ne s’imprimera pas comme il faut :', printAnyway: 'Imprimer quand même',
     printTooTall: 'Plus haut que sa page (page {page}).', printMissing: 'Une image ne peut pas être affichée (page {page}).', printUnknown: 'Un contenu que cette application ne peut pas afficher (page {page}).',
-    ribbon: 'Ruban', home: 'Accueil', layout: 'Disposition', history: 'Historique', font: 'Police', paragraph: 'Paragraphe', editing: 'Modification', page: 'Page', fold: 'Réduire le ruban', unfold: 'Épingler le ruban', rowsColumns: 'Lignes et colonnes', size: 'Taille', look: 'Apparence', arrange: 'Organiser', position: 'Position', remove: 'Supprimer',
+    ribbon: 'Ruban', home: 'Accueil', layout: 'Disposition', history: 'Historique', font: 'Police', paragraph: 'Paragraphe', editing: 'Modification', page: 'Page', status: 'Barre d’état', pageOf: 'Page {page} sur {pages}', fold: 'Réduire le ruban', unfold: 'Épingler le ruban', rowsColumns: 'Lignes et colonnes', size: 'Taille', look: 'Apparence', arrange: 'Organiser', position: 'Position', remove: 'Supprimer',
   },
   ar: {
     toolbar: 'التنسيق', undo: 'تراجع', redo: 'إعادة', title: 'عنوان', smaller: 'نص أصغر', larger: 'نص أكبر', bold: 'غامق', italic: 'مائل', underline: 'تسطير',
@@ -133,7 +135,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pageFooter: 'سطر في الأسفل', pageNumbers: 'أرقام الصفحات', numbersAuto: 'عند وجود عدة صفحات', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'بدون',
     pageNoRoom: 'لا تترك هذه الهوامش مكانًا للكتابة.', apply: 'تطبيق', tooTall: 'عنصر في الصفحة {page} أطول من صفحة. صغّره أو قسّمه.', show: 'إظهاره', printTitle: 'جزء من هذا لن يُطبع كما ينبغي:', printAnyway: 'طباعة على أي حال',
     printTooTall: 'أطول من صفحته (الصفحة {page}).', printMissing: 'لا يمكن عرض صورة (الصفحة {page}).', printUnknown: 'محتوى لا يستطيع هذا التطبيق عرضه (الصفحة {page}).',
-    ribbon: 'الشريط', home: 'الرئيسية', layout: 'تخطيط', history: 'السجل', font: 'الخط', paragraph: 'الفقرة', editing: 'تحرير', page: 'الصفحة', fold: 'طي الشريط', unfold: 'تثبيت الشريط', rowsColumns: 'الصفوف والأعمدة', size: 'الحجم', look: 'المظهر', arrange: 'ترتيب', position: 'الموضع', remove: 'حذف',
+    ribbon: 'الشريط', home: 'الرئيسية', layout: 'تخطيط', history: 'السجل', font: 'الخط', paragraph: 'الفقرة', editing: 'تحرير', page: 'الصفحة', status: 'شريط الحالة', pageOf: 'الصفحة {page} من {pages}', fold: 'طي الشريط', unfold: 'تثبيت الشريط', rowsColumns: 'الصفوف والأعمدة', size: 'الحجم', look: 'المظهر', arrange: 'ترتيب', position: 'الموضع', remove: 'حذف',
   },
   es: {
     toolbar: 'Formato', undo: 'Deshacer', redo: 'Rehacer', title: 'Título', smaller: 'Texto más pequeño', larger: 'Texto más grande', bold: 'Negrita', italic: 'Cursiva', underline: 'Subrayado',
@@ -159,7 +161,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     pageFooter: 'Línea inferior', pageNumbers: 'Números de página', numbersAuto: 'Si hay varias', numbersTotal: '1 / 3', numbersOnly: '1', numbersNone: 'Ninguno',
     pageNoRoom: 'Estos márgenes no dejan espacio para escribir.', apply: 'Aplicar', tooTall: 'Un elemento de la página {page} es más alto que una página. Redúzcalo o divídalo.', show: 'Mostrarlo', printTitle: 'Una parte no se imprimirá como debe:', printAnyway: 'Imprimir de todos modos',
     printTooTall: 'Más alto que su página (página {page}).', printMissing: 'Una imagen no se puede mostrar (página {page}).', printUnknown: 'Contenido que esta aplicación no puede mostrar (página {page}).',
-    ribbon: 'Cinta', home: 'Inicio', layout: 'Disposición', history: 'Historial', font: 'Fuente', paragraph: 'Párrafo', editing: 'Edición', page: 'Página', fold: 'Contraer la cinta', unfold: 'Fijar la cinta', rowsColumns: 'Filas y columnas', size: 'Tamaño', look: 'Aspecto', arrange: 'Organizar', position: 'Posición', remove: 'Eliminar',
+    ribbon: 'Cinta', home: 'Inicio', layout: 'Disposición', history: 'Historial', font: 'Fuente', paragraph: 'Párrafo', editing: 'Edición', page: 'Página', status: 'Barra de estado', pageOf: 'Página {page} de {pages}', fold: 'Contraer la cinta', unfold: 'Fijar la cinta', rowsColumns: 'Filas y columnas', size: 'Tamaño', look: 'Aspecto', arrange: 'Organizar', position: 'Posición', remove: 'Eliminar',
   },
 };
 

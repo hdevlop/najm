@@ -2114,6 +2114,75 @@ await check('the ribbon puts away groups for want of room, and is one row on a p
   assert.equal(await ribbon().locator('.ne-group[data-folded]').count(), 0);
 });
 
+await check('two ribbons, French and Arabic: each tab names the panel shown in its own editor, and none a panel gone', async () => {
+  await show({ a: { value: sample(), ribbon: true, locale: 'fr' }, b: { value: sample(), ribbon: true, locale: 'ar' } });
+  const links = (name: string) => page.evaluate((key) => {
+    const editor = document.getElementById(key)!;
+    const tabs = Array.from(editor.querySelectorAll<HTMLElement>('[role=tab]'));
+    const list = editor.querySelector<HTMLSelectElement>('select.ne-tab-list');
+    const panel = editor.querySelector<HTMLElement>('[role=tabpanel]');
+    const target = (id: string | null) => (id ? document.getElementById(id) : null);
+    const naming = [...tabs, ...(list ? [list] : [])].filter((item) => item.hasAttribute('aria-controls'));
+    return {
+      panel: panel?.id ?? null,
+      seen: Boolean(panel && panel.getBoundingClientRect().height > 0),
+      selected: tabs.find((tab) => tab.getAttribute('aria-selected') === 'true')?.textContent ?? list?.selectedOptions[0]?.textContent ?? null,
+      label: panel && (panel.getAttribute('aria-label') ?? target(panel.getAttribute('aria-labelledby'))?.textContent ?? null),
+      // Each tab or list that names a panel names this one, in this editor.
+      dangling: naming.filter((item) => { const to = target(item.getAttribute('aria-controls')); return !to || to !== panel || !editor.contains(to); }).length,
+      controls: naming.length,
+    };
+  }, name);
+  const both = async () => ({ a: await links('a'), b: await links('b') });
+  let now = await both();
+  assert.notEqual(now.a.panel, now.b.panel, 'one id for two panels');
+  assert.deepEqual([now.a.selected, now.a.label, now.a.seen, now.a.dangling], ['Accueil', 'Accueil', true, 0], JSON.stringify(now.a));
+  assert.deepEqual([now.b.selected, now.b.label, now.b.seen, now.b.dangling], ['الرئيسية', 'الرئيسية', true, 0], JSON.stringify(now.b));
+  await ribbon('b').getByRole('tab', { name: 'إدراج' }).click();
+  await ribbon('a').getByRole('tab', { name: 'Disposition' }).click();
+  now = await both();
+  assert.deepEqual([now.a.selected, now.a.label, now.a.dangling, now.b.selected, now.b.label, now.b.dangling], ['Disposition', 'Disposition', 0, 'إدراج', 'إدراج', 0], JSON.stringify(now));
+  // Folded, there is no panel, and no tab says there is one.
+  await ribbon('a').getByRole('button', { name: 'Réduire le ruban' }).click();
+  now = await both();
+  assert.deepEqual([now.a.panel, now.a.controls, now.b.seen, now.b.dangling], [null, 0, true, 0], JSON.stringify(now));
+  // Narrow, a list of the tabs names the panel, and the panel is named as the tab chosen.
+  await page.setViewportSize({ width: 375, height: 800 });
+  await ribbon('b').locator('select.ne-tab-list').waitFor();
+  await ribbon('b').locator('select.ne-tab-list').selectOption('layout');
+  now = await both();
+  assert.deepEqual([now.b.selected, now.b.label, now.b.seen, now.b.dangling, now.b.controls], ['تخطيط', 'تخطيط', true, 0, 1], JSON.stringify(now.b));
+  await page.setViewportSize({ width: 1300, height: 900 });
+});
+
+await check('filling its room: the tools and the status bar stay, the pages alone scroll, and the grips follow them', async () => {
+  const long = doc([text('p1', Array.from({ length: 60 }, (_, index) => `Ligne ${index + 1}`)), table, text('p2', ['Fin'])]);
+  await show({ a: { value: long, ribbon: true, layout: 'fill', status: true, height: 520, zoom: 1 } });
+  const place = () => page.evaluate(() => {
+    const box = (selector: string) => document.querySelector(`#a ${selector}`)!.getBoundingClientRect();
+    const desk = document.querySelector<HTMLElement>('#a .ne-desk')!;
+    return { ribbon: box('.ne-ribbon').top, status: box('.ne-status').bottom, scrolls: desk.scrollHeight > desk.clientHeight, said: document.querySelector('#a .ne-status')!.textContent, page: document.scrollingElement!.scrollTop };
+  });
+  await page.locator('#a .ne-status').getByText(/^Page 1 of \d$/).waitFor();
+  const first = await place();
+  assert.equal(first.scrolls, true);
+  // The table near the foot, scrolled to and chosen: its grip stands at its corner, wherever the pages have scrolled to.
+  await page.locator('#a .ne-sheet table').evaluate((table) => table.scrollIntoView({ block: 'center' }));
+  await select({ blockId: 'grid', cells: { row: 0, column: 0, rows: 1, columns: 1 } });
+  await page.locator('#a .ne-handle-move').waitFor({ state: 'visible' });
+  await settled();
+  const grip = await page.evaluate(() => {
+    const handle = document.querySelector('#a .ne-handle-move')!.getBoundingClientRect();
+    const table = document.querySelector('#a .ne-sheet table')!.getBoundingClientRect();
+    return { x: Math.round(handle.left + handle.width / 2 - table.left), y: Math.round(handle.bottom - table.top), scrolled: document.querySelector('#a .ne-desk')!.scrollTop };
+  });
+  assert.ok(grip.scrolled > 0, 'the table was not scrolled to');
+  assert.ok(Math.abs(grip.x) <= 2 && Math.abs(grip.y) <= 2, JSON.stringify(grip));
+  const last = await place();
+  assert.deepEqual([last.ribbon, last.status, last.page], [first.ribbon, first.status, 0], 'something other than the pages moved');
+  assert.match(last.said!, /Page [2-9] of [2-9]/);
+});
+
 const boxes = (label = 'total') => doc([text('p', ['Avant']), { id: 'box', kind: 'extension', type: 'sample.box', version: 1, data: { label } }, text('q', ['Après'])]);
 await check('what was asked in one document, a dialog or a late update, changes nothing in the next', async () => {
   const label = async () => (await valueOf()).blocks[1].kind === 'extension' ? ((await valueOf()).blocks[1] as unknown as { data: { label: string } }).data.label : null;
