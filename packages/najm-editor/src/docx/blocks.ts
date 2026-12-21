@@ -78,6 +78,7 @@ export class BlockWriter {
     const highlight = HIGHLIGHTS.find((name) => name === props.highlight) ?? (props.highlight ? undefined : HIGHLIGHT_OF.get(`${props.shade}`));
     return given({
       bold: !bold && isBold(piece) ? true as const : undefined, italic: (complex ? props.italicCs : props.italic) ? true as const : undefined, underline: props.underline ? true as const : undefined,
+      strike: props.strike ? true as const : undefined, script: props.script === 'superscript' ? 'super' as const : props.script === 'subscript' ? 'sub' as const : undefined,
       size: named, pt: named || Math.abs(size - usualHalf) < 1 ? undefined : Math.min(400, Math.max(1, Math.round(size) / 2)),
       font: font === (usual.font ?? font) ? undefined : font, color, highlight: highlight as Highlight | undefined,
     });

@@ -61,9 +61,17 @@ function styleOf(el: HTMLElement, parent: TextStyle, { kind, usual }: Source): T
   if (/^(?:b|strong)$/.test(el.localName)) style.bold = true;
   if (/^(?:i|em)$/.test(el.localName)) style.italic = true;
   if (el.localName === 'u') style.underline = true;
+  if (/^(?:s|strike|del)$/.test(el.localName)) style.strike = true;
+  if (el.localName === 'sub' || el.localName === 'sup') style.script = el.localName === 'sub' ? 'sub' : 'super';
+  const { verticalAlign } = el.style;
+  if (verticalAlign === 'sub' || verticalAlign === 'super') style.script = verticalAlign;
+  else if (verticalAlign === 'baseline') style.script = undefined;
   if (fontWeight) style.bold = fontWeight === 'bold' || Number(fontWeight) >= 600 ? true : undefined;
   if (fontStyle) style.italic = /italic|oblique/.test(fontStyle) ? true : undefined;
-  if (textDecorationLine) style.underline = textDecorationLine.includes('underline') ? true : undefined;
+  if (textDecorationLine) {
+    style.underline = textDecorationLine.includes('underline') ? true : undefined;
+    style.strike = textDecorationLine.includes('line-through') ? true : undefined;
+  }
   if (/^\d+(?:\.\d+)?(?:px|pt)$/.test(fontSize)) {
     const pt = parseFloat(fontSize) * (fontSize.endsWith('px') ? 0.75 : 1);
     const plain = kind !== 'own' && pt >= 10 && pt < 13;
@@ -110,7 +118,7 @@ type List = { bullet: boolean; next: number; step: number };
 type Placed = { picture: PastedPicture; align: Side };
 type Table = { start: number; rows: number; block: TableBlock; pictures: PastedPicture[] };
 
-const STYLES = ['bold', 'italic', 'underline', 'size', 'pt', 'font', 'color', 'highlight'] as const;
+const STYLES = ['bold', 'italic', 'underline', 'strike', 'script', 'size', 'pt', 'font', 'color', 'highlight'] as const;
 function addRun(runs: TextRun[], start: number, end: number, style: TextStyle) {
   const own = Object.fromEntries(STYLES.flatMap((key) => (style[key] === undefined ? [] : [[key, style[key]]]))) as TextStyle;
   if (end <= start || !Object.keys(own).length) return;
@@ -326,8 +334,7 @@ export function readHtml({ html, plain: given, rtf, files }: { html: string; pla
     if (tag === 'br') { add('\n', layout, style, true); space = false; return; }
     if ((tag === 'td' || tag === 'th') && el.previousElementSibling && current) add('\t', layout, {}, true);
     if (tag === 'o:p' && !el.textContent?.trim()) return;
-    if (/^(?:del|s|strike|sup|sub)$/.test(tag) || el.style.textDecorationLine.includes('line-through') || /^(?:super|sub)$/.test(el.style.verticalAlign)
-      || (el.style.color && pastedColor(el.style.color) === undefined) || (el.style.backgroundColor && pastedHighlight(el.style.backgroundColor) === undefined)) lost.simplified = true;
+    if ((el.style.color && pastedColor(el.style.color) === undefined) || (el.style.backgroundColor && pastedHighlight(el.style.backgroundColor) === undefined)) lost.simplified = true;
 
     const block = BLOCKS.test(tag);
     if (block) flush();

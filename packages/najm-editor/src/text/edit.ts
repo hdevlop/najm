@@ -5,7 +5,8 @@ export type TextRange = { start: number; end: number };
 /** Words with their look, apart from any document. */
 export type TextFragment = Pick<TextBlock, 'paragraphs' | 'runs' | 'layout'>;
 export type TextCommand =
-  | { toggle: 'bold' | 'italic' | 'underline' }
+  /** On or off; `subscript` and `superscript` replace one another. */
+  | { toggle: Toggle }
   /** One step smaller or larger: of `TEXT_SIZES`, or of Word's sizes where the words have an exact one. */
   | { size: -1 | 1 }
   /** An exact size in points; like the three after it, over what the words had. */
@@ -29,6 +30,9 @@ export type TextCommand =
   | { paragraph: Omit<ParagraphLayout, 'annotations'> };
 
 export type StyleKey = keyof TextStyle;
+export type Toggle = 'bold' | 'italic' | 'underline' | 'strike' | 'subscript' | 'superscript';
+/** Whether words of this style have it on. */
+export const toggledOn = (style: TextStyle, toggle: Toggle) => (toggle === 'subscript' ? style.script === 'sub' : toggle === 'superscript' ? style.script === 'super' : Boolean(style[toggle]));
 /** What a style of paragraph sets: on the paragraphs, and on their words. */
 export interface StylePreset {
   paragraph?: Omit<ParagraphLayout, 'annotations' | 'pageBreak' | 'list' | 'direction'>;
@@ -45,7 +49,7 @@ export type TextState = {
   mixed?: readonly StyleKey[];
 };
 
-const STYLE_KEYS = ['bold', 'italic', 'underline', 'size', 'pt', 'font', 'color', 'highlight'] as const;
+const STYLE_KEYS = ['bold', 'italic', 'underline', 'strike', 'script', 'size', 'pt', 'font', 'color', 'highlight'] as const;
 /** What clearing takes from a paragraph: its look, never its list, direction, page break or annotations. */
 const PARAGRAPH_LOOK = ['title', 'align', 'spacing', 'indent', 'before', 'after'] as const;
 /** Word's sizes, the steps an exact size goes through. */
@@ -110,7 +114,11 @@ export function textState(block: TextBlock, { start, end }: TextRange): TextStat
 }
 
 export function changeStyle(style: TextStyle, command: CharacterCommand): TextStyle {
-  if ('toggle' in command) return said({ ...style, [command.toggle]: style[command.toggle] ? undefined : true });
+  if ('toggle' in command) {
+    const { toggle } = command;
+    if (toggle === 'subscript' || toggle === 'superscript') return said({ ...style, script: toggledOn(style, toggle) ? undefined : toggle === 'subscript' ? 'sub' : 'super' });
+    return said({ ...style, [toggle]: style[toggle] ? undefined : true });
+  }
   if ('clear' in command) return {};
   if ('pt' in command) return said({ ...style, size: undefined, pt: command.pt });
   if ('font' in command) return said({ ...style, font: command.font ?? undefined });
@@ -125,7 +133,7 @@ export function changeStyle(style: TextStyle, command: CharacterCommand): TextSt
 
 /** What a command sets on each word it reaches; the rest of the word's formatting stays. */
 function changedKeys(command: CharacterCommand): readonly (typeof STYLE_KEYS)[number][] {
-  if ('toggle' in command) return [command.toggle];
+  if ('toggle' in command) return command.toggle === 'subscript' || command.toggle === 'superscript' ? ['script'] : [command.toggle];
   if ('size' in command || 'pt' in command) return ['size', 'pt'];
   if ('font' in command) return ['font'];
   if ('color' in command) return ['color'];

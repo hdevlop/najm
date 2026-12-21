@@ -52,7 +52,7 @@ export function sheetOf(width: number, height: number): DocumentPage['size'] {
 // ---- What is said of words and paragraphs -----------------------------------
 
 export type RunProps = {
-  bold?: boolean; boldCs?: boolean; italic?: boolean; italicCs?: boolean; underline?: boolean;
+  bold?: boolean; boldCs?: boolean; italic?: boolean; italicCs?: boolean; underline?: boolean; strike?: boolean;
   /** Half points; `sizeCs`, `fontCs`: those of Arabic and the other scripts Word calls complex. */
   size?: number; sizeCs?: number;
   font?: string; fontCs?: string;
@@ -101,13 +101,13 @@ export function runProps(rPr: XmlNode | undefined, theme: ThemeFonts): RunProps 
   const script = val(child(rPr, 'w:vertAlign'));
   return given({
     bold: onOff(child(rPr, 'w:b')), boldCs: onOff(child(rPr, 'w:bCs')), italic: onOff(child(rPr, 'w:i')), italicCs: onOff(child(rPr, 'w:iCs')),
-    underline: onOff(child(rPr, 'w:u')), size: size('w:sz'), sizeCs: size('w:szCs'),
+    underline: onOff(child(rPr, 'w:u')), strike: onOff(child(rPr, 'w:strike')) || onOff(child(rPr, 'w:dstrike')) || undefined, size: size('w:sz'), sizeCs: size('w:szCs'),
     font: font('w:asciiTheme', 'w:ascii', 'w:hAnsiTheme', 'w:hAnsi'), fontCs: font('w:cstheme', 'w:cs'),
     hidden: onOff(child(rPr, 'w:vanish')) || onOff(child(rPr, 'w:specVanish')) || undefined,
     rtl: onOff(child(rPr, 'w:rtl')) || onOff(child(rPr, 'w:cs')) || undefined,
     script: script === 'superscript' || script === 'subscript' ? script : undefined,
     color: val(child(rPr, 'w:color'))?.toLowerCase() || undefined, highlight: val(child(rPr, 'w:highlight')) || undefined, shade: fillOf(child(rPr, 'w:shd')),
-    other: ['w:strike', 'w:dstrike', 'w:caps', 'w:smallCaps', 'w:outline', 'w:emboss', 'w:imprint'].some((name) => onOff(child(rPr, name))) || undefined,
+    other: ['w:caps', 'w:smallCaps', 'w:outline', 'w:emboss', 'w:imprint'].some((name) => onOff(child(rPr, name))) || undefined,
   } satisfies RunProps);
 }
 

@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+Words struck through, under and over the line (W5 of the editor plan, its first part).
+
+- **Strikethrough, subscript and superscript** for words and table cells, from
+  the Font group, the phone's text sheet, Ctrl+= (under) and Ctrl+Shift+=
+  (over), and the browser's own format commands. Under and over replace one
+  another; on a mixed selection each is on for all, as bold is. Each is one
+  step to undo.
+- `TextStyle` has `strike: true` and `script: 'sub' | 'super'`, a look of the
+  words that is never mathematics: `x^2` stays the editor's. A raised or lowered
+  run is drawn smaller and moved, not set on a line of its own: the line keeps
+  its height and the pages their breaks, on screen and printed.
+- **Copied and pasted** as `<s>`, `<sub>`, `<sup>` and `line-through` or
+  `vertical-align`, in and out; a paste no longer warns that they are lost.
+  « Merge formatting » keeps them as emphasis.
+- **Word**: `w:strike` and `w:dstrike` are read and written, no longer left out
+  with a notice; raised or lowered words keep their look. Raised or lowered
+  numbers stay mathematics, as before.
+- `Toggle` names what `{ toggle }` takes.
+
 The page and printing made predictable (W4 of the editor plan).
 
 - **Layout** (« Mise en page »): margins, orientation and size as menus that

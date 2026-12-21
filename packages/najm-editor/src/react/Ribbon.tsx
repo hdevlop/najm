@@ -152,7 +152,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
       key: 'home', label: m.home, groups: [
         history,
         { key: 'clipboard', label: m.clipboard, fold: 2, rows: [[t.paste, t.cut], [t.painter, t.copy]] },
-        { key: 'font', label: m.font, rows: [[t.fontName, t.fontSize, t.grow, t.shrink, t.clear], [t.bold, t.italic, t.underline, t.highlight, t.color]] },
+        { key: 'font', label: m.font, rows: [[t.fontName, t.fontSize, t.grow, t.shrink, t.clear], [t.bold, t.italic, t.underline, t.strike, t.subscript, t.superscript, t.highlight, t.color]] },
         { key: 'paragraph', label: m.paragraph, fold: 5, rows: [[t.bullets, t.numbers, t.outdent, t.indent, t.leftToRight, t.rightToLeft], [t.alignLeft, t.alignCenter, t.alignRight, t.justify, t.spacing]] },
         { key: 'styles', label: m.styles, fold: 3, rows: [[t.styles], []] },
         ...own.tabs('home').map((group) => ({ ...group, fold: group.fold ?? 4 })),

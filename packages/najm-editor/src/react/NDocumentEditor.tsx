@@ -567,6 +567,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       else if (key === 'y') take(commands.redo);
       else if (!holding && (!field || !at || !id)) return;
       else if (key === 'b' || key === 'i' || key === 'u') take(() => commands.format({ toggle: key === 'b' ? 'bold' : key === 'i' ? 'italic' : 'underline' }));
+      // Word's: Ctrl+= lowers the words, Ctrl+Shift+= (Ctrl++) raises them.
+      else if (event.key === '=' || event.key === '+') take(() => commands.format({ toggle: event.key === '+' || event.shiftKey ? 'superscript' : 'subscript' }));
       // Word's: the size with its brackets (and < >, for a French keyboard), the indent, plain words, a new page.
       else if ([']', '>', '[', '<'].includes(event.key)) take(() => commands.format({ size: event.key === ']' || event.key === '>' ? 1 : -1 }));
       else if (key === 'm') take(() => commands.format({ indent: event.shiftKey ? -1 : 1 }));

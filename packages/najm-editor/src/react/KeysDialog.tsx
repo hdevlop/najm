@@ -4,7 +4,7 @@ import type { EditorMessages } from './messages';
 /** The editor's keys, as Word's: Ctrl is ⌘ on a Mac. `find`: Ctrl+F and Ctrl+H are the editor's. */
 export function keysOf(m: EditorMessages, { find, print, writing }: { find: boolean; print: boolean; writing: boolean }): [keys: string, what: string][] {
   return [
-    ...(writing ? [['Ctrl+Z', m.undo], ['Ctrl+Y', m.redo], ['Ctrl+B', m.bold], ['Ctrl+I', m.italic], ['Ctrl+U', m.underline],
+    ...(writing ? [['Ctrl+Z', m.undo], ['Ctrl+Y', m.redo], ['Ctrl+B', m.bold], ['Ctrl+I', m.italic], ['Ctrl+U', m.underline], ['Ctrl+=', m.subscript], ['Ctrl+Shift+=', m.superscript],
       ['Ctrl+]', m.larger], ['Ctrl+[', m.smaller], ['Ctrl+Space', m.clearFormat], ['Ctrl+M', m.indent], ['Ctrl+Shift+M', m.outdent],
       ['Ctrl+Enter', m.pageBreak], ['Ctrl+X', m.cut]] as [string, string][] : []),
     ['Ctrl+C', m.copy],

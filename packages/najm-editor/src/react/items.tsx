@@ -5,7 +5,7 @@ import { languageOf } from '../document/direction';
 import { isGapSelection, isTextSelection } from '../document/selection';
 import { DEFAULT_MARGINS, HIGHLIGHTS, type EditorDocument, type DocumentPage, type PageMargins } from '../document/model';
 import { SIZES, sameSize } from './PageDialog';
-import { PT_STEPS, type StylePreset } from '../text/edit';
+import { PT_STEPS, toggledOn, type StylePreset, type Toggle } from '../text/edit';
 import { ChoiceButton, ComboField, GridButton, MenuButton, PaletteButton, type ChoiceProps, type ComboProps, type GridProps, type MenuProps, type PaletteProps } from './controls';
 import { ICONS } from './icons';
 import { SHADES, TEXT_COLORS, type EditorMessages } from './messages';
@@ -134,7 +134,7 @@ export function readPt(text: string): number | null {
   const value = half(Number(`${found[1]}.${found[2] ?? 0}`));
   return value >= 1 && value <= MOST_PT ? value : null;
 }
-const SHORTCUT = { undo: 'Ctrl+Z', redo: 'Ctrl+Y', bold: 'Ctrl+B', italic: 'Ctrl+I', underline: 'Ctrl+U', larger: 'Ctrl+]', smaller: 'Ctrl+[', find: 'Ctrl+F', replace: 'Ctrl+H', cut: 'Ctrl+X', copy: 'Ctrl+C', paste: 'Ctrl+V', print: 'Ctrl+P', keys: 'Ctrl+/' } as const;
+const SHORTCUT = { undo: 'Ctrl+Z', redo: 'Ctrl+Y', bold: 'Ctrl+B', italic: 'Ctrl+I', underline: 'Ctrl+U', subscript: 'Ctrl+=', superscript: 'Ctrl+Shift+=', larger: 'Ctrl+]', smaller: 'Ctrl+[', find: 'Ctrl+F', replace: 'Ctrl+H', cut: 'Ctrl+X', copy: 'Ctrl+C', paste: 'Ctrl+V', print: 'Ctrl+P', keys: 'Ctrl+/' } as const;
 export const BUILT_IN_STYLES = (m: EditorMessages): NamedStyle[] => [
   { key: 'normal', label: m.normalStyle, preset: { paragraph: { title: undefined } } },
   { key: 'title', label: m.title, preset: { paragraph: { title: true } }, preview: { fontWeight: 700, fontSize: '1.2em' } },
@@ -158,7 +158,7 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
   const on = Boolean(text);
   const why = on ? undefined : m.needsText;
   const button = (label: string, icon: ReactNode, run: () => void, more: { pressed?: boolean; enabled?: boolean; wide?: boolean; keys?: string; why?: string; mirror?: boolean } = {}): ToolItem => ({ kind: 'button', label, icon, run, enabled: on, why, ...more });
-  const toggle = (name: 'bold' | 'italic' | 'underline', letter: ReactNode) => button(m[name], letter, () => commands.format({ toggle: name }), { pressed: Boolean(style[name]), keys: SHORTCUT[name] });
+  const toggle = (name: Toggle, letter: ReactNode) => button(m[name], letter, () => commands.format({ toggle: name }), { pressed: toggledOn(style, name), keys: name === 'strike' ? undefined : SHORTCUT[name] });
   const align = (value: 'left' | 'center' | 'right' | 'justify', label: string) =>
     button(label, ICONS[value], () => commands.format({ paragraph: { align: paragraph.align === value ? undefined : value } }), { pressed: paragraph.align === value });
   const list = (value: 'bullet' | 'number', label: string, icon: ReactNode) =>
@@ -248,6 +248,7 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
       tiles: styles.map((each) => ({ key: each.key, label: each.label, style: each.preview, pressed: on && each.key === current, run: () => { commands.format({ preset: whole(each) }); } })),
     } satisfies ToolItem as ToolItem,
     bold: toggle('bold', <b>B</b>), italic: toggle('italic', <i>I</i>), underline: toggle('underline', <u>U</u>),
+    strike: toggle('strike', <s>ab</s>), subscript: toggle('subscript', <span>x<sub>2</sub></span>), superscript: toggle('superscript', <span>x<sup>2</sup></span>),
     bullets: list('bullet', m.bullets, ICONS.bullets), numbers: list('number', m.numbers, ICONS.numbers),
     outdent: button(m.outdent, ICONS.outdent, () => commands.format({ indent: -1 }), { enabled: Boolean(paragraph.indent), why: on ? m.noIndent : why, mirror: true }),
     indent: button(m.indent, ICONS.indent, () => commands.format({ indent: 1 }), { mirror: true }),

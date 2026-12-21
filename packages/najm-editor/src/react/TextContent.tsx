@@ -75,11 +75,20 @@ export function TextContent({ content, part, turns, listFrom = 0, pageBreak, fon
   });
 }
 
-const runStyle = (run: TextRun, fonts?: FontStacks) => ({
-  fontWeight: run.bold ? 700 : undefined, fontStyle: run.italic ? 'italic' : undefined, textDecoration: run.underline ? 'underline' : undefined,
-  fontSize: run.pt ? `${run.pt}pt` : run.size ? `${SIZE_SCALE[run.size]}em` : undefined, fontFamily: run.font && fontFamily(run.font, fonts),
-  color: run.color && `#${run.color}`, backgroundColor: run.highlight && HIGHLIGHT_CSS[run.highlight],
-} as const);
+/** How much smaller words under or over the line are, and how far they are moved, in their own size: as Word draws them. */
+const SCRIPT_SCALE = 0.65;
+const SCRIPT_SHIFT = { super: '-0.5em', sub: '0.22em' } as const;
+const runStyle = (run: TextRun, fonts?: FontStacks) => {
+  const scale = run.script ? SCRIPT_SCALE : 1;
+  const lines = [run.underline && 'underline', run.strike && 'line-through'].filter(Boolean).join(' ');
+  return {
+    fontWeight: run.bold ? 700 : undefined, fontStyle: run.italic ? 'italic' : undefined, textDecoration: lines || undefined,
+    fontSize: run.pt ? `${run.pt * scale}pt` : run.size ? `${SIZE_SCALE[run.size] * scale}em` : run.script ? `${scale}em` : undefined, fontFamily: run.font && fontFamily(run.font, fonts),
+    color: run.color && `#${run.color}`, backgroundColor: run.highlight && HIGHLIGHT_CSS[run.highlight],
+    // Moved, not set on another line: the line keeps its height, and the pages their breaks.
+    ...(run.script ? { position: 'relative' as const, top: SCRIPT_SHIFT[run.script], lineHeight: 0 } : {}),
+  } as const;
+};
 
 const hasFraction = (tokens: readonly MathToken[]): boolean => tokens.some((token) => token.kind === 'fraction' || (token.kind === 'root' && hasFraction(token.radicand.inner)));
 

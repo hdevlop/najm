@@ -194,7 +194,7 @@ class Check {
     let end = 0;
     if (!this.list(value, path, this.limits.runs, (item, at) => {
       if (!this.object(item, at, { start: this.index, end: this.index }, {
-        bold: this.on, italic: this.on, underline: this.on, size: this.one(TEXT_SIZES), pt: this.points,
+        bold: this.on, italic: this.on, underline: this.on, strike: this.on, script: this.one(['sub', 'super']), size: this.one(TEXT_SIZES), pt: this.points,
         font: this.font, color: this.color, highlight: this.one(HIGHLIGHTS),
       })) return;
       const run = item as { start: number; end: number };

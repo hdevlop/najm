@@ -98,11 +98,11 @@ function plainText(block: TextBlock, document: EditorDocument, cell?: { align: s
     for (const { start: from, end, bold, size, pt, font, color, ...run } of (block.runs ?? []) as TextRun[]) {
       const look = JSON.stringify([
         Boolean(bold) && !layout.title && !cell?.heading, run.italic, run.underline, run.highlight, color,
-        pt ?? (size && size !== 'normal' ? size : undefined), font === (document.defaults?.font ?? 'Times New Roman') ? undefined : font,
+        pt ?? (size && size !== 'normal' ? size : undefined), font === (document.defaults?.font ?? 'Times New Roman') ? undefined : font, run.strike,
       ].map((value) => value ?? null));
       for (let at = Math.max(from, start); at < Math.min(end, start + words.length); at++) looks[at - start] = look;
     }
-    const plain = JSON.stringify([false, null, null, null, null, null, null]);
+    const plain = JSON.stringify([false, null, null, null, null, null, null, null]);
     // What the editor's mathematics adds of its own takes the look of what is beside it.
     return { words, ...layout, way, align: align ?? cell?.align ?? null, before: before || 0, after: after || 0, looks: looks.map((look, at) => (/[\s^_/()√∛∜]/u.test(words[at]) ? '' : look === plain ? '' : look)) };
   });
@@ -156,7 +156,7 @@ export function anyDocument(seed: number, src: { png: string; jpeg: string }): E
       // A look over whole words; over mathematics, over all of it.
       if (words && maybe(0.5)) {
         const cut = /[/^_√∛]/u.test(words) ? 0 : words.indexOf(' ') + 1;
-        const style = { ...(maybe() ? { bold: true as const } : {}), ...(maybe() ? { italic: true as const } : {}), ...(maybe() ? { underline: true as const } : {}), ...(maybe() ? { color: one(['c00000', '000000', '0070c0']) } : {}), ...(maybe() ? { highlight: one(['yellow', 'lightGray'] as const) } : {}), ...(maybe() ? { font: one(['Arial', 'Amiri Quran']) } : {}), ...(maybe() ? { pt: one([7.5, 20, 33]) } : maybe() ? { size: one(['small', 'large', 'xxlarge'] as const) } : {}) };
+        const style = { ...(maybe() ? { bold: true as const } : {}), ...(maybe() ? { italic: true as const } : {}), ...(maybe() ? { underline: true as const } : {}), ...(maybe() ? { color: one(['c00000', '000000', '0070c0']) } : {}), ...(maybe() ? { highlight: one(['yellow', 'lightGray'] as const) } : {}), ...(maybe() ? { font: one(['Arial', 'Amiri Quran']) } : {}), ...(maybe() ? { pt: one([7.5, 20, 33]) } : maybe() ? { size: one(['small', 'large', 'xxlarge'] as const) } : {}), ...(maybe(0.2) ? { strike: true as const } : {}) };
         if (Object.keys(style).length) runs.push({ start: offset + cut, end: offset + words.length, ...style });
       }
       offset += words.length + 1;

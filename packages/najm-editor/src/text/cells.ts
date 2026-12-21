@@ -1,6 +1,6 @@
 import type { CellFormat, CellParagraphLayout, ParagraphLayout, TableBlock, TextBlock } from '../document/model';
 import { textOf } from '../document/text';
-import { formatText, isCharacterCommand, sharedState, textState, type TextCommand, type TextFragment, type TextState } from './edit';
+import { formatText, isCharacterCommand, sharedState, textState, toggledOn, type TextCommand, type TextFragment, type TextState } from './edit';
 
 /**
  * A table's cell as a text, so that its words are formatted, searched and
@@ -81,13 +81,13 @@ export function cellsState(table: TableBlock, area: CellArea): TextState {
 }
 
 /** `on`: whether a toggle goes off everywhere; by default, when every word of the area has it. */
-export function formatCells(table: TableBlock, area: CellArea, command: TextCommand, on = 'toggle' in command && Boolean(cellsState(table, area).style[command.toggle])): TableBlock {
+export function formatCells(table: TableBlock, area: CellArea, command: TextCommand, on = 'toggle' in command && toggledOn(cellsState(table, area).style, command.toggle)): TableBlock {
   return cellsIn(table, area).reduce((next, at) => {
     const text = cellText(next, at);
     const range = whole(text);
     if (isCharacterCommand(command) && !('clear' in command) && range.start === range.end) return next;
     // On for some only: on for all, as for a selection of words.
-    if ('toggle' in command && Boolean(textState(text, range).style[command.toggle]) !== on) return next;
+    if ('toggle' in command && toggledOn(textState(text, range).style, command.toggle) !== on) return next;
     return withCellText(next, at, formatText(text, range, command));
   }, table);
 }

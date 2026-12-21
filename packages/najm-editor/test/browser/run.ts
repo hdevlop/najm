@@ -2925,6 +2925,58 @@ await check('Print: a preview with its pages counted and what they are; what was
   await printed();
 });
 
+await check('struck through, under and over the line: from the ribbon, the keys and a paste, each one step undone, the line as high as before', async () => {
+  await show({ a: { value: doc([text('w', ['H2O et le 1er'])]), ribbon: true } });
+  const high = (await boxOf('w')).height;
+  for (const name of ['Strikethrough', 'Subscript', 'Superscript']) assert.equal(await tool(name).isVisible(), true);
+  await focus('w', 1, 2);
+  await tool('Subscript').click();
+  assert.deepEqual(await runsOf(), [{ start: 1, end: 2, script: 'sub' }]);
+  assert.equal(await tool('Subscript').getAttribute('aria-pressed'), 'true');
+  await tool('Superscript').click();
+  assert.deepEqual(await runsOf(), [{ start: 1, end: 2, script: 'super' }]);
+  assert.deepEqual([await tool('Subscript').getAttribute('aria-pressed'), await tool('Superscript').getAttribute('aria-pressed')], ['false', 'true']);
+  // Smaller and raised, the line kept as it was: nothing moves on the page.
+  const drawn = await field('w').getByText('2', { exact: true }).evaluate((item) => { const look = getComputedStyle(item); return [look.position, parseFloat(look.top) < 0, parseFloat(look.fontSize) < 16]; });
+  assert.deepEqual(drawn, ['relative', true, true]);
+  assert.equal((await boxOf('w')).height, high);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await runsOf(), [{ start: 1, end: 2, script: 'sub' }]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await runsOf(), []);
+  // Word's keys: Ctrl+Shift+= raises, Ctrl+= lowers, again takes it away.
+  await focus('w', 11, 13);
+  await page.keyboard.press('Control+Shift+Equal');
+  assert.deepEqual(await runsOf(), [{ start: 11, end: 13, script: 'super' }]);
+  await page.keyboard.press('Control+Equal');
+  assert.deepEqual(await runsOf(), [{ start: 11, end: 13, script: 'sub' }]);
+  await page.keyboard.press('Control+Equal');
+  assert.deepEqual(await runsOf(), []);
+  await focus('w', 4, 6);
+  await tool('Strikethrough').click();
+  assert.deepEqual(await runsOf(), [{ start: 4, end: 6, strike: true }]);
+  assert.match(await field('w').getByText('et', { exact: true }).evaluate((item) => getComputedStyle(item).textDecorationLine), /line-through/u);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await runsOf(), []);
+  // Another program's words keep it.
+  await focus('w', 13);
+  await page.keyboard.type(' ');
+  await paste({ 'text/html': '<p>x<sup>2</sup> <s>non</s> CO<span style="vertical-align:sub">2</span></p>', 'text/plain': 'x2 non CO2' });
+  const { paragraphs, runs } = await block('w');
+  assert.equal(paragraphs[0], 'H2O et le 1er x2 non CO2');
+  assert.deepEqual(runs?.map(({ start, end, strike, script }) => [paragraphs[0].slice(start, end), strike ?? script]), [['2', 'super'], ['non', true], ['2', 'sub']]);
+  await page.keyboard.press('Control+/');
+  assert.match(await page.locator('#a dialog[open]').innerText(), /Ctrl\+=\s+Subscript\s+Ctrl\+Shift\+=\s+Superscript/u);
+  await page.keyboard.press('Escape');
+  // Printed as it is written.
+  await showPages(await valueOf());
+  await previewed(1);
+  assert.deepEqual(await page.evaluate(() => window.page.preview!.print()), []);
+  const sent = await printed();
+  assert.match(sent, /text-decoration: line-through/u);
+  assert.equal(sent.match(/position: relative; top: (?:-0\.5em|0\.22em)/gu)?.length, 2);
+});
+
 await check('a picture’s tab keeps its size, crop, wrap and moves together, taking it away apart; a table’s takes away last', async () => {
   await show({ a: { value: sample(), ribbon: true } });
   await select({ anchor: { blockId: 'logo', whole: true }, focus: { blockId: 'logo', whole: true } });

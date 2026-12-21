@@ -18,8 +18,8 @@ const css = (rules: Record<string, string | false | undefined>) => {
   return said && ` style="${escaped(said)}"`;
 };
 
-const spanStyle = ({ bold, italic, underline, size, pt, font, color, highlight }: TextStyle, usual: number) => css({
-  'font-weight': bold && 'bold', 'font-style': italic && 'italic', 'text-decoration': underline && 'underline',
+const spanStyle = ({ bold, italic, underline, strike, size, pt, font, color, highlight }: TextStyle, usual: number) => css({
+  'font-weight': bold && 'bold', 'font-style': italic && 'italic', 'text-decoration': [underline && 'underline', strike && 'line-through'].filter(Boolean).join(' ') || undefined,
   'font-size': pt ? `${pt}pt` : size && size !== 'normal' && `${Math.round(usual * SIZE_SCALE[size] * 2) / 2}pt`,
   'font-family': font && `'${font}'`, color: color && `#${color}`, background: highlight && HIGHLIGHT_CSS[highlight],
 });
@@ -33,7 +33,11 @@ function textHtml(fragment: TextFragment, usual: number): string {
   fragment.paragraphs.forEach((paragraph, index) => {
     const { list: kind, title, direction, align, indent, before, after, spacing } = layouts.get(index) ?? { index };
     const words = textPieces(fragment, { start, end: start + paragraph.length })
-      .map((piece) => `<span${spanStyle(piece, usual)}>${escaped(value.slice(piece.start, piece.end)).replaceAll('\u2028', '<br>')}</span>`).join('');
+      .map((piece) => {
+        const span = `<span${spanStyle(piece, usual)}>${escaped(value.slice(piece.start, piece.end)).replaceAll('\u2028', '<br>')}</span>`;
+        // Word and the browsers read their own tags for what is under or over the line.
+        return piece.script ? `<${piece.script}>${span}</${piece.script}>` : span;
+      }).join('');
     start += paragraph.length + 1;
     const wanted = kind && (kind === 'number' ? 'ol' : 'ul');
     if (list !== wanted) html += `${list ? `</${list}>` : ''}${wanted ? `<${wanted}>` : ''}`;

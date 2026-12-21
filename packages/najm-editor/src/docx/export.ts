@@ -169,11 +169,12 @@ class DocumentWriter {
       const rtl = way === 'rtl';
       const bold = Boolean(layout.title || cell?.heading);
       const styleOf = (piece: TextRun | undefined): RunStyle => {
-        const { pt, size, font, color, highlight } = piece ?? {};
+        const { pt, size, font, color, highlight, strike, script } = piece ?? {};
         const step = size && size !== 'normal' ? size : undefined;
         return {
           ...(pt ? { half: Math.round(pt * 2) } : step ? { half: stepped(step, usual), named: step } : {}), ...(piece?.bold || bold ? { bold: true } : {}), ...(piece?.italic ? { italic: true } : {}), ...(piece?.underline ? { underline: true } : {}),
           ...(font ? { font } : {}), ...(color ? { color } : {}), ...(highlight ? { highlight } : {}),
+          ...(strike ? { strike: true } : {}), ...(script ? { vertAlign: script === 'super' ? 'superscript' as const : 'subscript' as const } : {}),
         };
       };
       const align = layout.align ?? cell?.align;

@@ -127,7 +127,7 @@ export function Dock({ id, tabs, tab, choose, t, m, state, insert }: {
   else if (sheet?.kind === 'more') {
     if (sheet.section === 'text') {
       scope = state.text ? (words ? m.atCaret : m.selectedText) : m.needsText;
-      body = lines([[t.fontName, t.fontSize], [t.bold, t.italic, t.underline, t.grow, t.shrink, t.clear], [t.highlight, t.color, t.painter], [t.styles], [t.paste, t.cut, t.copy], [t.find, t.replace]]);
+      body = lines([[t.fontName, t.fontSize], [t.bold, t.italic, t.underline, t.strike, t.subscript, t.superscript], [t.grow, t.shrink, t.clear], [t.highlight, t.color, t.painter], [t.styles], [t.paste, t.cut, t.copy], [t.find, t.replace]]);
     } else if (sheet.section === 'paragraph') {
       scope = state.text ? (words ? m.thisParagraph : m.selectedParagraphs) : m.needsText;
       body = lines([[t.bullets, t.numbers, t.outdent, t.indent], [t.leftToRight, t.rightToLeft], aligns, [t.spacing]]);

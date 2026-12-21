@@ -8,7 +8,7 @@ import { xmlText } from './xml';
 /** A paragraph's words for Word: runs of one look, its mathematics as Word's own equations. */
 
 export type RunStyle = {
-  bold?: boolean; italic?: boolean; underline?: boolean;
+  bold?: boolean; italic?: boolean; underline?: boolean; strike?: boolean;
   /** In half points; `named`: one of the editor's steps, which gave it. */
   half?: number; named?: keyof typeof SIZE_STYLES;
   font?: string; color?: string; highlight?: string;
@@ -29,7 +29,7 @@ export type Run =
   /** What follows begins under any picture beside the words before. */
   | { clear: true };
 
-export function runProperties({ bold, italic, underline, half, named, font, color, highlight, vertAlign, rtl }: RunStyle) {
+export function runProperties({ bold, italic, underline, strike, half, named, font, color, highlight, vertAlign, rtl }: RunStyle) {
   let out = named ? `<w:rStyle w:val="${SIZE_STYLES[named]}"/>` : '';
   if (font) { const name = xmlText(font); out += `<w:rFonts w:ascii="${name}" w:hAnsi="${name}" w:eastAsia="${name}" w:cs="${name}"/>`; }
   if (bold) out += '<w:b/><w:bCs/>';
@@ -37,6 +37,7 @@ export function runProperties({ bold, italic, underline, half, named, font, colo
   if (color) out += `<w:color w:val="${color.toUpperCase()}"/>`;
   if (half) out += `<w:sz w:val="${half}"/><w:szCs w:val="${half}"/>`;
   if (highlight) out += `<w:highlight w:val="${highlight}"/>`;
+  if (strike) out += '<w:strike/>';
   if (underline) out += '<w:u w:val="single"/>';
   if (vertAlign) out += `<w:vertAlign w:val="${vertAlign}"/>`;
   if (rtl) out += '<w:rtl/>';

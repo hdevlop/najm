@@ -8,7 +8,7 @@ import {
 import { caretStop } from '../document/text';
 import { cellText, cellsState, clearCells, formatCells, sliceCells, wholeCells, wholeTable, withCellText } from '../text/cells';
 import { blankTable, cellPictures } from '../text/grid';
-import { breakPage, formatText, isCharacterCommand, plainText, replaceText, sharedState, sliceText, textState, withoutLayout, type TextCommand, type TextState } from '../text/edit';
+import { breakPage, formatText, isCharacterCommand, plainText, replaceText, sharedState, sliceText, textState, toggledOn, withoutLayout, type TextCommand, type TextState } from '../text/edit';
 import type { FindOptions } from '../text/find';
 import { copyPieces, putBlocks, putWords, removeRange, wordsOf, type Changed, type DocumentContent } from './content';
 import { findInDocument, replaceMatches, sameMatch, type FindMatch } from './find';
@@ -328,7 +328,8 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
         const block = formatText({ id: newId(), kind: 'text', paragraphs: [''] }, { start: 0, end: 0 }, format);
         return block.layout ? placed({ blocks: blocks.toSpliced(gap, 0, block), place: { index: gap, offset: 0 } }, 'format') : unchanged;
       }
-      const on = 'toggle' in format && Boolean(selectionState(document, selection, host)?.style[format.toggle]);
+      const now = selectionState(document, selection, host);
+      const on = 'toggle' in format && Boolean(now && toggledOn(now.style, format.toggle));
       const many = isRangeSelection(selection);
       const changed = new Map<Block, Block>();
       for (const { block, start, end } of reached(flow, selection)) {
@@ -337,7 +338,7 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
         if (words) {
           if (many && isCharacterCommand(format) && !('clear' in format) && !valueOf(words).slice(start, end).trim()) continue;
           // On for some only: on for all, as for a selection of words.
-          if (many && 'toggle' in format && Boolean(textState(words, { start, end }).style[format.toggle]) !== on) continue;
+          if (many && 'toggle' in format && toggledOn(textState(words, { start, end }).style, format.toggle) !== on) continue;
           changed.set(block, formatText(words, { start, end }, format));
         } else if (block.kind === 'table') {
           changed.set(block, formatCells(block, isCellSelection(selection) ? wholeCells(block, selection.cells) : wholeTable(block), format, on));

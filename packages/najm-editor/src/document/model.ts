@@ -52,6 +52,10 @@ export interface TextStyle {
   bold?: true;
   italic?: true;
   underline?: true;
+  /** A line through the words. */
+  strike?: true;
+  /** Smaller, under or over the line, as « H₂O » or « 1er »: a look of the words, never mathematics. */
+  script?: 'sub' | 'super';
   /** A step of the document's own size. */
   size?: TextSize;
   /** An exact size in points, by halves: over `size`. */

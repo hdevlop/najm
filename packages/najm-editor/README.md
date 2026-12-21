@@ -225,7 +225,8 @@ default.
 - **Home** is laid out as in Word: Clipboard (paste, with or without the
   formatting, cut, copy, the format painter), Font (a font field to search, a
   size in points that takes `11,5` or `11.5`, larger and smaller, clear, bold,
-  italic, underline, highlight and font colour), Paragraph (lists, indents,
+  italic, underline, strikethrough, subscript and superscript, highlight and
+  font colour), Paragraph (lists, indents,
   direction, alignment, line spacing), Styles and Editing. The fields show
   what is at the caret, and say when it is the document's own, several at once
   or a font not offered. Enter sets once, Escape leaves it as it was, and the
@@ -381,7 +382,9 @@ if (result.status === 'done') save(result.document);
   blocks, cells (`{ blockId, cells }`), words of a cell (`{ blockId, cell, start,
   end }`), a picture in one (`{ blockId, cell, picture }`) or a place where a
   text would begin (`{ before }`).
-- `format` takes a look for words (`bold`, `font`, `pt`, `highlight`…), a
+- `format` takes a look for words (`bold`, `font`, `pt`, `highlight`…, and
+  `{ toggle }` for `bold`, `italic`, `underline`, `strike`, `subscript` and
+  `superscript`: on for all where it is on for some only), a
   paragraph's layout, `{ style }` to give words exactly one look (the format
   painter), or `{ preset }` to set a paragraph's layout and its words together.
   `getState().text.mixed` names what differs across the selection.
@@ -507,13 +510,18 @@ One from Word keeps what a document can hold:
 
 | | Examples |
 | --- | --- |
-| **As it was** | Words, soft breaks, blank lines. Bold, italic, underline, colours, highlight, fonts and sizes. Alignment, direction, indents, spacing. Headings as bold words of their size. « 1. » and bulleted lists. Tables with joined cells, shading, column widths and rows. Pictures with their size, side and words beside them. Page size, margins, page breaks, one header and one footer line, page numbers. Fractions, powers, indices and roots, as `3/4` and `x^2` |
+| **As it was** | Words, soft breaks, blank lines. Bold, italic, underline, strikethrough (double as single), words raised or lowered (« 1er », « Mme »), colours, highlight, fonts and sizes. Alignment, direction, indents, spacing. Headings as bold words of their size. « 1. » and bulleted lists. Tables with joined cells, shading, column widths and rows. Pictures with their size, side and words beside them. Page size, margins, page breaks, one header and one footer line, page numbers. Fractions, powers, indices and roots, as `3/4` and `x^2` |
 | **Simplified, and said** | A document with upright and sideways pages takes the first section's sheet. Columns follow one another. « a) » or « Article 1 » numbers become words. A table in a table is joined to it. A text box follows its paragraph. A picture over the words stands after them. Tracked changes are read as accepted. A link keeps its words. A table style's colours and tab stops are left out |
 | **Left out, and said** | Comments, footnotes, charts, drawn shapes, objects of other programs, equations beyond the above, linked pictures, headers of the first or even pages only. Where a thing stood among words, a mark stays: `[…]`, or what `mark` gives |
 | **Refused** | `.doc`, passwords, macros, damaged files, files past the limits |
 
 Two small things change without a notice. Two texts in a row come back as one,
 without the 1.5 mm between them. A block's id is a new one.
+
+A number raised or lowered is mathematics, in Word as in the papers written
+there: « m² » or « H₂O » comes back with the characters ² and ₂, which look the
+same and which the editor's mathematics reads as a power and an index. Words
+raised or lowered keep that look.
 
 ### In Word itself
 

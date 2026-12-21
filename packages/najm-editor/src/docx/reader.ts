@@ -1071,7 +1071,9 @@ export class DocumentReader {
       return;
     }
     if (props.other && text.trim()) this.note('formatting');
-    this.push(props.script ? scripted(text, props.script === 'superscript') : text, props);
+    // Digits and calculations raised or lowered are mathematics; other words keep their look, under or over the line.
+    const shown = props.script ? scripted(text, props.script === 'superscript') : text;
+    this.push(shown, shown === text ? props : { ...props, script: undefined });
   }
 
   private run(node: XmlNode, base: RunProps) {

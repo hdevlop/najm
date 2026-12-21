@@ -5,14 +5,15 @@ import { cellText, withCellText } from '../../text/cells';
 
 /**
  * A paste « with the destination's formatting », as Word's « Merge
- * formatting »: the words keep their emphasis (bold, italic, underline), their
+ * formatting »: the words keep their emphasis (bold, italic, underline, struck
+ * through, under or over the line), their
  * lists, indents and direction, and take the font, size and colour of where
  * they go. Tables and pictures stay as they are, their words likewise.
  */
-const EMPHASIS = ['bold', 'italic', 'underline'] as const;
+const EMPHASIS = ['bold', 'italic', 'underline', 'strike', 'script'] as const;
 /** What the words take from where they go. */
 export const lookOf = ({ font, pt, size, color }: TextStyle): TextStyle => ({ ...(font ? { font } : {}), ...(pt ? { pt } : {}), ...(size ? { size } : {}), ...(color ? { color } : {}) });
-const emphasisOf = (run: TextStyle): TextStyle => Object.fromEntries(EMPHASIS.filter((name) => run[name]).map((name) => [name, true]));
+const emphasisOf = (run: TextStyle): TextStyle => Object.fromEntries(EMPHASIS.filter((name) => run[name]).map((name) => [name, run[name]]));
 const styleOf = ({ start: _start, end: _end, ...style }: TextRun): TextStyle => style;
 const same = (a: TextStyle, b: TextStyle) => JSON.stringify(Object.entries(a).sort()) === JSON.stringify(Object.entries(b).sort());
 
