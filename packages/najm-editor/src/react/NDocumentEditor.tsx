@@ -167,8 +167,10 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const here = useRef(false);
   useEffect(() => {
     here.current = true;
+    session.attached = true;
     return () => {
       here.current = false;
+      session.attached = false;
       setTimeout(() => { if (!here.current) for (const answer of [...unanswered.current]) answer(false); }, 0);
     };
   }, []);

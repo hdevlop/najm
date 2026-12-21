@@ -11,6 +11,8 @@ import { NDocumentEditor, NDocumentPages, useAutosave, type EditorExtension, typ
 
 export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissions' | 'locale' | 'messages' | 'toolbar' | 'ribbon' | 'fonts' | 'find' | 'view' | 'zoom' | 'title' | 'documentId'> {
   value: EditorDocument;
+  /** The editor drawn anew for each document, as `key={documentId}` does. */
+  remount?: boolean;
   /** What the host does with a change: keeps it, refuses it, or says nothing and gives the old value back. */
   answer?: 'keep' | 'refuse' | 'ignore';
   limits?: EditorHost['limits'];
@@ -54,8 +56,8 @@ const BOXES: readonly EditorExtension[] = [{
   render: ({ data, mode, selected, update }) => {
     const { label } = data as Box;
     if (label === 'boom') throw new Error('The box cannot be drawn');
-    // Kept, to be called late, as an answer from a server would.
-    page.boxUpdates[label] = update;
+    // Kept, to be called late, as an answer from a server would: the editing view's, not the pages'.
+    if (mode === 'edit') page.boxUpdates[label] = update;
     return (
       <div className="box-view" data-mode={mode} style={{ border: '1px solid', padding: 4 }}>
         <b>{label}</b>
@@ -72,7 +74,7 @@ const BOXES: readonly EditorExtension[] = [{
   ],
 }];
 
-function Editor({ name, shown: { value: first, documentId: firstId, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, extended, ...props } }: { name: string; shown: Shown }) {
+function Editor({ name, shown: { value: first, documentId: firstId, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, extended, remount, ...props } }: { name: string; shown: Shown }) {
   const [value, setValue] = useState(first);
   const [documentId, setDocumentId] = useState(firstId);
   const editor = useRef<NDocumentEditorHandle>(null);
@@ -87,7 +89,7 @@ function Editor({ name, shown: { value: first, documentId: firstId, answer = 'ke
   place.setDocument = (id, next) => flushSync(() => { setDocumentId(id); setValue(next); });
   return (
     <section id={name}>
-      <NDocumentEditor {...props} documentId={documentId} host={host} value={value} extensions={extended ? BOXES : undefined}
+      <NDocumentEditor key={remount ? documentId : undefined} {...props} documentId={documentId} host={host} value={value} extensions={extended ? BOXES : undefined}
         history={ownSteps ? {
           canUndo: steps.past.length > 0, canRedo: steps.future.length > 0,
           undo: () => { setSteps({ past: steps.past.slice(0, -1), future: [value, ...steps.future] }); setValue(steps.past.at(-1)!); },

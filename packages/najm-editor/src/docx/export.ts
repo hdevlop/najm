@@ -38,7 +38,7 @@ export interface ExportedDocx { bytes: Uint8Array; notices: DocxNotice[] }
 /** What a Word file would be written without, as a `DocxError` lists it. */
 export interface DocxOmissions { blocks?: readonly UnwrittenBlock[]; pictures?: readonly UnwrittenPicture[] }
 
-const blockMark = ({ blockId, reason }: UnwrittenBlock) => `${blockId}|${reason}`;
+const blockMark = ({ blockId, reason, type, version, content }: UnwrittenBlock) => `${blockId}|${reason}|${type}|${version ?? ''}|${content ?? ''}`;
 const pictureMark = ({ blockId, reason, near, asset, cell }: UnwrittenPicture) => `${blockId ?? ''}|${cell ? `${cell.row}:${cell.column}` : ''}|${asset}|${reason}|${near}`;
 /** A short print of a text, the same each time (FNV-1a). */
 function print(text: string) {
@@ -253,7 +253,13 @@ class DocumentWriter {
 function unwritten({ blocks }: EditorDocument, host: EditorHost, written: ReadonlyMap<string, readonly Block[]>): UnwrittenBlock[] {
   const locked = lockedBlocks({ blocks }, host);
   const known = new Set(locked.map((item) => item.blockId));
-  return [...locked, ...blocks.flatMap((block): UnwrittenBlock[] => (block.kind === 'extension' && !known.has(block.id) && !written.has(block.id) && !defined(host.extensions, block.type)?.text ? [{ blockId: block.id, type: block.type, reason: 'unwritten' }] : []))];
+  const byId = new Map(blocks.map((block) => [block.id, block]));
+  /** What it is, besides its id. */
+  const which = (id: string) => { const block = byId.get(id); return block?.kind === 'extension' ? { version: block.version, content: print(JSON.stringify(block.data)) } : {}; };
+  return [
+    ...locked.map((item): UnwrittenBlock => ({ ...item, ...which(item.blockId) })),
+    ...blocks.flatMap((block): UnwrittenBlock[] => (block.kind === 'extension' && !known.has(block.id) && !written.has(block.id) && !defined(host.extensions, block.type)?.text ? [{ blockId: block.id, type: block.type, reason: 'unwritten', ...which(block.id) }] : [])),
+  ];
 }
 
 /**

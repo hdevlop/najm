@@ -1081,6 +1081,24 @@ await check('a document opened again from an older copy keeps what was written h
   }
 });
 
+await check('an undo back to what was saved, then another document, is saved too', async () => {
+  const set = (next: { doc?: 'A' | 'B'; value?: string }) => page.evaluate((change) => window.page.saver.set(change), next);
+  for (const remount of [false, true]) {
+    await page.evaluate((own) => window.page.showSaver({ doc: 'A', value: 'Original', enabled: true, keyed: true, remount: own }, { hold: true }), remount);
+    await set({ value: 'Original!' });
+    await page.waitForFunction(() => window.page.saver.saves.length === 1);
+    // Undone while it is saved, then B.
+    await set({ value: 'Original' });
+    await set({ doc: 'B', value: 'b0' });
+    for (let turn = 0; turn < 6; turn++) {
+      await page.waitForTimeout(120);
+      if (!(await page.evaluate(() => window.page.saver.waiting.length))) break;
+      await page.evaluate(() => window.page.saver.answer());
+    }
+    assert.deepEqual(await page.evaluate(() => [...window.page.saver.done]), ['A:Original!', 'A:Original'], `remount ${remount}`);
+  }
+});
+
 await check('a save refused after its editor was drawn anew is said to the new one', async () => {
   const set = (next: { doc?: 'A' | 'B'; value?: string; mount?: number }) => page.evaluate((change) => window.page.saver.set(change), next);
   const state = () => page.evaluate(() => { const { status, dirty } = window.page.saver.autosave!; return { status, dirty }; });
@@ -2034,17 +2052,23 @@ await check('what was asked in one document, a dialog or a late update, changes 
   await page.waitForTimeout(100);
   assert.equal(await page.getByRole('dialog').count(), 0, 'the dialog of A is closed');
   assert.deepEqual((await valueOf()).page, { size: 'A4', orientation: 'portrait', header: 'Tête B' });
-  // A box of A, its update kept and called once B is shown, with a box of the same id.
-  await named('A', boxes('A'));
-  await page.waitForFunction(() => Boolean(window.page.boxUpdates.A));
-  await page.evaluate(() => { (window as unknown as { late?: unknown }).late = window.page.boxUpdates.A; });
-  await named('B', boxes('B'));
-  await page.waitForFunction(() => Boolean(window.page.boxUpdates.B));
-  assert.equal(await page.evaluate(() => (window as unknown as { late: (data: { label: string }) => boolean }).late({ label: 'from A' })), false);
-  assert.equal(await label(), 'B');
-  // B's own update still works.
-  assert.equal(await page.evaluate(() => window.page.boxUpdates.B({ label: 'B2' })), true);
-  assert.equal(await label(), 'B2');
+  // A box of A, its update kept and called once B is shown, with a box of the same id: in the same
+  // editor, and in one drawn anew for each document (`key`).
+  for (const remount of [false, true]) {
+    await show({ a: { value: boxes('A'), documentId: 'A', extended: true, remount } });
+    await page.evaluate(() => { window.page.boxUpdates = {}; });
+    await named('A', boxes('A'));
+    await page.waitForFunction(() => Boolean(window.page.boxUpdates.A));
+    await page.evaluate(() => { (window as unknown as { late?: unknown }).late = window.page.boxUpdates.A; });
+    await named('B', boxes('B'));
+    await page.waitForFunction(() => Boolean(window.page.boxUpdates.B));
+    const told = (await placeOf()).operations.length;
+    assert.equal(await page.evaluate(() => (window as unknown as { late: (data: { label: string }) => boolean }).late({ label: 'from A' })), false, `remount ${remount}`);
+    assert.deepEqual([await label(), (await placeOf()).operations.length], ['B', told], `remount ${remount}: the host is told nothing`);
+    // B's own update still works.
+    assert.equal(await page.evaluate(() => window.page.boxUpdates.B({ label: 'B2' })), true, `remount ${remount}: B's own update`);
+    assert.equal(await label(), 'B2');
+  }
 });
 
 await check('a block of the host’s: drawn by it, changed as one step, with its tools, keys and tab', async () => {

@@ -193,7 +193,8 @@ export function useAutosave<T>(value: T, save: (value: T) => Promise<unknown>, {
   useEffect(() => {
     // After the switch above: the session of this draw's document.
     const session = current.current!;
-    return () => { if (session.enabled && session.value !== session.saved) void engine.run(session, true, false); };
+    // A save on its way counts too: what is shown now may be back to what was saved before it, by an undo.
+    return () => { if (session.enabled && (session.running || session.value !== session.saved)) void engine.run(session, true, false); };
   }, [key, enabled, engine]);
   // What this draw gives, kept for the next save.
   useEffect(() => { Object.assign(current.current!, { save, delay, maxWait, enabled }); });

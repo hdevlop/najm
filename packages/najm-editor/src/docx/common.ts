@@ -28,7 +28,11 @@ const REASONS: Readonly<Record<DocxReason, string>> = {
 };
 
 /** A block a Word file cannot hold: unknown to the host, of another version, or known with no words to give (`ExtensionDefinition.text`). */
-export type UnwrittenBlock = { blockId: string; type: string; reason: LockedBlock['reason'] | 'unwritten' };
+export type UnwrittenBlock = {
+  blockId: string; type: string; reason: LockedBlock['reason'] | 'unwritten';
+  /** The block's version, and a short print of its data: another block, or this one changed, under the same id is not it. */
+  version?: number; content?: string;
+};
 
 /** A picture a Word file would be written without: none could be read (`picture`), or none of a kind Word shows (`pictureFormat`). */
 export type UnwrittenPicture = {

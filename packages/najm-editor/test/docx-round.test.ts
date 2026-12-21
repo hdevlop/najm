@@ -131,6 +131,23 @@ describe('what the file says', () => {
     await expect(exportDocx({ ...both, blocks: [...both.blocks, picture('b')] }, { ...asked, leaveOut: detail })).rejects.toMatchObject({ detail: { pictures: [{ blockId: 'a' }, { blockId: 'b' }] } });
   });
 
+  it('knows each block by what it is: another one under the same id, or this one changed, is asked about again', async () => {
+    const base = french(text(['mot']));
+    const withBlock = (type: string, data: Record<string, string>, version = 1): EditorDocument => ({ ...base, blocks: [...base.blocks, { id: 'x', kind: 'extension', type, version, data }] });
+    const comment = withBlock('teacher.comment', { note: 'Bien' });
+    const refused = await exportDocx(comment).catch((error: DocxError) => error);
+    // Copied first: a matcher in `toMatchObject` takes the place of what it matched.
+    const agreed = { leaveOut: structuredClone((refused as DocxError).detail) };
+    expect(refused).toMatchObject({ reason: 'locked', detail: { blocks: [{ blockId: 'x', type: 'teacher.comment', version: 1 }] } });
+    expect((refused as DocxError).detail.blocks?.[0].content).toMatch(/^[0-9a-f]{8}$/u);
+    expect(kinds(await exportDocx(comment, agreed))).toContain('leftOut');
+    // A question in its place, the same id: never left out unasked.
+    await expect(exportDocx(withBlock('exam.question', { note: 'Bien' }), agreed)).rejects.toMatchObject({ reason: 'locked', detail: { blocks: [{ blockId: 'x', type: 'exam.question' }] } });
+    // The same comment, changed, or of another version.
+    await expect(exportDocx(withBlock('teacher.comment', { note: 'Très bien' }), agreed)).rejects.toMatchObject({ reason: 'locked' });
+    await expect(exportDocx(withBlock('teacher.comment', { note: 'Bien' }, 2), agreed)).rejects.toMatchObject({ reason: 'locked' });
+  });
+
   it('knows each picture by where it is and what it is: agreeing to one leaves out no other', async () => {
     const base = french(text(['mot']));
     const shown = ['asset:one', 'asset:two'].map((asset) => ({ row: 0, column: 0, src: asset, width: 10, ratio: 2 }));

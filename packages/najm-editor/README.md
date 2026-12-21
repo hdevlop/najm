@@ -73,7 +73,7 @@ receives the next one with what was done (`operation`, `base`, `selection`).
   the same words, so undo never brings one document's content into the other.
   (A `key` on the editor does the same by drawing it anew.) A dialog left open
   in the last document is closed, and an `update` an extension kept from it
-  answers `false`.
+  answers `false`, as does anything asked of an editor taken away.
 
 | Prop | What it does |
 | --- | --- |
@@ -377,7 +377,8 @@ const { bytes, notices: changed } = await exportDocx(letter, { host, title: 'Let
   Word does not show and `preparePicture` does not redraw (`pictures`, with
   each one's block in `detail.pictures`). The error lists everything at once,
   blocks and pictures. Ask the person, then export again with `leaveOut` set to
-  that `detail`: only what it lists is left out, each picture known by its block,
+  that `detail`: only what it lists is left out, each block known by its id,
+  type, version and data (`content`), each picture by its block,
   its cell, its source (`asset`) and its words, and counted; a document changed
   since, or a picture that cannot be read now and could before, stops again
   with the new list. `extensions`, keyed by type, does more for each:

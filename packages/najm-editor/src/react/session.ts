@@ -110,6 +110,8 @@ export class EditorSession {
    * one (a dialog, a paste, an extension's late update) goes nowhere else.
    */
   generation = 0;
+  /** False once its editor is gone: what is asked of it after, as by an answer that came late, changes nothing and tells no host. */
+  attached = true;
   /**
    * Counts the times the editor itself put the selection somewhere, and the
    * text it put it in. What the browser selected is never put back: it may
@@ -192,6 +194,7 @@ export class EditorSession {
 
   private apply(document: EditorDocument, change: Omit<DocumentChange, 'base'>, history: (now: HistoryStep) => DocumentHistory) {
     const { onChange } = this.options;
+    if (!this.attached) return false;
     const now = { document: this.document, selection: this.selection };
     if (onChange?.(document, { ...change, base: now.document }) === false) return false;
     this.awaited ??= { ...now, history: this.history };

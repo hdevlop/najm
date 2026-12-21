@@ -32,6 +32,19 @@ Then, from a review of this candidate:
   table) and what it is (`asset`): agreeing to one no longer leaves out
   another that cannot be read on a later try.
 
+And from a review of that one:
+
+- **An editor gone:** nothing asked of it after it is taken away (an
+  extension's late `update`, a command on a kept handle) changes anything or
+  calls `onChange`. With `key={documentId}`, a late update from A can no longer
+  be saved under B.
+- **Saving, an undo then another document:** a save on its way when the
+  document is left is followed by what is shown, even when an undo took it
+  back to what was saved before: that is saved too.
+- **Word files:** each block left out is known by its `type`, `version` and a
+  print of its data (`content`) as well as its id: another block, or this one
+  changed, under the same id is asked about again.
+
 ## 0.2.1 - 2026-12-20
 
 Fixes found in a second review, of 0.2.0.
