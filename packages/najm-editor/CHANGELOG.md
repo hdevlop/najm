@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+The ruler, aligned (W5 of the editor plan, the first part of its rulers).
+
+- **Zoomed, the sheet stays under the ruler.** At 150 % the page was drawn
+  198 px to the side of the ruler's margins (282 px with an Arabic
+  interface; the other way at 80 %): the scaled board was centred a second
+  time, in the interface's direction. It now starts where the room kept for
+  it starts, whatever the direction, and the ruler's margins are the sheet's
+  within 1 px at every zoom, scrolled or not, either interface or page
+  direction.
+- **The ruler takes the tools' colours**, charcoal with a charcoal ribbon
+  (`--ne-ruler`, else `--ne-surface`; its marks in `--ne-muted`), and its
+  edge is drawn inside it, so it is exactly as wide as the sheet.
+
 Styles of paragraph (W5 of the editor plan, its fourth part). Presets over the
 formatting there is: a document still holds no style names.
 

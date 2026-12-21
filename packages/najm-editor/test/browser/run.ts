@@ -2993,6 +2993,31 @@ await check('W4 review: a print cancelled sends nothing and closes no other prev
   assert.deepEqual([await focused(), (await block('p')).paragraphs], ['a', ['AlphaBravo']]);
 });
 
+await check('ruler review: the ruler’s margins are the sheet’s at 80, 100 and 150 %, scrolled across, the interface and the page either way', async () => {
+  for (const [locale, language] of [['en', 'fr'], ['ar', 'fr'], ['ar', 'ar'], ['en', 'ar']] as const) {
+    await show({ a: { value: { ...report(), language }, ribbon: true, status: true, layout: 'fill', height: 640, locale, ruler: true } });
+    await paged(6);
+    for (const zoom of ['80', '100', '150']) {
+      await page.locator('#a .ne-zoom input[type=range]').fill(zoom);
+      await settled();
+      for (const across of [0, 400]) {
+        await page.locator('#a .ne-desk').evaluate((desk, x) => { desk.scrollLeft = getComputedStyle(desk).direction === 'rtl' ? -x : x; }, across);
+        const [left, right, width] = await page.evaluate(() => {
+          const sheet = document.querySelector<HTMLElement>('#a .ne-sheet')!;
+          const box = sheet.getBoundingClientRect();
+          const scale = box.width / sheet.offsetWidth;
+          const style = getComputedStyle(sheet);
+          const [start, end] = [...document.querySelectorAll('#a .ne-ruler-margin')].map((margin) => margin.getBoundingClientRect()).sort((a, b) => a.left - b.left);
+          const ruler = document.querySelector('#a .ne-ruler')!.getBoundingClientRect();
+          return [start.right - (box.left + parseFloat(style.paddingLeft) * scale), end.left - (box.right - parseFloat(style.paddingRight) * scale), ruler.width - box.width];
+        });
+        const said = `${locale} interface, ${language} page, ${zoom} %, ${across} px across`;
+        assert.ok(Math.abs(left) <= 1 && Math.abs(right) <= 1 && Math.abs(width) <= 1, `${said}: ${left.toFixed(1)}, ${right.toFixed(1)}, ${width.toFixed(1)} px`);
+      }
+    }
+  }
+});
+
 await check('W4 review: one page fits under the ruler; every result of a search can be reached, the count is of them all', async () => {
   await show({ a: { value: report(), ribbon: true, status: true, layout: 'fill', height: 640 } });
   await paged(6);

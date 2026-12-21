@@ -195,6 +195,9 @@
 .najm-editor .ne-sheet[data-view=pages]{width:var(--ne-page-width);padding:var(--ne-page-top) var(--ne-page-right) 0 var(--ne-page-left)}
 .najm-editor .ne-seen{position:relative;margin:0 auto}
 .najm-editor .ne-board{position:relative;margin:0 auto;transform-origin:0 0}
+/* Zoomed, the board is wider or narrower than the room kept for it: centred again it would move off the ruler, and the other way in a right-to-left page. */
+.najm-editor .ne-seen[data-scaled]{direction:ltr}
+.najm-editor .ne-seen[data-scaled]>.ne-board{margin:0}
 /* Over the sheet: between its pages, and in their margins. */
 .najm-editor .ne-bands{position:absolute;inset:0;overflow:hidden;pointer-events:none;user-select:none}
 .najm-editor .ne-bands>div>*{position:absolute;left:0;right:0}
@@ -381,10 +384,11 @@
 .najm-editor .ne-ways-menu small{white-space:normal}
 .najm-editor .ne-ways-menu{max-width:min(300px,calc(100vw - 16px))}
 .najm-editor .ne-ways-menu [role=menuitemradio][aria-checked=true]{background:color-mix(in srgb,var(--ne-accent,#2563eb) 8%,transparent)}
-.najm-editor .ne-ruler{position:relative;height:22px;margin:0 auto 8px;background:var(--ne-paper,#fff);border:1px solid var(--ne-border,#d1d5db);box-sizing:content-box;overflow:hidden;font:10px/1 system-ui,sans-serif;color:#4b5563;user-select:none}
+/* The tools' colours, not the page's: charcoal with a charcoal ribbon. Its edge is drawn inside it, so it is exactly as wide as the sheet. */
+.najm-editor .ne-ruler{position:relative;height:22px;margin:0 auto 8px;background:var(--ne-ruler,var(--ne-surface,#f8fafc));box-shadow:inset 0 0 0 1px var(--ne-border,#d1d5db);box-sizing:border-box;overflow:hidden;font:10px/1 system-ui,sans-serif;color:var(--ne-muted,#4b5563);user-select:none}
 .najm-editor[data-layout=fill] .ne-ruler{position:sticky;top:-12px;z-index:2}
-.najm-editor .ne-ruler-margin{position:absolute;top:0;bottom:0;background:color-mix(in srgb,#9ca3af 35%,transparent)}
-.najm-editor .ne-tick{position:absolute;bottom:0;width:1px;height:5px;background:#6b7280}
+.najm-editor .ne-ruler-margin{position:absolute;top:0;bottom:0;background:color-mix(in srgb,var(--ne-text,#111827) 16%,transparent)}
+.najm-editor .ne-tick{position:absolute;bottom:0;width:1px;height:5px;background:currentColor}
 .najm-editor .ne-tick.ne-cm{height:8px}
 .najm-editor .ne-ruler[dir=rtl] .ne-tick{transform:translateX(1px)}
 .najm-editor .ne-tick>span{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);font-variant-numeric:tabular-nums}

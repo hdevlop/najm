@@ -761,8 +761,9 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       <div ref={desk} className="ne-desk" onDoubleClick={onDeskDoubleClick} {...copying}>
         {showRuler && paged && <Ruler page={value.page} scale={scale} rightToLeft={directionOf(value.language) === 'rtl'} locale={locale} messages={messages} />}
         {!readOnly && <RangeField session={session} paster={paster} label={said || messages.text} placed={session.placed} />}
-        <div className="ne-seen" style={paged && scale !== 1 ? { width: sheetWidth * scale, height: tall * scale } : undefined}>
-        <div ref={board} className="ne-board" style={paged ? { width: sheetWidth, ...(scale === 1 ? {} : { transform: `scale(${scale})` }) } : undefined}>
+        {/* Zoomed: the room it takes is the scaled one, centred once; what is scaled starts at its left and is turned from there, whatever the direction. */}
+        <div className="ne-seen" data-scaled={paged && scale !== 1 ? '' : undefined} style={paged && scale !== 1 ? { width: sheetWidth * scale, height: tall * scale } : undefined}>
+        <div ref={board} className="ne-board" dir={paged && scale !== 1 ? directionOf(locale) : undefined} style={paged ? { width: sheetWidth, ...(scale === 1 ? {} : { transform: `scale(${scale})` }) } : undefined}>
         <div ref={sheet} className="ne-sheet ne-flow ne-type" data-painting={painting ? '' : undefined} data-view={paged ? 'pages' : 'flow'} lang={value.language} dir={directionOf(value.language)} style={size} tabIndex={readOnly ? -1 : undefined}>
           {session.items(value).map((item) => {
             const id = item.kind === 'gap' ? item.id : item.block.id;
