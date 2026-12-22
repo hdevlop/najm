@@ -246,18 +246,23 @@ describe("dialog focus restoration", () => {
     const { getByTestId, queryByText } = render(<Harness />);
     const opener = getByTestId("opener");
 
+    // Compared as booleans: a failed `expect(element)` prints the whole page into
+    // its message, which takes seconds, and `waitFor` fails until the dialog moves.
+    const isOpen = () => queryByText("Are you sure?") !== null;
+    const openerHasFocus = () => document.activeElement === opener;
+
     opener.focus();
     fireEvent.click(opener);
-    await waitFor(() => expect(queryByText("Are you sure?")).not.toBeNull());
+    await waitFor(() => expect(isOpen()).toBe(true));
 
     // Focus is inside the dialog now, which is the state the restore has to
     // unwind. Asserting it makes the test fail loudly if the dialog ever stops
     // taking focus, rather than passing because nothing ever moved.
-    expect(document.activeElement).not.toBe(opener);
+    expect(openerHasFocus()).toBe(false);
 
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape", code: "Escape" });
-    await waitFor(() => expect(queryByText("Are you sure?")).toBeNull());
+    await waitFor(() => expect(isOpen()).toBe(false));
 
-    await waitFor(() => expect(document.activeElement).toBe(opener));
+    await waitFor(() => expect(openerHasFocus()).toBe(true));
   });
 });
