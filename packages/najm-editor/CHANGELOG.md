@@ -386,7 +386,7 @@ host that does not use the new options; the ribbon is a little more compact.
   the fields of the tools), so that a dark ribbon reads well. The sheet keeps
   `--ne-paper` and `--ne-ink`.
 
-## 0.2.2 - unreleased
+## 0.2.2 - 2026-12-22
 
 Fixes found in a further review, of 0.2.1.
 
