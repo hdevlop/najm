@@ -1,5 +1,5 @@
 import { DEFAULT_LIMITS, defined, lockedBlocks, resolveAsset, sameJson, type DocumentLimits, type EditorHost, type PayloadProblem } from './host';
-import { HIGHLIGHTS, INDENT_MOST_PT, SCHEMA_VERSION, TEXT_SIZES, pageGeometry, type Block, type DocumentPage, type EditorDocument, type Json, type TableBlock } from './model';
+import { HIGHLIGHTS, INDENT_MOST_PT, MOST_TABS, SCHEMA_VERSION, TAB_KINDS, TAB_LEADERS, TEXT_SIZES, pageGeometry, type Block, type DocumentPage, type EditorDocument, type Json, type TableBlock } from './model';
 
 export type ProblemCode =
   /** A field that is not there, or one that should not be. */
@@ -138,6 +138,16 @@ class Check {
   };
   /** Word's: in twips, as far as it goes. */
   private readonly indentLength = this.shares(-INDENT_MOST_PT, INDENT_MOST_PT, 20);
+  /** Tab stops: in order, each at its own place. */
+  private readonly tabs: Reader = (value, path) => {
+    let last = -Infinity;
+    this.list(value, path, MOST_TABS, (item, at) => {
+      if (!this.object(item, at, { at: this.indentLength, kind: this.one(TAB_KINDS) }, { leader: this.one(TAB_LEADERS) })) return;
+      const stop = (item as { at: number }).at;
+      if (stop <= last) this.say(`${at}.at`, 'overlap', 'must be past the stop before it');
+      last = stop;
+    });
+  };
   private readonly line = this.text(/^[^\r\n\u0000\u2028\u2029]{0,200}$/u, 'one line, 200 characters at most');
 
   private count(what: keyof Check['used'], amount: number, path: string) {
@@ -225,7 +235,7 @@ class Check {
       if (!this.object(item, at, { index: this.index }, {
         title: this.on, align: this.one(['left', 'center', 'right', 'justify']), spacing: this.one(['compact', 'normal', 'airy']), lineSpacing: this.lineSpacing,
         direction: this.one(['ltr', 'rtl']), list: this.one(['bullet', 'number']), indent: this.number(1, 6, 1),
-        indentStart: this.indentLength, indentEnd: this.indentLength, firstLine: this.indentLength,
+        indentStart: this.indentLength, indentEnd: this.indentLength, firstLine: this.indentLength, tabs: this.tabs,
         before: this.number(0, 400), after: this.number(0, 400),
         ...(inCell ? {} : { pageBreak: this.on, annotations: this.annotations }),
       })) return;

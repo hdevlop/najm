@@ -14,7 +14,7 @@ export type TextCommand =
   | { font: string | null }
   | { color: string | null }
   | { highlight: Highlight | null }
-  /** The words lose their formatting; their paragraphs their heading, alignment, indents and spacing. */
+  /** The words lose their formatting; their paragraphs their heading, alignment, indents, tab stops and spacing. */
   | { clear: true }
   /** The words take exactly this formatting, as a format painter gives it: what it does not say, they lose. */
   | { style: TextStyle }
@@ -71,7 +71,7 @@ export type TextState = {
 
 const STYLE_KEYS = ['bold', 'italic', 'underline', 'strike', 'script', 'size', 'pt', 'font', 'color', 'highlight'] as const;
 /** What clearing takes from a paragraph: its look, never its list, direction, page break or annotations. */
-const PARAGRAPH_LOOK = ['title', 'align', 'spacing', 'lineSpacing', 'indent', 'indentStart', 'indentEnd', 'firstLine', 'before', 'after'] as const;
+const PARAGRAPH_LOOK = ['title', 'align', 'spacing', 'lineSpacing', 'indent', 'indentStart', 'indentEnd', 'firstLine', 'tabs', 'before', 'after'] as const;
 const INDENT_KEYS = ['indent', 'indentStart', 'indentEnd', 'firstLine'] as const;
 /** Word's sizes, the steps an exact size goes through. */
 export const PT_STEPS = [8, 9, 10, 10.5, 11, 12, 14, 16, 18, 20, 22, 24, 26, 28, 36, 48, 72] as const;

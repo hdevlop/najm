@@ -2,7 +2,26 @@ import { LINE_HEIGHT, WORD_LINE, spacingOfHeight } from '../clipboard/look';
 import { KEPT_TAG } from './extensions';
 import { RTL_LETTER } from '../document/direction';
 import type { DocumentLimits } from '../document/host';
-import { indentFields, type ImageCrop, type ParagraphLayout, type TableBlock } from '../document/model';
+import { INDENT_MOST_PT, MOST_TABS, indentFields, type ImageCrop, type ParagraphLayout, type TabStop, type TableBlock } from '../document/model';
+
+const TAB_KIND: Readonly<Record<string, TabStop['kind']>> = { left: 'start', start: 'start', center: 'center', right: 'end', end: 'end', decimal: 'decimal', bar: 'bar' };
+const TAB_LEADER: Readonly<Record<string, TabStop['leader']>> = { dot: 'dot', hyphen: 'hyphen', underscore: 'underscore', heavy: 'underscore', middleDot: 'middleDot' };
+/**
+ * Word's tab stops as the editor keeps them, in points by twentieths from
+ * the line's start: « left » and « right » are a right-to-left paragraph's
+ * start and end, as for its indents. A list's own (`num`) is its marker's,
+ * not the paragraph's; past Word's reach or its count, none.
+ */
+function tabStops(tabs: readonly WordTab[] | undefined): TabStop[] | undefined {
+  const stops = (tabs ?? []).flatMap((tab): TabStop[] => {
+    const kind = TAB_KIND[tab.val];
+    const at = tab.pos / 20;
+    if (!kind || Math.abs(at) > INDENT_MOST_PT) return [];
+    const leader = tab.leader ? TAB_LEADER[tab.leader] : undefined;
+    return [{ at, kind, ...(leader ? { leader } : {}) }];
+  }).slice(0, MOST_TABS);
+  return stops.length ? stops : undefined;
+}
 import { EXPONENT, joinMath, scriptCharacters } from '../math/write';
 import { TABLE_SIZE, normalWidths } from '../text/grid';
 import { DocxError, excerpt, type DocxNoticeKind, type Steps } from './common';
@@ -11,7 +30,7 @@ import { cutLines, joinTables, layoutMerges, visualRows, type CellSegment, type 
 import { equationRuns, equationText, symbolCharacter } from './math';
 import { isQuarter, turnedSides, type Turn } from '../document/plain';
 import {
-  EMU_MM, OWN, drawnLine, fillOf, formatNumber, given, mmOf, namedSize, outlined, paraProps, runProps, styleChain, type Lists, type NumberRef, type ParaProps, type RunProps, type Styles,
+  EMU_MM, OWN, drawnLine, fillOf, formatNumber, given, mergedPara, mmOf, namedSize, outlined, paraProps, runProps, styleChain, type Lists, type NumberRef, type ParaProps, type RunProps, type Styles, type WordTab,
 } from './styles';
 import { NOTHING, all, amount, child, elements, find, onOff, ownText, val, type XmlNode } from './xml';
 
@@ -25,7 +44,7 @@ import { NOTHING, all, amount, child, elements, find, onOff, ownText, val, type 
 export type Piece = { text: string; props: RunProps; math?: true; clear?: true; parts?: { text: string; props: RunProps }[] };
 export type Marker = { bullet: true } | { label: string; value: number; plain: boolean };
 export type Paragraph = {
-  type: 'paragraph'; pieces: Piece[]; layout: Pick<ParagraphLayout, 'title' | 'align' | 'spacing' | 'lineSpacing' | 'direction' | 'indent' | 'indentStart' | 'indentEnd' | 'firstLine' | 'pageBreak' | 'list'>; marker?: Marker;
+  type: 'paragraph'; pieces: Piece[]; layout: Pick<ParagraphLayout, 'title' | 'align' | 'spacing' | 'lineSpacing' | 'direction' | 'indent' | 'indentStart' | 'indentEnd' | 'firstLine' | 'tabs' | 'pageBreak' | 'list'>; marker?: Marker;
   /** Room before and after in points; none between two paragraphs of one `style` when it is `contextual`. */
   room: { before: number; after: number; contextual: boolean; style?: string };
 };
@@ -388,7 +407,7 @@ export class DocumentReader {
     this.breakHere();
     const tblPr = child(node, 'w:tblPr');
     const chain = styleChain(this.options.styles, val(child(tblPr, 'w:tblStyle')));
-    const style: ParaStyle = { para: Object.assign({}, ...chain.map((item) => item.para)), run: Object.assign({}, ...chain.map((item) => item.run)) };
+    const style: ParaStyle = { para: mergedPara(...chain.map((item) => item.para)), run: Object.assign({}, ...chain.map((item) => item.run)) };
     const firstCells = this.within(rows[0], 'w:tc');
     if (!this.own && rows.length === 1 && firstCells.length === 1) { this.frame(firstCells[0], rows[0], tblPr, style); return; }
     if (rows.length < every.length) this.note('tracked', '');
@@ -659,8 +678,8 @@ export class DocumentReader {
     const direct = paraProps(pPr);
     const styleId = val(child(pPr, 'w:pStyle')) ?? styles.paragraphDefault;
     const chain = styleChain(styles, styleId);
-    const inherited: ParaProps = Object.assign({}, styles.defaults.para, this.table?.para, ...chain.map((style) => style.para));
-    const para: ParaProps = { ...inherited, ...direct };
+    const inherited: ParaProps = mergedPara(styles.defaults.para, this.table?.para, ...chain.map((style) => style.para));
+    const para: ParaProps = mergedPara(inherited, direct);
     const runBase: RunProps = Object.assign({}, styles.defaults.run, this.table?.run, ...chain.map((style) => style.run));
     const { own } = this;
 
@@ -677,6 +696,8 @@ export class DocumentReader {
     else if ((jc === 'left' || jc === 'start') && own) layout.align = para.bidi ? 'right' : 'left';
     Object.assign(layout, this.spacing(para, direct));
     Object.assign(layout, given(this.indents(para, direct, inherited)));
+    const tabs = tabStops(para.tabs);
+    if (tabs) layout.tabs = tabs;
     const points = (twip: number | undefined) => Math.round((twip ?? 0) / 10) / 2;
 
     const paragraph: Paragraph = { type: 'paragraph', pieces: [], layout, room: { before: points(para.before), after: points(para.after), contextual: Boolean(para.contextual), style: styleId } };
@@ -693,7 +714,8 @@ export class DocumentReader {
     // An empty line the editor put between two tables.
     if (own && styleId === OWN.gap && !hasText && !this.pending.length && !this.boxes.length) { this.current = null; return; }
     if (hasText && para.other && !framedParagraph(node)) this.note('formatting');
-    if (para.tabs && paragraph.pieces.some((piece) => piece.text.includes('\t'))) this.note('tabs');
+    // Kept, but not yet drawn at their places: said, where a tab goes to one.
+    if (tabs?.some((tab) => tab.kind !== 'bar') && paragraph.pieces.some((piece) => piece.text.includes('\t'))) this.note('tabs');
     const row = this.boxRows(paragraph, para.bidi === true);
     // An equation on its own line is centred, as Word shows it, where the paragraph sets no alignment of its own.
     if (this.displayMath === 'center' && !layout.align && jc === undefined) layout.align = 'center';

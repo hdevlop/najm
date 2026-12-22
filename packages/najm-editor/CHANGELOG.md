@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+Tab stops kept (W5 of the editor plan, the model for the rulers' tab stops;
+drawing tabs at them and the ruler's selector come later).
+
+- **`tabs`** on `ParagraphLayout` and `CellParagraphLayout`: Word's tab stops,
+  in order, each `{ at, kind, leader? }`. `at` is in points by twentieths
+  from the writing room's start in the paragraph's direction, as
+  `indentStart` is, from -1584 to 1584; `kind` is `start`, `center`, `end`,
+  `decimal` or `bar` (`TAB_KINDS`); `leader` is `dot`, `hyphen`,
+  `underscore` or `middleDot` (`TAB_LEADERS`). `MOST_TABS` (64) at most.
+  Types `TabStop`, `TabKind`, `TabLeader`. Older documents are unchanged.
+- **Commands:** `{ paragraph: { tabs } }`, in text and cells, one undo step;
+  clearing a paragraph's look takes them.
+- **Word:** `w:tabs` read with its style's stops added and a `clear` stop
+  taking one away, Word's « left » and « right » a paragraph's start and end
+  in either direction, a list's own stop left to the list; written back
+  before `w:bidi`. Random Word round trips now include tab stops.
+- **Not yet drawn at their places:** a tab still goes to the usual stops on
+  the page. The `tabs` notice now says the stops are kept but not yet drawn.
+
 Margins dragged on the rulers (W5 of the editor plan, the third part of its
 rulers).
 

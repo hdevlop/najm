@@ -83,8 +83,12 @@ export type ParaProps = {
   atLeast?: boolean;
   num?: NumberRef; pageBreakBefore?: boolean;
   /** A border or a colour a document does not have. */
-  other?: boolean; tabs?: boolean;
+  other?: boolean;
+  /** Its own tab stops, as Word says them: a `clear` one takes away the one its style had there (`mergedPara`). */
+  tabs?: WordTab[];
 };
+/** A tab stop as Word's file says it: its kind, in twips from the line's start, what fills up to it. */
+export type WordTab = { val: string; pos: number; leader?: string };
 export type Style = { type: string; basedOn?: string; title: boolean; para: ParaProps; run: RunProps; borders?: XmlNode; banded: boolean };
 /** A theme's fonts: `major` for headings, `minor` for the rest. */
 type ThemeFonts = Readonly<Record<string, string | undefined>>;
@@ -124,6 +128,32 @@ function firstLineOf(ind: Readonly<Record<string, string>>): Pick<ParaProps, 'ha
   return firstLine === undefined ? {} : { hanging: 0, firstLine };
 }
 
+function tabsOf(tabs: XmlNode | undefined): WordTab[] | undefined {
+  const said = elements(tabs).filter((tab) => tab.name === 'w:tab').flatMap((tab): WordTab[] => {
+    const pos = amount(tab.attrs['w:pos'], -31_680, 31_680);
+    const kind = val(tab);
+    return pos === undefined || !kind ? [] : [{ val: kind, pos, ...(tab.attrs['w:leader'] ? { leader: tab.attrs['w:leader'] } : {}) }];
+  });
+  return said.length ? said : undefined;
+}
+
+/**
+ * Paragraph properties said one over the other, the last winning, as
+ * `Object.assign` would; but tab stops are added to those before, each
+ * at its place, and a `clear` one takes away the one there.
+ */
+export function mergedPara(...all: (ParaProps | undefined)[]): ParaProps {
+  const merged: ParaProps = Object.assign({}, ...all);
+  if (!all.some((para) => para?.tabs)) return merged;
+  const stops = new Map<number, WordTab>();
+  for (const tab of all.flatMap((para) => para?.tabs ?? [])) {
+    if (tab.val === 'clear') stops.delete(tab.pos);
+    else stops.set(tab.pos, tab);
+  }
+  const tabs = [...stops.values()].sort((one, other) => one.pos - other.pos);
+  return { ...merged, tabs: tabs.length ? tabs : undefined };
+}
+
 export function paraProps(pPr: XmlNode | undefined): ParaProps {
   if (!pPr) return {};
   const spacing = child(pPr, 'w:spacing')?.attrs ?? {};
@@ -142,7 +172,7 @@ export function paraProps(pPr: XmlNode | undefined): ParaProps {
     num: id === undefined ? undefined : { id, level: amount(val(child(numPr, 'w:ilvl')), 0, 8) ?? 0 },
     pageBreakBefore: onOff(child(pPr, 'w:pageBreakBefore')),
     other: borders || fillOf(child(pPr, 'w:shd')) !== undefined || undefined,
-    tabs: elements(child(pPr, 'w:tabs')).some((tab) => !/^(?:clear|bar)$/u.test(val(tab) ?? '')) || undefined,
+    tabs: tabsOf(child(pPr, 'w:tabs')),
   } satisfies ParaProps);
 }
 

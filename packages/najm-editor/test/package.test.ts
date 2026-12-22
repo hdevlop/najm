@@ -97,7 +97,7 @@ describe('the built package', () => {
     const { exitCode, output } = run('headless.mjs');
     expect(output).toBe(JSON.stringify({
       names: [
-        'DEFAULT_LIMITS', 'DEFAULT_MARGINS', 'DocumentError', 'EMPTY_HISTORY', 'HIGHLIGHTS', 'INDENT_MOST_PT', 'INDENT_STEP_PT', 'SCHEMA_VERSION', 'TEXT_SIZES', 'addBrackets', 'addStructure',
+        'DEFAULT_LIMITS', 'DEFAULT_MARGINS', 'DocumentError', 'EMPTY_HISTORY', 'HIGHLIGHTS', 'INDENT_MOST_PT', 'INDENT_STEP_PT', 'MOST_TABS', 'SCHEMA_VERSION', 'TAB_KINDS', 'TAB_LEADERS', 'TEXT_SIZES', 'addBrackets', 'addStructure',
         'addWords', 'applyCommand', 'assetsIn', 'caretStop', 'checkBlocks', 'checkChange', 'checkDocument', 'clipboardText', 'copyBlocks', 'copySelection',
         'countSelection', 'createDocument', 'dealPages', 'decodeAsset', 'encodeAsset', 'equationAt', 'equationProblem', 'eraseBefore', 'findInDocument', 'indentFields', 'keepHistory', 'leftToRight', 'loadAsset', 'lockedBlocks',
         'matchFrom', 'mathExpressions', 'mathTokens', 'openDocument', 'openHistory', 'pageGeometry', 'pageNumber', 'pageRoom', 'paragraphIndents', 'paragraphsOf', 'pictureSize', 'pictureState', 'placeEquation', 'readEquation',

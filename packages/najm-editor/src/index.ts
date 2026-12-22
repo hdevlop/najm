@@ -30,10 +30,10 @@ export type { DocumentHistory, HistoryStep } from './history/history';
 export { keepHistory, openHistory } from './history/store';
 export type { HistoryKey, HistoryScope } from './history/store';
 
-export { DEFAULT_MARGINS, HIGHLIGHTS, INDENT_MOST_PT, INDENT_STEP_PT, SCHEMA_VERSION, TEXT_SIZES, indentFields, pageGeometry, paragraphIndents } from './document/model';
+export { DEFAULT_MARGINS, HIGHLIGHTS, INDENT_MOST_PT, INDENT_STEP_PT, MOST_TABS, SCHEMA_VERSION, TAB_KINDS, TAB_LEADERS, TEXT_SIZES, indentFields, pageGeometry, paragraphIndents } from './document/model';
 export type {
   Block, CellFormat, CellMerge, CellParagraphLayout, CellPicture, DocumentPage, EditorDocument, ExtensionBlock, Highlight, ImageBlock, ImageCrop, Json, LineSpacing,
-  PageMargins, ParagraphIndents, ParagraphLayout, TableBlock, TextBlock, TextRun, TextSize, TextStyle,
+  PageMargins, ParagraphIndents, ParagraphLayout, TabKind, TabLeader, TabStop, TableBlock, TextBlock, TextRun, TextSize, TextStyle,
 } from './document/model';
 export { DocumentError, createDocument, openDocument, serializeDocument } from './document/document';
 export type { OpenedDocument } from './document/document';

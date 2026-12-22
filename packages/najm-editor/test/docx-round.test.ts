@@ -30,7 +30,8 @@ describe('a document written to Word and read back', () => {
       const [before, after, again] = [document, first.document, second.document].map(lookOf);
       if (!Bun.deepEquals(before, after) || !Bun.deepEquals(after, again)) failed.push({ seed, before, after, again });
       // Nothing is lost, and nothing is said that was not there.
-      expect(first.notices.filter((notice) => !['mathConverted', 'numbering'].includes(notice.kind))).toEqual([]);
+      // Tab stops are kept but not yet drawn at their places: said, until they are.
+      expect(first.notices.filter((notice) => !['mathConverted', 'numbering', 'tabs'].includes(notice.kind))).toEqual([]);
     }
     if (failed.length) expect((failed[0] as { after: unknown }).after).toEqual((failed[0] as { before: unknown }).before);
     expect(failed.length).toBe(0);
