@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.14.9 - 2026-12-22
+
+- `DateInput` offers the next ten years when no `max` is given. With a year
+  list and no end, react-day-picker stops at the current year, so in December
+  an exam, a due date or an expiry date in January could not be picked. No day
+  is disabled by this, a `max` still ends the list, and a `value` or `min`
+  further ahead stays in reach.
+
 ## 3.14.8 - 2026-12-08
 
 - The click that closes an open select now reaches what it was on. While a
