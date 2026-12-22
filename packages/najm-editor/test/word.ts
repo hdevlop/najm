@@ -5,7 +5,7 @@ import { cellText, withCellText } from '../src/text/cells';
 import type { Block, EditorDocument, TableBlock, TextBlock, TextRun } from '../src/document/model';
 
 /** Word's own XML, written small, and the files made of it. */
-const SPACES = [
+export const SPACES = [
   ['w', 'wordprocessingml/2006/main'], ['r', 'officeDocument/2006/relationships'], ['m', 'officeDocument/2006/math'], ['wp', 'drawingml/2006/wordprocessingDrawing'], ['a', 'drawingml/2006/main'], ['pic', 'drawingml/2006/picture'],
 ].map(([prefix, name]) => `xmlns:${prefix}="http://schemas.openxmlformats.org/${name}"`).join(' ')
   + ' xmlns:v="urn:schemas-microsoft-com:vml" xmlns:wps="http://schemas.microsoft.com/office/word/2010/wordprocessingShape" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
@@ -164,7 +164,8 @@ export function anyDocument(seed: number, src: { png: string; jpeg: string }): E
     const layout = paragraphs.flatMap((_, index) => {
       const said = {
         ...(maybe(0.15) ? { title: true as const } : {}), ...(maybe() ? { align: one(['left', 'center', 'right', 'justify'] as const) } : {}), ...(maybe(0.2) ? { spacing: one(['compact', 'normal', 'airy'] as const) } : maybe(0.15) ? { lineSpacing: one([{ lines: 1 }, { lines: 1.15 }, { lines: 1.5 }, { lines: 2.5 }, { pt: 14 }, { pt: 20.55 }]) } : {}), ...(maybe(0.15) ? { direction: one(['ltr', 'rtl'] as const) } : {}),
-        ...(maybe() ? { list: one(['bullet', 'number'] as const) } : {}), ...(maybe(0.2) ? { indent: 1 + below(6) } : {}), ...(maybe(0.2) ? { before: below(40) / 2, after: below(40) / 2 } : {}), ...(!cell && maybe(0.1) ? { pageBreak: true as const } : {}),
+        ...(maybe() ? { list: one(['bullet', 'number'] as const) } : {}), ...(maybe(0.2) ? { indent: 1 + below(6) } : maybe(0.15) ? { indentStart: one([18, 35.45, -14.2, 250]) } : {}),
+        ...(maybe(0.15) ? { indentEnd: one([18, 28.35, -7.05]) } : {}), ...(maybe(0.15) ? { firstLine: one([21.25, -18, -36, 7.05]) } : {}), ...(maybe(0.2) ? { before: below(40) / 2, after: below(40) / 2 } : {}), ...(!cell && maybe(0.1) ? { pageBreak: true as const } : {}),
       };
       return Object.keys(said).length ? [{ index, ...said }] : [];
     });

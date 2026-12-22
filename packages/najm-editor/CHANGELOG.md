@@ -15,6 +15,37 @@ rulers).
   the sheet's left, whatever the language's direction. The words keep the
   caret and the selection. Not in a read-only editor.
 
+Indents said exactly (W5 of the editor plan, the model for the rulers' indent
+markers; the markers themselves come later).
+
+- **`indentStart`, `indentEnd` and `firstLine`** on `ParagraphLayout` and
+  `CellParagraphLayout`: Word's indents in points by twentieths (its twips,
+  so every `w:ind` comes back exactly), from -1584 to 1584. Each is on its
+  side in the paragraph's direction: the start is the right of an Arabic
+  line. `firstLine` below zero is Word's hanging indent; in a list it moves
+  the marker, its words beginning where its other lines do, as in Word.
+  Older documents (`indent` steps only) are unchanged and valid.
+- **Precedence:** `indentStart`, where said, is the start; `indent` then says
+  nothing. A whole step (1 to 6 × 36 pt, Word's 1.27 cm) is always said as
+  `indent`, and zero as nothing, by the commands and by Word's files.
+  `paragraphIndents(layout)` gives the drawn values, `indentFields(...)` the
+  fields that say them; `INDENT_STEP_PT`, `INDENT_MOST_PT`, type
+  `ParagraphIndents`.
+- **Commands:** `{ paragraph: { indentStart, indentEnd, firstLine } }`, in
+  text and cells, one undo step; setting a length takes `indent` away and the
+  other way round. The indent buttons go to the next whole step from a length,
+  as Word's; Outdent is enabled by any start indent. Clearing a paragraph's
+  look takes them.
+- **Drawn the same** where it is written, measured, previewed and printed: a
+  paragraph's share on a later page begins no first line.
+- **Word:** `w:ind` read exactly (`w:left`/`w:start`, `w:right`/`w:end`,
+  `w:firstLine`, `w:hanging` over it, its style's, a list's from its level),
+  no longer rounded to a step; a first line is no longer formatting left out.
+  Written as `w:left`, `w:right` and `w:firstLine` or `w:hanging`, which Word
+  reads as a right-to-left paragraph's start and end (checked in Word).
+- **Copy and paste** carry them: `margin-inline-start`, `margin-inline-end`
+  and `text-indent`; Word's pasted margins and first lines are read as said.
+
 The vertical ruler (W5 of the editor plan, the second part of its rulers).
 
 - **View › Ruler shows both rulers**, as in Word. The vertical one is a

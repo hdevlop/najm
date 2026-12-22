@@ -394,6 +394,13 @@ if (result.status === 'done') save(result.document);
   `lineSpacing` is the one drawn where both are said; a command that sets one
   takes the other away. Older documents, with steps only, are read as before.
   `before` and `after` are the room around it, in points.
+- A paragraph's indents are steps of 1.27 cm (`indent`, 1 to 6) or said
+  exactly, as Word's, in points by twentieths: `indentStart` and `indentEnd`
+  on its sides in its direction (the start of an Arabic line is on the
+  right), `firstLine` from the start, below zero a hanging indent (in a list,
+  where its marker stands). `indentStart` is the one drawn where both are
+  said; a whole step is always said as `indent`. `paragraphIndents(layout)`
+  gives the three as drawn. Older documents, with steps only, are read as before.
 - `format` takes a look for words (`bold`, `font`, `pt`, `highlight`…, and
   `{ toggle }` for `bold`, `italic`, `underline`, `strike`, `subscript` and
   `superscript`: on for all where it is on for some only), a

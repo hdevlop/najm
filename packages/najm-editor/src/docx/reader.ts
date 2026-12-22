@@ -1,8 +1,8 @@
-import { INDENT_MM, LINE_HEIGHT, WORD_LINE, spacingOfHeight } from '../clipboard/look';
+import { LINE_HEIGHT, WORD_LINE, spacingOfHeight } from '../clipboard/look';
 import { KEPT_TAG } from './extensions';
 import { RTL_LETTER } from '../document/direction';
 import type { DocumentLimits } from '../document/host';
-import type { ImageCrop, ParagraphLayout, TableBlock } from '../document/model';
+import { indentFields, type ImageCrop, type ParagraphLayout, type TableBlock } from '../document/model';
 import { EXPONENT, joinMath, scriptCharacters } from '../math/write';
 import { TABLE_SIZE, normalWidths } from '../text/grid';
 import { DocxError, excerpt, type DocxNoticeKind, type Steps } from './common';
@@ -11,7 +11,7 @@ import { cutLines, joinTables, layoutMerges, visualRows, type CellSegment, type 
 import { equationRuns, equationText, symbolCharacter } from './math';
 import { isQuarter, turnedSides, type Turn } from '../document/plain';
 import {
-  EMU_MM, OWN, drawnLine, fillOf, formatNumber, mmOf, namedSize, outlined, paraProps, runProps, styleChain, twips, type Lists, type NumberRef, type ParaProps, type RunProps, type Styles,
+  EMU_MM, OWN, drawnLine, fillOf, formatNumber, given, mmOf, namedSize, outlined, paraProps, runProps, styleChain, type Lists, type NumberRef, type ParaProps, type RunProps, type Styles,
 } from './styles';
 import { NOTHING, all, amount, child, elements, find, onOff, ownText, val, type XmlNode } from './xml';
 
@@ -25,7 +25,7 @@ import { NOTHING, all, amount, child, elements, find, onOff, ownText, val, type 
 export type Piece = { text: string; props: RunProps; math?: true; clear?: true; parts?: { text: string; props: RunProps }[] };
 export type Marker = { bullet: true } | { label: string; value: number; plain: boolean };
 export type Paragraph = {
-  type: 'paragraph'; pieces: Piece[]; layout: Pick<ParagraphLayout, 'title' | 'align' | 'spacing' | 'lineSpacing' | 'direction' | 'indent' | 'pageBreak' | 'list'>; marker?: Marker;
+  type: 'paragraph'; pieces: Piece[]; layout: Pick<ParagraphLayout, 'title' | 'align' | 'spacing' | 'lineSpacing' | 'direction' | 'indent' | 'indentStart' | 'indentEnd' | 'firstLine' | 'pageBreak' | 'list'>; marker?: Marker;
   /** Room before and after in points; none between two paragraphs of one `style` when it is `contextual`. */
   room: { before: number; after: number; contextual: boolean; style?: string };
 };
@@ -235,7 +235,6 @@ const tallOf = (mm: number) => (mm >= TABLE_SIZE.rowMin ? Math.min(TABLE_SIZE.ro
 const rowHeight = (trPr: XmlNode | undefined) => tallOf(mmOf(amount(val(child(trPr, 'w:trHeight')), 0) ?? 0));
 /** As many columns as a table of Word's has. */
 const MOST_COLUMNS = 64;
-const INDENT_TWIPS = twips(INDENT_MM);
 
 type Placing = { rightToLeft: boolean; header: boolean; near: string; whole?: boolean };
 
@@ -618,13 +617,21 @@ export class DocumentReader {
 
   // ---- Paragraphs -----------------------------------------------------------
 
-  /** How many steps a paragraph is set in: from the margin, or, a list's, from where its first level stands. */
-  private indentSteps(para: ParaProps, direct: ParaProps, inherited: ParaProps) {
+  /**
+   * A paragraph's indents as Word says them, in twips, never rounded to a
+   * step: its start and end on their sides in its direction (`w:left` and
+   * `w:right` are a right-to-left paragraph's right and left), its first
+   * line from its start. A list's start is from where its first level
+   * stands, and its first line from where its level puts its marker.
+   */
+  private indents(para: ParaProps, direct: ParaProps, inherited: ParaProps) {
     const levels = para.num && para.num.id !== '0' ? this.options.lists.get(para.num.id) : undefined;
-    const from = levels
-      ? (direct.left ?? levels.get(para.num!.level)?.left ?? inherited.left ?? 0) - (levels.get(0)?.left ?? 720)
-      : (para.left ?? 0) - (para.hanging ?? 0);
-    return Math.min(6, Math.max(0, Math.round(from / INDENT_TWIPS)));
+    const level = levels?.get(para.num!.level);
+    const first = ({ firstLine = 0, hanging = 0 }: ParaProps) => firstLine - hanging;
+    const [start, firstLine] = levels
+      ? [(direct.left ?? level?.left ?? inherited.left ?? 0) - (levels.get(0)?.left ?? 720), direct.hanging === undefined ? 0 : first(direct) - (level?.first ?? first(inherited))]
+      : [para.left ?? 0, first(para)];
+    return indentFields({ start: start / 20, end: (para.right ?? 0) / 20, firstLine: firstLine / 20 });
   }
 
   /**
@@ -669,8 +676,7 @@ export class DocumentReader {
     else if (jc === 'right' || jc === 'end') layout.align = para.bidi ? 'left' : 'right';
     else if ((jc === 'left' || jc === 'start') && own) layout.align = para.bidi ? 'right' : 'left';
     Object.assign(layout, this.spacing(para, direct));
-    const steps = this.indentSteps(para, direct, inherited);
-    if (steps) layout.indent = steps;
+    Object.assign(layout, given(this.indents(para, direct, inherited)));
     const points = (twip: number | undefined) => Math.round((twip ?? 0) / 10) / 2;
 
     const paragraph: Paragraph = { type: 'paragraph', pieces: [], layout, room: { before: points(para.before), after: points(para.after), contextual: Boolean(para.contextual), style: styleId } };
@@ -686,7 +692,7 @@ export class DocumentReader {
     const hasText = worded(paragraph);
     // An empty line the editor put between two tables.
     if (own && styleId === OWN.gap && !hasText && !this.pending.length && !this.boxes.length) { this.current = null; return; }
-    if (hasText && (para.firstLine || (para.other && !framedParagraph(node)))) this.note('formatting');
+    if (hasText && para.other && !framedParagraph(node)) this.note('formatting');
     if (para.tabs && paragraph.pieces.some((piece) => piece.text.includes('\t'))) this.note('tabs');
     const row = this.boxRows(paragraph, para.bidi === true);
     // An equation on its own line is centred, as Word shows it, where the paragraph sets no alignment of its own.

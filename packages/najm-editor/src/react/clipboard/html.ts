@@ -1,6 +1,6 @@
-import { INDENT_MM, WORD_LINE, hexColor, pastedColor, pastedHighlight, spacingOfHeight } from '../../clipboard/look';
+import { WORD_LINE, hexColor, pastedColor, pastedHighlight, spacingOfHeight } from '../../clipboard/look';
 import type { DocumentContent } from '../../commands/content';
-import type { Block, CellMerge, CellParagraphLayout, ImageBlock, TableBlock, TextRun, TextStyle } from '../../document/model';
+import { indentFields, paragraphIndents, type Block, type CellMerge, type CellParagraphLayout, type ImageBlock, type TableBlock, type TextRun, type TextStyle } from '../../document/model';
 import { textOf } from '../../document/text';
 import { withCellText, type CellPlace } from '../../text/cells';
 import { plainText, sliceText, type TextFragment } from '../../text/edit';
@@ -91,6 +91,12 @@ function styleOf(el: HTMLElement, parent: TextStyle, { kind, usual }: Source): T
   return style;
 }
 
+/** A CSS length in points. */
+function points(value: string): number | undefined {
+  const said = /^(-?\d+(?:\.\d+)?|-?\.\d+)(pt|cm|in|mm|px)$/u.exec(value);
+  return said ? Number(said[1]) * { pt: 1, cm: 72 / 2.54, in: 72, mm: 72 / 25.4, px: 0.75 }[said[2] as 'pt'] : undefined;
+}
+
 function layoutOf(el: HTMLElement, parent: CellParagraphLayout, kind: Source['kind']): CellParagraphLayout {
   const layout = { ...parent };
   const dir = el.style.direction || el.dir;
@@ -99,10 +105,15 @@ function layoutOf(el: HTMLElement, parent: CellParagraphLayout, kind: Source['ki
   if (align === 'left' || align === 'center' || align === 'right' || align === 'justify') layout.align = align;
   if (el.localName === 'center') layout.align = 'center';
   if (/^h[1-6]$/.test(el.localName) || /\bMso(?:Title|Heading\d+)\b/i.test(el.className)) layout.title = true;
-  if (kind !== 'web' && !/mso-list/iu.test(el.getAttribute('style') ?? '')) {
-    const side = /^([\d.]+)(pt|cm|in|mm)$/u.exec(el.style.marginInlineStart || (layout.direction === 'rtl' ? el.style.marginRight : el.style.marginLeft));
-    const steps = side && /^(?:p|h[1-6])$/.test(el.localName) ? Math.round((Number(side[1]) * { pt: 25.4 / 72, cm: 10, in: 25.4, mm: 1 }[side[2] as 'pt']) / INDENT_MM) : 0;
-    if (steps > 0) layout.indent = Math.min(6, steps);
+  // Indents as said, never rounded to a step: a whole step where it is one. A web page's margins are its own look.
+  if (kind !== 'web' && !/mso-list/iu.test(el.getAttribute('style') ?? '') && /^(?:p|h[1-6])$/.test(el.localName)) {
+    const rtl = layout.direction === 'rtl';
+    const [start, end, firstLine] = [el.style.marginInlineStart || (rtl ? el.style.marginRight : el.style.marginLeft), el.style.marginInlineEnd || (rtl ? el.style.marginLeft : el.style.marginRight), el.style.textIndent].map(points);
+    if (start !== undefined || end !== undefined || firstLine !== undefined) {
+      const now = paragraphIndents(layout);
+      Object.assign(layout, indentFields({ start: start ?? now.start, end: end ?? now.end, firstLine: firstLine ?? now.firstLine }));
+      for (const key of ['indent', 'indentStart', 'indentEnd', 'firstLine'] as const) if (layout[key] === undefined) delete layout[key];
+    }
   }
   // As said, never rounded to a step: one of the editor's steps where it is one, else Word's lines or points.
   const height = el.style.lineHeight;

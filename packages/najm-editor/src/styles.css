@@ -237,8 +237,10 @@
 .najm-editor .ne-sheet[data-view=pages]>.ne-gap:not(:only-child,:focus){position:relative;z-index:1;height:8px;min-height:0;margin-block:-4px;overflow:hidden}
 .najm-editor .ne-gap:hover{background:color-mix(in srgb,var(--ne-accent,#2563eb) 8%,transparent)}
 .najm-editor [data-paragraph]{position:relative;min-height:1lh}
+/* The first line's indent is the paragraph's: what is set inside its words (a fraction, a root) keeps none. */
+.najm-editor [data-paragraph] *{text-indent:0}
 .najm-editor [data-list]{padding-inline-start:2.8em}
-.najm-editor [data-marker]::before{content:attr(data-marker);position:absolute;inset-inline-start:0;width:2.25em;text-align:end;font-variant-numeric:tabular-nums;user-select:none}
+.najm-editor [data-marker]::before{content:attr(data-marker);position:absolute;inset-inline-start:var(--ne-first,0);width:2.25em;text-align:end;font-variant-numeric:tabular-nums;user-select:none}
 /* Set to the middle or the far side, a list's number goes with its words. */
 .najm-editor :is([data-list][data-align=center],[data-list][data-align=right]:dir(ltr),[data-list][data-align=left]:dir(rtl)){padding-inline-start:0}
 .najm-editor :is([data-list][data-align=center],[data-list][data-align=right]:dir(ltr),[data-list][data-align=left]:dir(rtl))::before{position:static;width:auto;margin-inline-end:.5em}

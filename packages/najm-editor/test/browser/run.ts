@@ -3807,6 +3807,108 @@ await check('writing and the A4 pages: in one long block, the paragraph read sta
   }
 });
 
+await check('indent lengths: on the paragraph’s sides in either direction, the first line apart, a list’s marker moved, in cells; the same pages written, read and printed; one command one undo step; pasted from Word as said', async () => {
+  const long = 'Une ligne de devoir assez longue pour aller à la ligne plusieurs fois sur la page, avec des mots et encore des mots. '.repeat(2).trim();
+  const arabic = 'هذا سطر طويل من الواجب يمتد على عدة أسطر في الصفحة مع كلمات كثيرة وكلمات أخرى أيضا. '.repeat(2).trim();
+  const grid: TableBlock = { id: 'g', kind: 'table', header: false, align: ['left', 'left'], rows: [['Case\nretrait', 'b']], formats: [{ row: 0, column: 0, layout: [{ index: 1, indentStart: 9 }] }] };
+  const said = [{ index: 0, indentStart: 54, indentEnd: 27, firstLine: -18 }, { index: 1, direction: 'rtl' as const, indentStart: 54, indentEnd: 27, firstLine: 18 }, { index: 2, list: 'bullet' as const, indentStart: 20, firstLine: -10 }, { index: 3, indent: 2 }];
+  await show({ a: { value: doc([text('p', [long, arabic, long, 'Deux pas', 'Sans retrait'], { layout: said }), grid]) } });
+  /** In CSS pixels of the sheet, whatever its zoom: each paragraph's box, its first and second lines' ends, its marker's place. */
+  const geometry = () => page.evaluate(() => {
+    const sheet = document.querySelector<HTMLElement>('#a .ne-sheet')!;
+    const scale = sheet.getBoundingClientRect().width / sheet.offsetWidth;
+    return Array.from(document.querySelectorAll<HTMLElement>('#a .ne-sheet [data-block=p] [data-paragraph]'), (paragraph) => {
+      const box = paragraph.getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(paragraph);
+      const lines: { left: number; right: number; top: number }[] = [];
+      for (const rect of range.getClientRects()) {
+        if (!rect.width) continue;
+        const line = lines.find((item) => Math.abs(item.top - rect.top) < 4);
+        if (line) { line.left = Math.min(line.left, rect.left); line.right = Math.max(line.right, rect.right); } else lines.push({ left: rect.left, right: rect.right, top: rect.top });
+      }
+      const px = (value: number) => Math.round((value / scale) * 10) / 10;
+      return { left: px(box.left), right: px(box.right), lines: lines.slice(0, 2).map((line) => [px(line.left), px(line.right)]), marker: parseFloat(getComputedStyle(paragraph, '::before').insetInlineStart) };
+    });
+  });
+  const [p0, p1, p2, p3, plain] = await geometry();
+  const near = (value: number, wanted: number, what: string) => assert.ok(Math.abs(value - wanted) <= 1, `${what}: ${value} for ${wanted}`);
+  // A point is 4/3 of a pixel. From the left: the start 54 pt, the end 27 pt, the first line 18 pt out of the start.
+  near(p0.left - plain.left, 72, 'start');
+  near(plain.right - p0.right, 36, 'end');
+  near(p0.lines[0][0] - p0.left, -24, 'hanging first line');
+  near(p0.lines[1][0] - p0.left, 0, 'second line');
+  // From the right in an Arabic line: its start on the right, its first line 18 pt further in.
+  near(plain.right - p1.right, 72, 'Arabic start');
+  near(p1.left - plain.left, 36, 'Arabic end');
+  near(p1.right - p1.lines[0][1], 24, 'Arabic first line');
+  near(p1.right - p1.lines[1][1], 0, 'Arabic second line');
+  // A list's marker moves; its words begin where its other lines do.
+  near(p2.marker, (-10 * 4) / 3, 'a list’s marker');
+  near(p2.lines[0][0], p2.lines[1][0], 'a list’s lines');
+  // An older step, as before: 1.27 cm each.
+  near(p3.left - plain.left, 96, 'two steps');
+  assert.equal(await field('g').locator('[data-paragraph]').nth(1).evaluate((item) => getComputedStyle(item).marginInlineStart), '12px');
+
+  // Measured as drawn: an end indent makes more lines, more pages; the preview and the PDF count the same, every word where it was.
+  const many = Array.from({ length: 40 }, (_, at) => `${at + 1}. ${long}`);
+  await show({ a: { value: doc([text('m', many)]) } });
+  await paged();
+  const fewer = (await layoutOf()).pages.length;
+  const indented = doc([text('m', many, { layout: many.map((_, index) => ({ index, indentStart: 36.5, indentEnd: 150, firstLine: -18.25 })) })]);
+  await show({ a: { value: indented } });
+  await page.waitForFunction((count) => (window.page.places.a.editor.getState().pages ?? 0) > count, fewer);
+  await settled();
+  const { pages, problems } = await layoutOf();
+  assert.deepEqual(problems, []);
+  assert.ok(pages.length > fewer, `${fewer} then ${pages.length} pages`);
+  const written = await placesIn('.ne-sheet');
+  await showPages(indented);
+  await previewed(pages.length);
+  samePlaces(written, await placesIn('.ne-pages'));
+  assert.deepEqual(await page.evaluate(() => window.page.preview!.print()), []);
+  const html = await printed();
+  assert.match(html, /margin-inline: 36\.5pt 150pt; text-indent: -18\.25pt/u);
+  // Where a page cuts a paragraph, its share on the next page begins no first line.
+  assert.match(html, /<div data-paragraph="\d+" dir="ltr" style="margin-inline: 36\.5pt 150pt;">/u);
+  const paper = await context.newPage();
+  try {
+    await paper.goto(server.url.href);
+    await paper.setContent(html, { waitUntil: 'load' });
+    await paper.evaluate(() => document.fonts.ready);
+    assert.equal((await paper.pdf({ preferCSSPageSize: true })).toString('latin1').match(/\/Type \/Page\b/gu)?.length, pages.length);
+  } finally { await paper.close(); }
+
+  // One command over two paragraphs, undone as one; the indent button from a length to the next step; in cells the same.
+  await show({ a: { value: doc([text('p', ['un', 'deux'], { layout: [{ index: 0, indent: 1 }] }), { ...grid, formats: undefined }]) } });
+  await select(range(['p', 1], ['p', 5]));
+  await page.evaluate(() => window.page.places.a.editor.format({ paragraph: { indentStart: 20, firstLine: -20 } }));
+  assert.deepEqual((await block('p')).layout, [{ index: 0, indentStart: 20, firstLine: -20 }, { index: 1, indentStart: 20, firstLine: -20 }]);
+  near(await field('p').locator('[data-paragraph]').first().evaluate((item) => parseFloat(getComputedStyle(item).textIndent)), (-20 * 4) / 3, 'drawn at once');
+  await page.evaluate(() => window.page.places.a.editor.format({ indent: 1 }));
+  assert.deepEqual((await block('p')).layout, [{ index: 0, indent: 1, firstLine: -20 }, { index: 1, indent: 1, firstLine: -20 }]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await block('p')).layout, [{ index: 0, indentStart: 20, firstLine: -20 }, { index: 1, indentStart: 20, firstLine: -20 }]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await block('p')).layout, [{ index: 0, indent: 1 }]);
+  await select({ blockId: 'g', cells: { row: 0, column: 0, rows: 1, columns: 2 } });
+  await page.evaluate(() => window.page.places.a.editor.format({ paragraph: { indentEnd: 9, firstLine: 9 } }));
+  assert.deepEqual((await block<TableBlock>('g')).formats, [{ row: 0, column: 0, layout: [{ index: 0, indentEnd: 9, firstLine: 9 }, { index: 1, indentEnd: 9, firstLine: 9 }] }, { row: 0, column: 1, layout: [{ index: 0, indentEnd: 9, firstLine: 9 }] }]);
+  await page.keyboard.press('Control+z');
+  assert.equal((await block<TableBlock>('g')).formats, undefined);
+
+  // Pasted from Word: as said, never rounded to a step; a whole step as one; the paragraph pasted in keeps its own.
+  await show({ a: { value: doc([text('p', ['x'])]) } });
+  await focus('p', 1);
+  await paste({
+    'text/html': '<html xmlns:o="urn:schemas-microsoft-com:office:office"><body><p class=MsoNormal>Un</p><p class=MsoNormal style="margin-left:35.45pt;margin-right:14.2pt;text-indent:-17.7pt">Deux</p><p class=MsoNormal style="margin-left:1.27cm">Trois</p><p class=MsoNormal dir=rtl style="margin-right:36pt;text-indent:18pt">أربعة</p></body></html>',
+    'text/plain': 'Un\nDeux\nTrois\nأربعة',
+  });
+  assert.deepEqual((await block('p')).layout?.map(({ index, indent, indentStart, indentEnd, firstLine }) => ({ index, indent, indentStart, indentEnd, firstLine })), [
+    { index: 1, indent: undefined, indentStart: 35.45, indentEnd: 14.2, firstLine: -17.7 }, { index: 2, indent: 1, indentStart: undefined, indentEnd: undefined, firstLine: undefined }, { index: 3, indent: 1, indentStart: undefined, indentEnd: undefined, firstLine: 18 },
+  ]);
+});
+
 const react = await page.evaluate(() => window.page.react);
 await browser.close();
 await server.stop(true);

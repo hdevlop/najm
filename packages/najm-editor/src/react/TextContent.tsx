@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { HIGHLIGHT_CSS, INDENT_MM, SIZE_SCALE, lineHeightOf } from '../clipboard/look';
+import { HIGHLIGHT_CSS, SIZE_SCALE, indentCss, lineHeightOf } from '../clipboard/look';
 import { wayOf } from '../document/direction';
 import type { TextBlock, TextRun } from '../document/model';
 import { leftToRight } from '../math/expressions';
@@ -74,7 +74,8 @@ export function TextContent({ content, part, turns, listFrom = 0, pageBreak, fon
         dir={layout.direction ?? (!paragraph ? undefined : begins ? 'auto' : wayOf(paragraph, math))} data-page-break={layout.pageBreak && begins ? pageBreak ?? '' : undefined}
         style={{
           textAlign: layout.align, textAlignLast: layout.align === 'justify' && !ends ? 'justify' : undefined, lineHeight: lineHeightOf(layout), fontWeight: layout.title ? 700 : undefined, fontSize: layout.title ? '1.35em' : undefined,
-          marginInlineStart: layout.indent ? `${layout.indent * INDENT_MM}mm` : undefined,
+          // A page's share that does not begin the paragraph begins no first line.
+          ...indentCss(begins ? layout : { ...layout, firstLine: undefined }),
           marginBlockStart: turn ? `${turn.push}px` : layout.before && begins ? `${layout.before}pt` : undefined, marginBlockEnd: layout.after && ends ? `${layout.after}pt` : undefined,
         }}>
         <Line text={paragraph} from={start} part={begins && ends ? undefined : { from: from - start, to: to - start }} turns={turns?.filter((item) => item.line && item.at > start && item.at <= end)}

@@ -14,7 +14,7 @@ describe('what a copy says elsewhere', () => {
     expect(plain).toBe('Titre & <b>\nun\ndeux\nمرحبا 3/4');
     expect(html).toContain('<h2 dir="auto" style="text-align:center"><span>Titre &amp; &lt;b&gt;</span></h2><ol><li dir="auto">');
     expect(html).toContain('<span style="font-weight:bold;font-size:13.5pt;color:#c00000">un</span>');
-    expect(html).toContain('<p dir="rtl" style="margin-inline-start:25.4mm">');
+    expect(html).toContain('<p dir="rtl" style="margin-inline-start:72pt">');
   });
 
   it('has a table’s cells, merged ones and pictures, a host’s words and never its payload', () => {

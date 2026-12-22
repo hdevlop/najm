@@ -73,7 +73,7 @@ describe('the words of a Word file', () => {
     const { document } = await opened([
       p(r('a'), '<w:pStyle w:val="Corps"/>'), p(r('b'), '<w:pStyle w:val="Corps"/>'), p(r('c'), '<w:spacing w:before="240" w:line="480" w:lineRule="auto"/><w:ind w:left="1440"/>'), p(r('d'), '<w:spacing w:line="312" w:lineRule="auto"/><w:ind w:left="720" w:hanging="720"/>'),
     ].join(''), { styles });
-    expect(only(document, 'text')[0].layout).toEqual([{ index: 0, lineSpacing: { lines: 1.08 } }, { index: 1, lineSpacing: { lines: 1.08 }, after: 8 }, { index: 2, lineSpacing: { lines: 2 }, indent: 2, before: 12 }, { index: 3, lineSpacing: { lines: 1.3 } }]);
+    expect(only(document, 'text')[0].layout).toEqual([{ index: 0, lineSpacing: { lines: 1.08 } }, { index: 1, lineSpacing: { lines: 1.08 }, after: 8 }, { index: 2, lineSpacing: { lines: 2 }, indent: 2, before: 12 }, { index: 3, lineSpacing: { lines: 1.3 }, indent: 1, firstLine: -36 }]);
   });
 
   it('begins a page where Word does', async () => {

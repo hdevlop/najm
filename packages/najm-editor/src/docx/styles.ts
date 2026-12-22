@@ -66,8 +66,13 @@ export type RunProps = {
 };
 export type NumberRef = { id: string; level: number };
 export type ParaProps = {
-  /** From the line's start, how far before it the first line begins, and after it; in twips. */
-  left?: number; hanging?: number; firstLine?: number;
+  /**
+   * In twips, on the sides of the paragraph's direction: from the line's
+   * start (`w:start`, or `w:left`, a right-to-left paragraph's right), from
+   * its end; how far before the start the first line begins, and after it.
+   * Either of the last two said, both are: `hanging` over `firstLine`, as Word.
+   */
+  left?: number; right?: number; hanging?: number; firstLine?: number;
   before?: number; after?: number;
   /** No room between paragraphs of one style. */
   contextual?: boolean;
@@ -112,6 +117,13 @@ export function runProps(rPr: XmlNode | undefined, theme: ThemeFonts): RunProps 
   } satisfies RunProps);
 }
 
+/** `w:hanging` and `w:firstLine`, both said where either is; a hanging indent where Word reads one. */
+function firstLineOf(ind: Readonly<Record<string, string>>): Pick<ParaProps, 'hanging' | 'firstLine'> {
+  const [hanging, firstLine] = [amount(ind['w:hanging'], 0), amount(ind['w:firstLine'], 0)];
+  if (hanging !== undefined) return { hanging, firstLine: 0 };
+  return firstLine === undefined ? {} : { hanging: 0, firstLine };
+}
+
 export function paraProps(pPr: XmlNode | undefined): ParaProps {
   if (!pPr) return {};
   const spacing = child(pPr, 'w:spacing')?.attrs ?? {};
@@ -123,7 +135,7 @@ export function paraProps(pPr: XmlNode | undefined): ParaProps {
   const borders = elements(child(pPr, 'w:pBdr')).some(drawnLine);
   const room = (side: 'before' | 'after') => (/^(?:1|true|on)$/iu.test(spacing[`w:${side}Autospacing`] ?? '') ? 280 : amount(spacing[`w:${side}`], 0));
   return given({
-    left: amount(ind['w:start'] ?? ind['w:left']), hanging: amount(ind['w:hanging'], 0) ?? (ind['w:firstLine'] === undefined ? undefined : 0), firstLine: amount(ind['w:firstLine'], 0),
+    left: amount(ind['w:start'] ?? ind['w:left']), right: amount(ind['w:end'] ?? ind['w:right']), ...firstLineOf(ind),
     before: room('before'), after: room('after'), contextual: onOff(child(pPr, 'w:contextualSpacing')),
     jc: val(child(pPr, 'w:jc')), bidi: onOff(child(pPr, 'w:bidi')),
     line: line && relative ? (line / 240) * WORD_LINE : undefined, exact: line && !relative ? line / 20 : undefined, atLeast: line && spacing['w:lineRule'] === 'atLeast' ? true : undefined,
@@ -186,14 +198,15 @@ export function styleChain(styles: Styles, id: string | undefined): Style[] {
 // ---- Lists ------------------------------------------------------------------
 
 /** One level of a list: « %1. », « %1) ». `left`: where its words begin, in twips. */
-export type Level = { format: string; text: string; start: number; left?: number };
+/** `first`: where its marker stands from `left`, in twips: below zero, before it. */
+export type Level = { format: string; text: string; start: number; left?: number; first?: number };
 export type Lists = Map<string, Map<number, Level>>;
 
 export function readLists(root: XmlNode | undefined): Lists {
   const lists: Lists = new Map();
   const numbering = find(root, 'w:numbering') ?? NOTHING;
   const levelOf = (node: XmlNode): Level => ({
-    format: val(child(node, 'w:numFmt')) ?? 'decimal', text: val(child(node, 'w:lvlText')) ?? '', start: amount(val(child(node, 'w:start')) ?? '1', 0) ?? 0, left: paraProps(child(node, 'w:pPr')).left,
+    format: val(child(node, 'w:numFmt')) ?? 'decimal', text: val(child(node, 'w:lvlText')) ?? '', start: amount(val(child(node, 'w:start')) ?? '1', 0) ?? 0, ...((({ left, hanging, firstLine }) => given({ left, first: hanging === undefined ? undefined : (firstLine ?? 0) - hanging }))(paraProps(child(node, 'w:pPr')))),
   });
   const index = (node: XmlNode) => amount(node.attrs['w:ilvl'], 0, 8) ?? 0;
   const abstract = new Map<string, Map<number, Level>>();

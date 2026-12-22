@@ -94,7 +94,7 @@ export class BlockWriter {
     let offset = 0;
     paragraphs.forEach((paragraph, index) => {
       const { marker, room } = paragraph;
-      let { title, align, spacing, lineSpacing, direction, indent, pageBreak, list } = paragraph.layout;
+      let { title, align, spacing, lineSpacing, direction, indent, indentStart, indentEnd, firstLine, pageBreak, list } = paragraph.layout;
       let value = '';
       if (marker && !cell) {
         if ('bullet' in marker) list = 'bullet';
@@ -127,7 +127,7 @@ export class BlockWriter {
       else if (cell && !align && cell.align !== ((direction ?? natural) === 'rtl' ? 'right' : 'left')) align = (direction ?? natural) === 'rtl' ? 'right' : 'left';
       const beside = (at: number) => room.contextual && paragraphs[at]?.room.contextual && paragraphs[at].room.style === room.style;
       const [before, after] = [beside(index - 1) ? 0 : room.before, beside(index + 1) ? 0 : room.after].map((points) => Math.min(400, points) || undefined);
-      const props = given({ title, align, spacing, lineSpacing, direction, list, indent, before, after, pageBreak });
+      const props = given({ title, align, spacing, lineSpacing, direction, list, indent, indentStart, indentEnd, firstLine, before, after, pageBreak });
       if (Object.keys(props).length) layout.push({ index: texts.length, ...props });
       texts.push(text);
       offset = end + 1;

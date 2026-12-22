@@ -1,9 +1,9 @@
-import { INDENT_MM, LINE_HEIGHT } from '../clipboard/look';
+import { LINE_HEIGHT } from '../clipboard/look';
 import { assetsIn, loadAsset, pictureSize, type Asset, type AssetBytes } from '../document/assets';
 import { checkBlocks, checkDocument } from '../document/check';
 import { directionOf, listStarts, naturalWay, wayOf } from '../document/direction';
 import { copyJson, defined, lockedBlocks, type EditorHost } from '../document/host';
-import { pageGeometry, type Block, type EditorDocument, type ExtensionBlock, type ImageBlock, type ParagraphLayout, type TableBlock, type TextBlock, type TextRun } from '../document/model';
+import { pageGeometry, paragraphIndents, type Block, type CellParagraphLayout, type EditorDocument, type ExtensionBlock, type ImageBlock, type ParagraphLayout, type TableBlock, type TextBlock, type TextRun } from '../document/model';
 import { cellText } from '../text/cells';
 import { textPieces } from '../text/edit';
 import { DocxError, excerpt, groupNotices, stopIfCancelled, work, type DocxNotice, type DocxNoticeKind, type Steps, type UnwrittenBlock, type UnwrittenPicture, type WorkOptions } from './common';
@@ -11,7 +11,7 @@ import { Writer, type WordParagraph } from './package';
 import { KEPT_TAG, KEPT_VARIABLE, blockWords, keptValue, type DocxExtensions } from './extensions';
 import { plainPicture, type Turn } from '../document/plain';
 import { paragraphRuns, type PictureRun, type Run, type RunStyle } from './runs';
-import { CELL_MM, HEADER_SHADE, OWN, POINT_MM, USUAL, halfPoints, stepped, twips } from './styles';
+import { CELL_MM, HEADER_SHADE, OWN, POINT_MM, USUAL, given, halfPoints, stepped } from './styles';
 
 export interface ExportOptions extends WorkOptions {
   /** What the document's own blocks, pictures and mathematics are, as for an editor. */
@@ -69,13 +69,20 @@ type Placed = { index: number; /** Width over height, as it is shown. */ ratio: 
 /** Between a picture and the words beside it, in millimetres. */
 const BESIDE_MM = 4;
 
+/** A paragraph's indents in Word's twips, those it has: twentieths of the points it says. */
+function indentTwips(layout: CellParagraphLayout): Pick<WordParagraph, 'indent' | 'end' | 'first'> {
+  const { start, end, firstLine } = paragraphIndents(layout);
+  const twentieths = (pt: number) => Math.round(pt * 20) || undefined;
+  return given({ indent: twentieths(start), end: twentieths(end), first: twentieths(firstLine) });
+}
+
 class DocumentWriter {
   readonly notes: { kind: DocxNoticeKind; near: string; blockId?: string; asset?: string; cell?: { row: number; column: number } }[] = [];
   private readonly rtl: boolean;
   private readonly math: boolean;
   private readonly room: ReturnType<typeof pageGeometry>;
   private readonly sizes: ReturnType<typeof halfPoints>;
-  private bullets: Record<'text' | 'cell', { id: number; left: number } | null> = { text: null, cell: null };
+  private bullets: Record<'text' | 'cell', WordParagraph['list'] | null> = { text: null, cell: null };
 
   constructor(
     private readonly document: EditorDocument, private readonly host: EditorHost, private readonly writer: Writer, private readonly pictures: ReadonlyMap<string, Placed>,
@@ -182,7 +189,7 @@ class DocumentWriter {
         runs: paragraphRuns(paragraph, pieces, styleOf, { rtl, math: this.math }), rtl, ...(align ? { align } : {}),
         ...(cell ? { style: layout.title ? OWN.cellTitle : OWN.cell } : layout.title ? { style: OWN.title } : {}),
         ...(layout.pageBreak ? { pageBreakBefore: true } : {}), ...(layout.lineSpacing ? ('pt' in layout.lineSpacing ? { exact: layout.lineSpacing.pt } : { lines: layout.lineSpacing.lines }) : layout.spacing ? { line: LINE_HEIGHT[layout.spacing] } : {}), ...(marked ? { list: marked } : {}),
-        ...(layout.indent ? { indent: layout.indent * twips(INDENT_MM) } : {}), ...(layout.before === undefined ? {} : { before: layout.before }), ...(layout.after === undefined ? {} : { after: layout.after }),
+        ...indentTwips(layout), ...(layout.before === undefined ? {} : { before: layout.before }), ...(layout.after === undefined ? {} : { after: layout.after }),
       };
     });
   }
