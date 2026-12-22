@@ -1,9 +1,9 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { Refusal } from '../commands/commands';
-import { directionOf } from '../document/direction';
+import { directionOf, wayOf } from '../document/direction';
 import { checkDocument } from '../document/check';
 import { DEFAULT_LIMITS, sameJson, type EditorHost } from '../document/host';
-import { pageGeometry, type EditorDocument, type PageMargins, type TextStyle } from '../document/model';
+import { pageGeometry, paragraphIndents, type EditorDocument, type PageMargins, type ParagraphIndents, type TextStyle } from '../document/model';
 import { PX_MM } from '../page/sheet';
 import {
   caretAt, flowOf, isCellSelection, isGapSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, selectAll, stepSelection, type DocumentSelection, type RangeSelection,
@@ -30,7 +30,8 @@ import { useKeepInSight, useKeyboardInset, useViewAnchor } from './phone';
 import { PrintDialog } from './PrintDialog';
 import { PrintPreview } from './PrintPreview';
 import { Outline, type OutlineGroup } from './Outline';
-import { Ruler, VerticalRuler } from './Ruler';
+import { Ruler, VerticalRuler, type RulerIndents } from './Ruler';
+import { indentChange, type IndentMarker } from './indentDrag';
 import { usePointerSelection } from './range';
 import { RangeField } from './RangeField';
 import { atEdgeLine, fieldParagraphs, placeRange, readDirected, readRange } from './selection';
@@ -328,6 +329,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   }, [session]);
   // A margin let go on a ruler: one change of the page, as Page setup makes it.
   const setMargins = useCallback((margins: PageMargins) => { session.run({ type: 'page', page: { margins } }); }, [session]);
+  // An indent marker let go: what it moved, on every paragraph selected, one step to undo.
+  const setIndents = useCallback((marker: IndentMarker, next: ParagraphIndents) => { session.run({ type: 'format', format: { paragraph: indentChange(marker, next) } }); }, [session]);
   const commands = useMemo<NDocumentEditorHandle>(() => {
     const now = <T,>(run: () => T) => { look(); return run(); };
     return detachable(session, {
@@ -675,6 +678,16 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
 
   const state = session.state();
   const limits = { ...DEFAULT_LIMITS, ...host.limits };
+  // The ruler's indent markers: the first paragraph selected in words outside a table, as Word's, in that paragraph's direction.
+  const caret = state.selection;
+  const caretBlock = isTextSelection(caret) && !caret.cell && state.text ? value.blocks.find((block) => block.id === caret.blockId) : undefined;
+  let rulerIndents: RulerIndents | undefined;
+  if (isTextSelection(caret) && caretBlock?.kind === 'text' && state.text) {
+    const { paragraph } = state.text;
+    const words = caretBlock.paragraphs[textOf(caretBlock.paragraphs).slice(0, Math.min(caret.start, caret.end)).split('\n').length - 1] ?? '';
+    const way = paragraph.direction ?? (/\p{L}/u.test(words) ? wayOf(words) : directionOf(value.language));
+    rulerIndents = { indents: paragraphIndents(paragraph), rightToLeft: way === 'rtl', change: setIndents };
+  }
   const home: HomeSetup = {
     defaults: value.defaults, fonts: fonts ? Object.keys(fonts) : DEFAULT_FONTS, stacks: fonts, locale, painting: Boolean(painting), back: () => session.focus(),
     limits: { tableRows: limits.tableRows, tableColumns: limits.tableColumns },
@@ -762,7 +775,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       )}
       {showRuler && paged && <VerticalRuler page={value.page} scale={scale} desk={desk} stamp={pages?.stamp} locale={locale} messages={messages} onMargins={readOnly ? undefined : setMargins} />}
       <div ref={desk} className="ne-desk" onDoubleClick={onDeskDoubleClick} {...copying}>
-        {showRuler && paged && <Ruler page={value.page} scale={scale} rightToLeft={directionOf(value.language) === 'rtl'} locale={locale} messages={messages} desk={desk} onMargins={readOnly ? undefined : setMargins} />}
+        {showRuler && paged && <Ruler page={value.page} scale={scale} rightToLeft={directionOf(value.language) === 'rtl'} locale={locale} messages={messages} desk={desk} onMargins={readOnly ? undefined : setMargins} indents={rulerIndents} />}
         {!readOnly && <RangeField session={session} paster={paster} label={said || messages.text} placed={session.placed} />}
         {/* Zoomed: the room it takes is the scaled one, centred once; what is scaled starts at its left and is turned from there, whatever the direction. */}
         <div className="ne-seen" data-scaled={paged && scale !== 1 ? '' : undefined} style={paged && scale !== 1 ? { width: sheetWidth * scale, height: tall * scale } : undefined}>

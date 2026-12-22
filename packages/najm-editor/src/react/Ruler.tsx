@@ -1,5 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
-import { pageGeometry, type DocumentPage, type PageMargins } from '../document/model';
+import { pageGeometry, type DocumentPage, type PageMargins, type ParagraphIndents } from '../document/model';
+import { draggedIndents, markerPlaces, sameIndents, type IndentMarker } from './indentDrag';
 import { PX_MM } from '../page/sheet';
 import type { EditorMessages } from './messages';
 
@@ -30,21 +31,27 @@ const sign = (side: Side) => (side === 'left' || side === 'top' ? 1 : -1);
  * left to write in; let go, one change of the page; Escape gives it up.
  * Millimetre by millimetre; with Alt, by tenths.
  */
-function useMarginDrag(page: DocumentPage, scale: number, change: MarginsChange | undefined) {
-  const { width, height, margins } = pageGeometry(page);
-  const [drag, setDrag] = useState<Drag | null>(null);
-  const now = useRef<Drag | null>(null);
-  const set = (next: Drag | null) => { now.current = next; setDrag(next); };
-  const k = PX_MM * scale;
-  const dragging = drag !== null;
+/** Something held on a ruler, as React state and as it is now, for the pointer's events between two renders. */
+function useHeld<T>() {
+  const [held, setHeld] = useState<T | null>(null);
+  const now = useRef<T | null>(null);
+  const set = (next: T | null) => { now.current = next; setHeld(next); };
+  const dragging = held !== null;
   // Escape while dragging gives it up, and is nothing else's.
   useEffect(() => {
     if (!dragging) return;
     const doc = globalThis.document;
-    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); set(null); } };
+    const key = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); now.current = null; setHeld(null); } };
     doc.addEventListener('keydown', key, true);
     return () => doc.removeEventListener('keydown', key, true);
   }, [dragging]);
+  return [held, now, set] as const;
+}
+
+function useMarginDrag(page: DocumentPage, scale: number, change: MarginsChange | undefined) {
+  const { width, height, margins } = pageGeometry(page);
+  const [drag, now, set] = useHeld<Drag>();
+  const k = PX_MM * scale;
   const at = (event: { clientX: number; clientY: number }, side: Side) => (vertical(side) ? event.clientY : event.clientX);
   /** A handle's events: `origin`, where on the screen the sheet's side it is measured from stands. */
   const handle = (side: Side, origin: () => number) => (change ? {
@@ -78,18 +85,33 @@ function useMarginDrag(page: DocumentPage, scale: number, change: MarginsChange 
   return { drag, shown, handle, guide: drag ? drag.origin + sign(drag.side) * drag.mm * k : null };
 }
 
-/** The dotted line over the pages and the size said beside it, while a margin is dragged. */
-function Guide({ drag, at, desk, locale, m }: { drag: Drag; at: number; desk: RefObject<HTMLElement | null>; locale: string; m: EditorMessages }) {
+/** A length said as the ruler's guide says it: in centimetres, to the tenth at least. */
+const inCm = (mm: number, locale: string) => `${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 2 }).format(round(mm) / 10)} cm`;
+
+/** The dotted line over the pages and what is said beside it, while a margin or an indent is dragged. */
+function Guide({ said, across, at, desk }: { said: string; across: boolean; at: number; desk: RefObject<HTMLElement | null> }) {
   const room = desk.current?.getBoundingClientRect();
   if (!room) return null;
-  const said = `${m[LABEL[drag.side]]} ${new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 2 }).format(drag.mm / 10)} cm`;
   return (
-    <div className="ne-guide" data-vertical={vertical(drag.side) ? '' : undefined} aria-hidden="true"
-      style={vertical(drag.side) ? { top: at, left: room.left, width: room.width } : { left: at, top: room.top, height: room.height }}>
+    <div className="ne-guide" data-vertical={across ? '' : undefined} aria-hidden="true"
+      style={across ? { top: at, left: room.left, width: room.width } : { left: at, top: room.top, height: room.height }}>
       <span className="ne-guide-said">{said}</span>
     </div>
   );
 }
+
+/** A margin's guide: its name and its size. */
+const marginSaid = (drag: Drag, locale: string, m: EditorMessages) => `${m[LABEL[drag.side]]} ${inCm(drag.mm, locale)}`;
+
+/**
+ * The indents of the paragraph at the caret, for the ruler's markers: in
+ * points, in the paragraph's own direction, and what to do with a marker
+ * let go (one change of the paragraphs selected).
+ */
+export type RulerIndents = { indents: ParagraphIndents; rightToLeft: boolean; change: (marker: IndentMarker, next: ParagraphIndents) => void };
+/** An indent marker being dragged: by which pointer, from where, the indents it began with and has now, and where the ruler's left stands. */
+type IndentDrag = { marker: IndentMarker; pointer: number; from: number; was: ParagraphIndents; now: ParagraphIndents; origin: number };
+const MARKERS: readonly IndentMarker[] = ['first', 'hanging', 'both', 'end'];
 
 /**
  * The sheet's width as a ruler, as it is shown: its margins in grey, the room
@@ -98,20 +120,62 @@ function Guide({ drag, at, desk, locale, m }: { drag: Drag; at: number; desk: Re
  * at their edges when `onMargins` is given; the left one is the sheet's left,
  * whatever the language's direction.
  */
-export const Ruler = memo(function Ruler({ page, scale, rightToLeft, locale, messages: m, desk, onMargins }: {
+export const Ruler = memo(function Ruler({ page, scale, rightToLeft, locale, messages: m, desk, onMargins, indents }: {
   page: DocumentPage; scale: number; rightToLeft: boolean; locale: string; messages: EditorMessages; desk: RefObject<HTMLElement | null>; onMargins?: MarginsChange;
+  /** The indents of the paragraph at the caret, drawn as Word's markers and dragged; none, no markers. */
+  indents?: RulerIndents;
 }) {
   const ruler = useRef<HTMLDivElement>(null);
   const { width } = pageGeometry(page);
   const { drag, shown: margins, handle, guide } = useMarginDrag(page, scale, onMargins);
+  const [moving, movingNow, setMoving] = useHeld<IndentDrag>();
   const [start, end] = rightToLeft ? [margins.right, margins.left] : [margins.left, margins.right];
   const px = (mm: number) => mm * PX_MM * scale;
   const marks = marksOf(start, width);
   const said = m.rulerSaid.replace('{width}', round(width - start - end).toLocaleString(locale)).replace('{start}', round(start).toLocaleString(locale)).replace('{end}', round(end).toLocaleString(locale));
   const side = rightToLeft ? 'right' : 'left';
   const edge = (of: 'left' | 'right') => () => { const box = ruler.current!.getBoundingClientRect(); return of === 'left' ? box.left : box.right; };
+  // The paragraph's indents, in its own direction, from the writing room's sides, the sheet's left counting.
+  const k = PX_MM * scale;
+  const shownIndents = moving?.now ?? indents?.indents;
+  const backwards = Boolean(indents?.rightToLeft);
+  const room = { width: width - margins.left - margins.right, startMargin: backwards ? margins.right : margins.left, endMargin: backwards ? margins.left : margins.right };
+  const fromStart = (mm: number) => (backwards ? width - margins.right - mm : margins.left + mm);
+  const fromEnd = (mm: number) => (backwards ? margins.left + mm : width - margins.right - mm);
+  const places = shownIndents && markerPlaces(shownIndents);
+  const markerAt = (marker: IndentMarker) => (!places ? 0 : marker === 'first' ? fromStart(places.first) : marker === 'end' ? fromEnd(places.end) : fromStart(places.start));
+  const startSide = backwards ? m.indentRight : m.indentLeft;
+  const markerName: Record<IndentMarker, string> = { first: m.indentFirstLine, hanging: m.indentHanging, both: startSide, end: backwards ? m.indentLeft : m.indentRight };
+  const indentSaid = ({ marker, now }: IndentDrag) => {
+    const at = markerPlaces(now);
+    const mm = marker === 'first' ? at.first - at.start : marker === 'hanging' ? at.start - at.first : marker === 'both' ? at.start : at.end;
+    return `${markerName[marker]} ${inCm(mm, locale)}`;
+  };
+  const marker = (which: IndentMarker) => (indents ? {
+    onPointerDown: (event: ReactPointerEvent<HTMLElement>) => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.setPointerCapture?.(event.pointerId);
+      setMoving({ marker: which, pointer: event.pointerId, from: event.clientX, was: indents.indents, now: indents.indents, origin: ruler.current!.getBoundingClientRect().left });
+    },
+    onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
+      const held = movingNow.current;
+      if (!held || held.pointer !== event.pointerId) return;
+      const moved = ((event.clientX - held.from) / k) * (backwards ? -1 : 1);
+      const next = draggedIndents(which, held.was, moved, room, event.altKey ? 0.1 : 1);
+      if (!sameIndents(next, held.now)) setMoving({ ...held, now: next });
+    },
+    onPointerUp: (event: ReactPointerEvent<HTMLElement>) => {
+      const held = movingNow.current;
+      if (!held || held.pointer !== event.pointerId) return;
+      setMoving(null);
+      if (!sameIndents(held.now, held.was)) indents.change(which, held.now);
+    },
+    onPointerCancel: () => setMoving(null),
+  } : {});
   return (
-    <div ref={ruler} className="ne-ruler" role="img" aria-label={said} title={said} dir={rightToLeft ? 'rtl' : 'ltr'} style={{ width: px(width) }} data-dragging={drag ? '' : undefined}>
+    <div ref={ruler} className="ne-ruler" role="img" aria-label={said} title={said} dir={rightToLeft ? 'rtl' : 'ltr'} style={{ width: px(width) }} data-dragging={drag || moving ? '' : undefined}>
       <span className="ne-ruler-margin" style={{ [side]: 0, width: px(start) }} />
       <span className="ne-ruler-margin" style={{ [rightToLeft ? 'left' : 'right']: 0, width: px(end) }} />
       {marks.map(({ at, number }) => (
@@ -120,7 +184,12 @@ export const Ruler = memo(function Ruler({ page, scale, rightToLeft, locale, mes
       {onMargins && (['left', 'right'] as const).map((of) => (
         <span key={of} className="ne-margin-grip" data-side={of} title={m[LABEL[of]]} style={{ [of]: px(margins[of]) }} {...handle(of, edge(of))} />
       ))}
-      {drag && guide !== null && <Guide drag={drag} at={guide} desk={desk} locale={locale} m={m} />}
+      {indents && MARKERS.map((which) => (
+        <span key={which} className="ne-indent" data-marker={which} data-held={moving?.marker === which ? '' : undefined} title={markerName[which]}
+          style={{ left: px(markerAt(which)) }} {...marker(which)} />
+      ))}
+      {drag && guide !== null && <Guide said={marginSaid(drag, locale, m)} across={false} at={guide} desk={desk} />}
+      {moving && <Guide said={indentSaid(moving)} across={false} at={moving.origin + markerAt(moving.marker) * k} desk={desk} />}
     </div>
   );
 });
@@ -190,7 +259,7 @@ export const VerticalRuler = memo(function VerticalRuler({ page, scale, desk, st
           </div>
         ))}
       </div>
-      {drag && guide !== null && <Guide drag={drag} at={guide} desk={desk} locale={locale} m={m} />}
+      {drag && guide !== null && <Guide said={marginSaid(drag, locale, m)} across at={guide} desk={desk} />}
     </div>
   );
 });

@@ -295,7 +295,9 @@ default.
   the footer and the page numbers (a double click on the top or the foot of a
   page opens them too). View has pages or writing, the zoom (100 %, the page's
   width, one page), the ruler, the navigation pane and the focus mode. Nothing
-  in View changes the document. The status bar has a zoom slider; the
+  in View changes the document. On the rulers, the margins are dragged at
+  their edges and the paragraph's indents by Word's markers, each one step to
+  undo. The status bar has a zoom slider; the
   percentage goes back to the page's width. Your own lines go in the
   navigation pane, each taking the reader to its block:
 

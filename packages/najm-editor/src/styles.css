@@ -400,6 +400,12 @@
 .najm-editor .ne-margin-grip:hover,.najm-editor [data-dragging] .ne-margin-grip{background:color-mix(in srgb,var(--ne-accent,#2563eb) 30%,transparent)}
 .najm-editor .ne-vruler .ne-margin-grip{top:auto;bottom:auto;inset-inline:0;width:auto;height:9px;transform:translateY(-50%);cursor:row-resize}
 .najm-editor .ne-vruler .ne-margin-grip[data-side=bottom]{transform:translateY(50%)}
+/* A paragraph's indents, as Word's markers: the first line's above, the other lines' below with the square that moves both, the end's below; between them, from 7 to 11 px, the margin's edge is taken, as in Word. */
+.najm-editor .ne-indent{position:absolute;z-index:2;width:9px;transform:translateX(-50%);background:var(--ne-muted,#6b7280);cursor:ew-resize;touch-action:none}
+.najm-editor .ne-indent:hover,.najm-editor .ne-indent[data-held]{background:var(--ne-accent,#2563eb)}
+.najm-editor .ne-indent[data-marker=first]{top:0;height:7px;clip-path:polygon(0 0,100% 0,50% 100%)}
+.najm-editor .ne-indent:is([data-marker=hanging],[data-marker=end]){top:11px;height:5px;clip-path:polygon(50% 0,100% 100%,0 100%)}
+.najm-editor .ne-indent[data-marker=both]{top:16px;height:6px;clip-path:inset(1px 1px 0 1px)}
 .najm-editor .ne-guide{position:fixed;z-index:20;width:0;border-left:1px dashed var(--ne-accent,#2563eb);pointer-events:none}
 .najm-editor .ne-guide[data-vertical]{height:0;border-left:0;border-top:1px dashed var(--ne-accent,#2563eb)}
 .najm-editor .ne-guide-said{position:absolute;top:4px;left:6px;padding:2px 6px;border-radius:4px;background:var(--ne-surface,#f8fafc);color:var(--ne-text,#111827);box-shadow:0 1px 4px rgb(0 0 0 / .25);font:11px/1.4 system-ui,sans-serif;white-space:nowrap}

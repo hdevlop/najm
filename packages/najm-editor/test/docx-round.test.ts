@@ -6,6 +6,7 @@ import { encodeAsset } from '../src/document/assets';
 import type { EditorDocument } from '../src/document/model';
 import { host, letter, totalBlock } from './letter';
 import { anyDocument, contents, jpeg, kinds, lookOf, png } from './word';
+import { draggedIndents, indentChange } from '../src/react/indentDrag';
 
 const src = { png: encodeAsset({ mediaType: 'image/png', bytes: png(40, 20) }), jpeg: encodeAsset({ mediaType: 'image/jpeg', bytes: jpeg(80, 40) }) };
 const text = (paragraphs: string[], more: object = {}) => ({ id: 'p', kind: 'text' as const, paragraphs, ...more });
@@ -18,6 +19,24 @@ describe('a document written to Word and read back', () => {
       expect(checkDocument(document)).toEqual([]);
       expect((await importDocx((await exportDocx(document)).bytes)).document.page.margins).toEqual(margins);
     }
+  });
+
+  it('keeps indents dragged on the ruler, in a French and an Arabic paragraph, to the twentieth of a point', async () => {
+    const was = { start: 0, end: 0, firstLine: 0 };
+    const room = { width: 160, startMargin: 25, endMargin: 25 };
+    const dragged = [
+      indentChange('first', draggedIndents('first', was, 10, room)),
+      indentChange('hanging', draggedIndents('hanging', { start: 36, end: 0, firstLine: 0 }, 7.3, room, 0.1)),
+      indentChange('both', draggedIndents('both', was, 12.7, room, 0.1)),
+      { ...indentChange('end', draggedIndents('end', was, -15, room)), direction: 'rtl' as const },
+    ];
+    const layout = dragged.map((each, index) => Object.fromEntries(Object.entries({ index, ...each }).filter(([, value]) => value !== undefined)));
+    const document = french(text(['Un', 'Deux', 'Trois', 'أربعة'], { layout }));
+    expect(checkDocument(document)).toEqual([]);
+    const back = (await importDocx((await exportDocx(document)).bytes)).document.blocks[0] as { layout?: unknown };
+    // The Arabic paragraph's direction comes back as its words say it, not as a field.
+    const indents = (all: unknown) => (all as Record<string, unknown>[]).map(({ direction: _, ...rest }) => rest);
+    expect(indents(back.layout)).toEqual(indents(layout));
   });
 
   it('looks the same, twice over, whatever is in it', async () => {

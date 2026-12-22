@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+Indent markers on the ruler (W5 of the editor plan, the fourth part of its
+rulers).
+
+- **Word's four markers** on the horizontal ruler for the paragraph at the
+  caret: the first line's triangle above, the hanging triangle below it with
+  the square that moves both, and the end's triangle. The hanging marker moves
+  the other lines while the first line stays where it is, as in Word.
+- **In the paragraph's own direction:** an Arabic paragraph's start is its
+  right, whatever the interface's language.
+- **Dragged as the margins are:** a dotted guide and what moves said in
+  centimetres (« Retrait de première ligne 1,0 cm »), millimetre by
+  millimetre or by tenths with Alt, Escape gives it up. Never past the
+  sheet's edge, nor with less than a centimetre left to write.
+- **Letting go is one change, one step to undo,** on every paragraph
+  selected, each keeping the indents the marker does not move. A whole step
+  of 1.27 cm is said as `indent`, so the indent buttons still go on from it.
+  The caret and the selection stay.
+- **None** in a table's cell, over several blocks, in writing view or read
+  only. New messages: `indentFirstLine`, `indentHanging`, `indentLeft`,
+  `indentRight`.
+
 Margins dragged on the rulers (W5 of the editor plan, the third part of its
 rulers).
 

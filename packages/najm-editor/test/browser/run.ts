@@ -3103,8 +3103,9 @@ await check('margins dragged on the rulers: a dotted guide and the size while it
   /** A grip dragged by `by` pixels across or down; `then` before letting go. */
   const drag = async (grip: ReturnType<typeof page.locator>, by: number, then?: () => Promise<void>) => {
     const box = (await grip.boundingBox())!;
-    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
     const across = (await grip.getAttribute('data-side'))!.match(/left|right/u);
+    // Across, between the indent markers above and below, as in Word.
+    const [x, y] = [box.x + box.width / 2, across ? box.y + 9 : box.y + box.height / 2];
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(across ? x + by / 2 : x, across ? y : y + by / 2, { steps: 3 });
@@ -3159,6 +3160,97 @@ await check('margins dragged on the rulers: a dotted guide and the size while it
   // Read only: nothing to drag.
   await show({ a: { value: report(), readOnly: true, ruler: true, view: 'pages' } });
   assert.equal(await page.locator('#a .ne-margin-grip').count(), 0);
+});
+
+await check('indent markers on the ruler: the first line, hanging, both and the end of the paragraph at the caret, each one step to undo, the guide naming it; Escape gives it up; an Arabic paragraph from its right; none in a table or read only', async () => {
+  const PX_MM = 96 / 25.4;
+  /** Millimetres said as an indent is: in points, to the twentieth. */
+  const pt = (mm: number) => Math.round((mm * 72) / 25.4 * 20) / 20;
+  const indentsOf = async (index = 1) => {
+    const { indent, indentStart, indentEnd, firstLine } = ((await block('t1')).layout ?? []).find((each) => each.index === index) ?? {};
+    return { indent, indentStart, indentEnd, firstLine };
+  };
+  const none = { indent: undefined, indentStart: undefined, indentEnd: undefined, firstLine: undefined };
+  const marker = (which: string) => page.locator(`#a .ne-ruler .ne-indent[data-marker=${which}]`);
+  /** A marker dragged by `by` pixels across; `then` before letting go. */
+  const drag = async (which: string, by: number, then?: () => Promise<void>) => {
+    const box = (await marker(which).boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + by / 2, y, { steps: 3 });
+    await page.mouse.move(x + by, y, { steps: 3 });
+    await then?.();
+    await page.mouse.up();
+    await settled();
+  };
+  const at = async (which: string) => { const box = (await marker(which).boundingBox())!; return box.x + box.width / 2; };
+  await show({ a: { value: report(), ribbon: true, status: true, layout: 'fill', height: 640, ruler: true } });
+  await paged(6);
+  // The caret in « P1 », the second paragraph.
+  const p1 = 'Compte rendu\n'.length + 3;
+  await focus('t1', p1);
+  assert.equal(await page.locator('#a .ne-ruler .ne-indent').count(), 4);
+  assert.deepEqual(await indentsOf(), none);
+  // Every marker at the left margin's edge, 20 mm in, the end at the right one's.
+  const sheet = await page.locator('#a .ne-ruler').boundingBox();
+  for (const which of ['first', 'hanging', 'both']) assert.ok(Math.abs(await at(which) - sheet!.x - 20 * PX_MM) < 1, which);
+  assert.ok(Math.abs(await at('end') - sheet!.x - (210 - 20) * PX_MM) < 1, 'end');
+  // The first line ten millimetres in, said on the way.
+  await drag('first', 10 * PX_MM, async () => {
+    assert.equal(await page.locator('#a .ne-guide').count(), 1);
+    assert.equal(await page.locator('#a .ne-guide-said').innerText(), 'First line indent 1.0 cm');
+  });
+  assert.equal(await page.locator('#a .ne-guide').count(), 0);
+  assert.deepEqual(await indentsOf(), { ...none, firstLine: pt(10) });
+  // Drawn so: the first line's words begin ten millimetres in.
+  const indentDrawn = () => page.locator('#a [data-block=t1] [data-paragraph]').nth(1).evaluate((item) => parseFloat(getComputedStyle(item).textIndent));
+  assert.ok(Math.abs(await indentDrawn() - 10 * PX_MM) < 0.5);
+  // The caret is where it was.
+  await page.keyboard.type('Z');
+  assert.equal((await block('t1')).paragraphs[1][3], 'Z');
+  await page.keyboard.press('Control+z');
+  // The hanging marker: the other lines ten millimetres further in, the first line staying where it is.
+  await drag('hanging', 20 * PX_MM);
+  assert.deepEqual(await indentsOf(), { ...none, indentStart: pt(20), firstLine: pt(10) - pt(20) });
+  // The square: both, five millimetres back.
+  await drag('both', -5 * PX_MM);
+  assert.deepEqual(await indentsOf(), { ...none, indentStart: pt(15), firstLine: pt(10) - pt(20) });
+  // The end, twenty millimetres in from the right.
+  await drag('end', -20 * PX_MM);
+  assert.deepEqual(await indentsOf(), { ...none, indentStart: pt(15), firstLine: pt(10) - pt(20), indentEnd: pt(20) });
+  // Escape gives it up.
+  await drag('both', 30 * PX_MM, async () => { await page.keyboard.press('Escape'); });
+  assert.equal((await indentsOf()).indentStart, pt(15));
+  // Each was one step: four undone, none is left; the title above was never touched.
+  for (let step = 0; step < 4; step += 1) await page.keyboard.press('Control+z');
+  await settled();
+  assert.deepEqual(await indentsOf(), none);
+  assert.deepEqual(await indentsOf(0), none);
+  // Several paragraphs selected: the marker moves what it moves on each.
+  const [title, first] = (await block('t1')).paragraphs;
+  await focus('t1', p1, title.length + 1 + first.length + 1 + 2);
+  await drag('both', 10 * PX_MM);
+  assert.equal((await indentsOf(1)).indentStart, pt(10), 'the first selected');
+  assert.equal((await indentsOf(2)).indentStart, pt(10), 'the second selected');
+  // An Arabic paragraph: its start is at the right; the square dragged left goes further in.
+  const arabic = report();
+  const t1 = arabic.blocks[0] as TextBlock;
+  t1.layout = [...(t1.layout ?? []), { index: 1, direction: 'rtl' as const }].sort((one, other) => one.index - other.index);
+  await show({ a: { value: arabic, ribbon: true, layout: 'fill', height: 640, ruler: true } });
+  await paged(6);
+  await focus('t1', p1);
+  const right = (await page.locator('#a .ne-ruler').boundingBox())!;
+  assert.ok(Math.abs(await at('both') - right.x - (210 - 20) * PX_MM) < 1, 'from the right');
+  await drag('both', -10 * PX_MM, async () => {
+    assert.equal(await page.locator('#a .ne-guide-said').innerText(), 'Right indent 1.0 cm');
+  });
+  assert.equal((await indentsOf()).indentStart, pt(10), 'arabic');
+  // In a table's cell, none; read only, none.
+  await select({ blockId: 'g1', cell: { row: 1, column: 0 }, start: 0, end: 0 });
+  assert.equal(await page.locator('#a .ne-indent').count(), 0);
+  await show({ a: { value: report(), readOnly: true, ruler: true, view: 'pages' } });
+  assert.equal(await page.locator('#a .ne-indent').count(), 0);
 });
 
 await check('W4 review: one page fits under the ruler; every result of a search can be reached, the count is of them all', async () => {
