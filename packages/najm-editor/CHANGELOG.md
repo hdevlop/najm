@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.2 - unreleased
+## 0.2.2 - 2026-12-22
 
 Fixes found in a further review, of 0.2.1.
 
