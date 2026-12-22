@@ -1,6 +1,15 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-22
+
+The editor's own word processor: a writing screen that opens straight into
+the words, a ribbon where Word has its tools, writing on a phone, the page
+and printing made predictable, and Word's rulers, styles, spacing and tabs
+(W0–W5 of the editor plan). Documents of 0.2 open and draw as before. New
+optional fields a document may now hold: `lineSpacing`, `indentStart`,
+`indentEnd`, `firstLine` and `tabs` on a paragraph's layout, `strike` and
+`script` on a run. A host that keeps documents of its own should accept
+them, or leave the tools that write them out. The parts, newest first:
 
 Tabs drawn at their stops (W5 of the editor plan, the fifth part of its
 rulers; the ruler's selector comes later).
