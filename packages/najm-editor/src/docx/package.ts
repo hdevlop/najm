@@ -1,6 +1,6 @@
 import { strToU8 } from 'fflate';
 import { LINE_HEIGHT } from '../clipboard/look';
-import { pageGeometry, type DocumentPage, type TableBlock } from '../document/model';
+import { pageGeometry, type DocumentPage, type TabStop, type TableBlock } from '../document/model';
 import { RUNNING_MM } from '../page/sheet';
 import { isQuarter, keptSides, type Turn } from '../document/plain';
 import { directedRuns, mergedRuns, runProperties, textRun, type PictureRun, type Run, type RunStyle } from './runs';
@@ -31,6 +31,8 @@ export type WordParagraph = {
   list?: { id: number; left: number; first: number };
   /** In twips, on the sides of the paragraph's direction: from the line's start, from its end; its first line from the start (a list's marker, from where the list puts it). */
   indent?: number; end?: number; first?: number;
+  /** Its tab stops, from the line's start in its direction, as the document says them. */
+  tabs?: readonly TabStop[];
 };
 export type WordCell = { paragraphs: WordParagraph[]; width: number; span: number; vMerge?: 'restart' | 'continue'; shading?: string };
 export type WordTable = { rows: WordCell[][]; widths: number[]; heights?: readonly (number | null)[]; borders: NonNullable<TableBlock['borders']>; header: boolean; rtl: boolean };
@@ -91,11 +93,13 @@ export class Writer {
       + `</pic:pic></a:graphicData></a:graphic></wp:${wrap ? 'anchor' : 'inline'}></w:drawing></w:r>`;
   }
 
-  private paragraphXml({ runs, rtl, align, style, pageBreakBefore, keepNext, line, lines: said, exact, before, after, list, indent, end, first }: WordParagraph) {
+  private paragraphXml({ runs, rtl, align, style, pageBreakBefore, keepNext, line, lines: said, exact, before, after, list, indent, end, first, tabs }: WordParagraph) {
     let props = style ? `<w:pStyle w:val="${style}"/>` : '';
     if (keepNext) props += '<w:keepNext/>';
     if (pageBreakBefore) props += '<w:pageBreakBefore/>';
     if (list) props += `<w:numPr><w:ilvl w:val="0"/><w:numId w:val="${list.id}"/></w:numPr>`;
+    // Word's « left » and « right » are a right-to-left paragraph's start and end, as for its indents.
+    if (tabs?.length) props += `<w:tabs>${tabs.map(({ at, kind, leader }) => `<w:tab w:val="${kind === 'start' ? 'left' : kind === 'end' ? 'right' : kind}"${leader ? ` w:leader="${leader}"` : ''} w:pos="${Math.round(at * 20)}"/>`).join('')}</w:tabs>`;
     if (rtl) props += '<w:bidi/>';
     const spacing = [
       before === undefined ? '' : `w:before="${Math.round(before * 20)}"`, after === undefined ? '' : `w:after="${Math.round(after * 20)}"`,

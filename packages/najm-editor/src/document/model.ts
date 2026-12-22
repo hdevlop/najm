@@ -102,6 +102,14 @@ export interface CellParagraphLayout {
    * its words begin where the other lines do, as in Word.
    */
   firstLine?: number;
+  /**
+   * Word's tab stops, in order, each at its own place: in points by
+   * twentieths (Word's twips) from the writing room's start in the
+   * paragraph's direction, as `indentStart` is, not from the indent; from
+   * -1584 to 1584, `MOST_TABS` at most. Past the last, a tab goes on to the
+   * document's default stops.
+   */
+  tabs?: TabStop[];
   /** Room before and after, in points. */
   before?: number;
   after?: number;
@@ -188,6 +196,21 @@ export interface ExtensionBlock {
   version: number;
   data: Json;
 }
+
+/**
+ * How the words after a tab stand on its stop, as Word's: from it on
+ * (`start`, Word's « left » in a French line, « right » in an Arabic one),
+ * around it (`center`), up to it (`end`), their decimal sign on it
+ * (`decimal`); or a line drawn down there, no stop for a tab (`bar`).
+ */
+export const TAB_KINDS = ['start', 'center', 'end', 'decimal', 'bar'] as const;
+export type TabKind = (typeof TAB_KINDS)[number];
+/** What fills the room a tab leaves before its stop: dots, hyphens, a line, middle dots. None, nothing. */
+export const TAB_LEADERS = ['dot', 'hyphen', 'underscore', 'middleDot'] as const;
+export type TabLeader = (typeof TAB_LEADERS)[number];
+export type TabStop = { at: number; kind: TabKind; leader?: TabLeader };
+/** The most stops a paragraph keeps, as Word. */
+export const MOST_TABS = 64;
 
 /** One step of `indent`, Word's 1.27 cm, in points. */
 export const INDENT_STEP_PT = 36;

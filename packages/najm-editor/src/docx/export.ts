@@ -189,7 +189,7 @@ class DocumentWriter {
         runs: paragraphRuns(paragraph, pieces, styleOf, { rtl, math: this.math }), rtl, ...(align ? { align } : {}),
         ...(cell ? { style: layout.title ? OWN.cellTitle : OWN.cell } : layout.title ? { style: OWN.title } : {}),
         ...(layout.pageBreak ? { pageBreakBefore: true } : {}), ...(layout.lineSpacing ? ('pt' in layout.lineSpacing ? { exact: layout.lineSpacing.pt } : { lines: layout.lineSpacing.lines }) : layout.spacing ? { line: LINE_HEIGHT[layout.spacing] } : {}), ...(marked ? { list: marked } : {}),
-        ...indentTwips(layout), ...(layout.before === undefined ? {} : { before: layout.before }), ...(layout.after === undefined ? {} : { after: layout.after }),
+        ...indentTwips(layout), ...(layout.tabs ? { tabs: layout.tabs } : {}), ...(layout.before === undefined ? {} : { before: layout.before }), ...(layout.after === undefined ? {} : { after: layout.after }),
       };
     });
   }
