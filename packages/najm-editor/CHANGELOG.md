@@ -2,6 +2,26 @@
 
 ## Unreleased
 
+Tabs drawn at their stops (W5 of the editor plan, the fifth part of its
+rulers; the ruler's selector comes later).
+
+- **Each tab as wide as up to its stop**, as Word lays it: what follows it
+  from the stop (`start`), around it (`center`), up to it (`end`), or its
+  decimal sign on it (`decimal`, a point or a comma before a digit; with
+  none, as `end`). Past the paragraph's own stops, Word's default ones every
+  1.27 cm; a hanging indent is a stop, where the words of a « 1.<tab> » begin.
+  A stop past the line's end ends there, the tab on its line.
+- **In the paragraph's own direction,** an Arabic line's from its right, from
+  the writing room's start and not the indent, at any zoom; in a table's cell
+  as on the page.
+- **Leaders** fill the room: dots, hyphens, a line or middle dots. **Bars**
+  are lines down the paragraph at their place.
+- **The same where it is typed, measured and printed:** laid again after each
+  change, when a font arrives and before the pages are counted, so the pages
+  break as they are drawn; printed and in the PDF at the same width.
+- **Word:** the `tabs` notice is no longer said. Its kind stays, for the hosts
+  that name it.
+
 Indent markers on the ruler (W5 of the editor plan, the fourth part of its
 rulers).
 
@@ -39,8 +59,6 @@ drawing tabs at them and the ruler's selector come later).
   taking one away, Word's « left » and « right » a paragraph's start and end
   in either direction, a list's own stop left to the list; written back
   before `w:bidi`. Random Word round trips now include tab stops.
-- **Not yet drawn at their places:** a tab still goes to the usual stops on
-  the page. The `tabs` notice now says the stops are kept but not yet drawn.
 
 Margins dragged on the rulers (W5 of the editor plan, the third part of its
 rulers).

@@ -8,6 +8,7 @@ import { PX_MM, pageNumber, type PageRoom } from '../page/sheet';
 import { tablePart } from '../text/grid';
 import { ImageView, TableView, type PictureWords } from './blocks';
 import { ExtensionView, NO_EXTENSIONS, setUpExtensions, type EditorExtension, type ExtensionSetup } from './extensions';
+import { layTabs } from './tabs';
 import { SHEET_GAP, blocksOn, layPages, type Laid, type Measured, type PageProblem, type PageSlice } from './measure';
 import { messagesFor, type EditorMessages } from './messages';
 import { printSheets, type PrintSending } from './print';
@@ -85,6 +86,8 @@ export const PageMeasure = memo(function PageMeasure({ document, host, words, op
   const measure = useCallback(() => {
     const element = flow.current;
     if (!element?.offsetWidth) return;
+    // A font that arrived, or the flow's width, moves what is before a tab: laid again before the lines are counted.
+    layTabs(element);
     const tall = (name: string) => root.current!.querySelector<HTMLElement>(`[data-running=${name}]`)?.offsetHeight ?? 0;
     const { fontFamily: font, fontSize, lineHeight } = getComputedStyle(element);
     const look = [element.offsetWidth, font, fontSize, lineHeight, element.ownerDocument.defaultView?.devicePixelRatio, arrivals.current].join('|');

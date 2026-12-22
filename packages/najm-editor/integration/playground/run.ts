@@ -822,6 +822,56 @@ await check('indent markers: the first line of a paragraph ten millimetres in on
   await close();
 });
 
+await check('tab stops from Word: a form of dotted answer lines and marks lined up on their comma, drawn at their stops, the pages counted the same in the editor, the preview and the PDF', async () => {
+  const { exportDocx } = await import('../../dist/docx.js');
+  const lines = Array.from({ length: 70 }, (_, index) => (index % 2 ? `Question ${index}\t${index},50` : `Réponse ${index} :\t`));
+  const layout = lines.map((_, index) => ({ index, tabs: index % 2 ? [{ at: 300, kind: 'decimal' as const }] : [{ at: 453.6, kind: 'end' as const, leader: 'dot' as const }] }));
+  const { bytes } = await exportDocx({ schemaVersion: 1, language: 'fr', page: { size: 'A4', orientation: 'portrait' }, blocks: [{ id: 'form', kind: 'text', paragraphs: lines, layout }] });
+  const { page, noise, close } = await writing(1366, 768, 'fr', false, 'tabs');
+  const ribbon = page.locator('.ne-ribbon');
+  const chooser = page.waitForEvent('filechooser');
+  await ribbon.getByRole('button', { name: 'Fichier' }).click();
+  await page.getByRole('menu', { name: 'Fichier' }).getByRole('menuitem', { name: /Ouvrir un fichier Word/u }).click();
+  await (await chooser).setFiles({ name: 'formulaire.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: Buffer.from(bytes) });
+  const dialog = page.getByRole('dialog', { name: /Ouvrir · formulaire\.docx/u });
+  assert.doesNotMatch(await dialog.innerText(), /taquets|tabulation/iu);
+  await dialog.getByRole('button', { name: 'Remplacer le document' }).click();
+  await dialog.waitFor({ state: 'detached' });
+  // Each dotted line ends at its stop, 16 cm in; each mark's comma at its own, 300 pt in.
+  const placed = () => page.evaluate(() => {
+    const field = document.querySelector<HTMLElement>('.ne-sheet .ne-text')!;
+    const room = field.getBoundingClientRect();
+    const point = (96 / 72) * (room.width / field.offsetWidth);
+    const paragraphs = Array.from(field.querySelectorAll<HTMLElement>(':scope > [data-paragraph]')).slice(0, 2);
+    const dotted = paragraphs[0].querySelector<HTMLElement>('.ne-tab[data-leader=dot]')!.getBoundingClientRect();
+    const words = Array.from(paragraphs[1].querySelectorAll('[data-offset]')).find((span) => span.textContent!.includes(','))!.firstChild!;
+    const sign = document.createRange();
+    sign.setStart(words, words.textContent!.indexOf(','));
+    sign.setEnd(words, words.textContent!.indexOf(',') + 1);
+    return { line: (dotted.right - room.left) / point, comma: (sign.getBoundingClientRect().left - room.left) / point };
+  });
+  await page.waitForFunction(() => document.querySelectorAll('.ne-sheet .ne-tab[data-leader=dot]').length >= 35, null, { timeout: 10_000 });
+  const { line, comma } = await placed();
+  assert.ok(Math.abs(line - 453.6) < 1 && Math.abs(comma - 300) < 1, `${line} and ${comma}`);
+  const counted = () => page.evaluate(() => Number(/sur (\d+)/u.exec(document.querySelector('.ne-status')!.textContent!)?.[1] ?? 0));
+  const pages = await counted();
+  assert.ok(pages >= 2, `${pages} pages`);
+  await page.keyboard.press('Control+p');
+  const preview = page.getByRole('dialog', { name: 'Aperçu avant impression' });
+  await preview.getByText(`${pages} pages`).waitFor({ timeout: 15_000 });
+  await preview.getByRole('button', { name: 'Imprimer', exact: true }).click();
+  await page.waitForFunction(() => (window as unknown as { sent?: string }).sent, null, { timeout: 20_000 });
+  const sent = await page.evaluate(() => (window as unknown as { sent: string }).sent);
+  assert.equal(sent.match(/<span class="ne-tab"[^>]*style="[^"]*width: [1-9]/gu)?.length, 70, 'every tab printed with its width');
+  const paper = await page.context().newPage();
+  await paper.setContent(sent, { waitUntil: 'load' });
+  const pdf = await paper.pdf({ preferCSSPageSize: true });
+  assert.equal(pdf.toString('latin1').match(/\/Type\s*\/Page[^s]/gu)?.length, pages, 'pages in the PDF');
+  await paper.close();
+  assert.deepEqual(noise, []);
+  await close();
+});
+
 await check('styles: Enter after a subtitle goes on in an instruction, typed in italics; after a title, in Normal', async () => {
   const { page, noise, close } = await writing(1366, 768, 'fr', false);
   const tile = (name: string) => page.locator('.ne-ribbon .ne-tiles').getByRole('button', { name, exact: true });

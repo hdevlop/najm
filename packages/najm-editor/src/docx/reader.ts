@@ -714,8 +714,6 @@ export class DocumentReader {
     // An empty line the editor put between two tables.
     if (own && styleId === OWN.gap && !hasText && !this.pending.length && !this.boxes.length) { this.current = null; return; }
     if (hasText && para.other && !framedParagraph(node)) this.note('formatting');
-    // Kept, but not yet drawn at their places: said, where a tab goes to one.
-    if (tabs?.some((tab) => tab.kind !== 'bar') && paragraph.pieces.some((piece) => piece.text.includes('\t'))) this.note('tabs');
     const row = this.boxRows(paragraph, para.bidi === true);
     // An equation on its own line is centred, as Word shows it, where the paragraph sets no alignment of its own.
     if (this.displayMath === 'center' && !layout.align && jc === undefined) layout.align = 'center';

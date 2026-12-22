@@ -5,10 +5,28 @@ import type { TextBlock, TextRun } from '../document/model';
 import { leftToRight } from '../math/expressions';
 import { mathTokens, type MathPart, type MathToken } from '../math/tokens';
 import { textPieces } from '../text/edit';
+import { paragraphIndents, type TabStop } from '../document/model';
+import { layParagraphTabs, watchTabFonts, writeStops } from './tabs';
 
 /** Blanks one by one, the words between them whole. */
 const BLANKS = /[ \u00a0\t\n]|[^ \u00a0\t\n]+/gu;
-const BLANK_CLASS: Readonly<Record<string, string>> = { ' ': 'ne-mark-space', '\u00a0': 'ne-mark-nbsp', '\t': 'ne-mark-tab', '\n': 'ne-mark-soft' };
+const BLANK_CLASS: Readonly<Record<string, string>> = { ' ': 'ne-mark-space', '\u00a0': 'ne-mark-nbsp', '\t': 'ne-tab ne-mark-tab', '\n': 'ne-mark-soft' };
+/** A tab on its own, its words whole around it. */
+const TABS = /\t|[^\t]+/gu;
+/** Laid each time it is drawn: what is before a tab may have moved. */
+const layTabsOf = (element: HTMLElement | null) => { if (element) { watchTabFonts(element.ownerDocument); layParagraphTabs(element); } };
+
+/**
+ * The stops a paragraph's tabs go to, in order: its own, and Word's one at a
+ * hanging indent, where the words of a « 1.<tab> » begin. Bars are lines, no
+ * stops: they are drawn apart.
+ */
+function stopsOf(layout: Partial<NonNullable<Content['layout']>[number]>): TabStop[] {
+  const own = layout.tabs ?? [];
+  const { start, firstLine } = paragraphIndents(layout);
+  const hanging: TabStop[] = firstLine < 0 && !layout.list && !own.some((stop) => stop.at === start) ? [{ at: start, kind: 'start' }] : [];
+  return [...own, ...hanging].toSorted((one, other) => one.at - other.at);
+}
 
 /** The CSS of each font name a host offers. */
 export type FontStacks = { readonly [name: string]: string };
@@ -68,8 +86,11 @@ export function TextContent({ content, part, turns, listFrom = 0, pageBreak, fon
     const begins = from === start;
     const ends = to === end;
     const turn = turns?.find((item) => item.at === start && !item.line);
+    const tabbed = paragraph.includes('\t');
+    const bars = layout.tabs?.filter((stop) => stop.kind === 'bar') ?? [];
+    const indentStart = paragraphIndents(layout).start;
     return (
-      <div key={index} data-paragraph={from} data-marker={!begins ? undefined : number ? `${number}.` : layout.list ? '•' : undefined} data-list={layout.list} data-align={layout.align}
+      <div key={index} ref={tabbed ? (element) => layTabsOf(element) : undefined} data-tabs={tabbed ? writeStops(stopsOf(layout)) : undefined} data-paragraph={from} data-marker={!begins ? undefined : number ? `${number}.` : layout.list ? '•' : undefined} data-list={layout.list} data-align={layout.align}
         // An empty paragraph goes the document's way: its words are not there yet to say theirs.
         dir={layout.direction ?? (!paragraph ? undefined : begins ? 'auto' : wayOf(paragraph, math))} data-page-break={layout.pageBreak && begins ? pageBreak ?? '' : undefined}
         style={{
@@ -77,7 +98,10 @@ export function TextContent({ content, part, turns, listFrom = 0, pageBreak, fon
           // A page's share that does not begin the paragraph begins no first line.
           ...indentCss(begins ? layout : { ...layout, firstLine: undefined }),
           marginBlockStart: turn ? `${turn.push}px` : layout.before && begins ? `${layout.before}pt` : undefined, marginBlockEnd: layout.after && ends ? `${layout.after}pt` : undefined,
+          position: bars.length ? 'relative' : undefined,
         }}>
+        {/* Word's bar tabs: a line down the paragraph at each, from the writing room's start. First, so no tab counts them among the words after it. */}
+        {bars.map((bar) => <span key={`b${bar.at}`} className="ne-tab-bar" contentEditable={false} aria-hidden="true" style={{ insetInlineStart: `${bar.at - indentStart}pt` }} />)}
         <Line text={paragraph} from={start} part={begins && ends ? undefined : { from: from - start, to: to - start }} turns={turns?.filter((item) => item.line && item.at > start && item.at <= end)}
           runs={textPieces(content, { start, end })} fonts={fonts} math={math} marks={marks} />
         {/* The paragraph's mark: nothing in it, and it takes no room. */}
@@ -133,12 +157,13 @@ function Line({ text, from, part = { from: 0, to: text.length }, turns = [], run
       // A mark that takes no room has no size of its own, over the class that hides it.
       const style = className === 'ne-hide' ? undefined : runStyle(run, fonts);
       const words = text.slice(a, b);
-      if (!marks || className) pieces.push(<span key={`${className ?? 't'}${a}`} className={className} data-offset={from + a} style={style}>{words}</span>);
+      if (className || (!marks && !words.includes('\t'))) pieces.push(<span key={`${className ?? 't'}${a}`} className={className} data-offset={from + a} style={style}>{words}</span>);
       else {
-        // Each blank on its own, every character kept as it is: only the class says what it is.
+        // Each blank on its own with marks, each tab on its own always, every character kept as it is: only the class says what it is.
         let at = 0;
-        for (const piece of words.match(BLANKS) ?? []) {
-          pieces.push(<span key={`t${a + at}`} className={BLANK_CLASS[piece[0]]} data-offset={from + a + at} style={style}>{piece}</span>);
+        for (const piece of words.match(marks ? BLANKS : TABS) ?? []) {
+          const kind = marks ? BLANK_CLASS[piece[0]] : piece === '\t' ? 'ne-tab' : undefined;
+          pieces.push(<span key={`t${a + at}`} className={kind} data-offset={from + a + at} style={style}>{piece}</span>);
           at += piece.length;
         }
       }

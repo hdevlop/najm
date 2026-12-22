@@ -4,6 +4,7 @@ import { applyCommand, EMPTY_HISTORY, MOST_TABS, recordStep, undoStep, type TabS
 import { checkDocument } from '../src/document/check';
 import { createDocument } from '../src/document/document';
 import { exportDocx, importDocx } from '../src/docx';
+import { DEFAULT_TAB_PT, nextStop, readStops, tabWidth, writeStops } from '../src/react/tabs';
 import { formatText } from '../src/text/edit';
 import { host } from './letter';
 import { STYLES, opened, p, r } from './word';
@@ -66,8 +67,8 @@ describe('tab stops in Word (w:tabs)', () => {
       [{ at: 113.4, kind: 'end' }, { at: 170.1, kind: 'decimal', leader: 'middleDot' }],
       null,
     ]);
-    // Kept, but not yet drawn at their places: said once.
-    expect(notices.filter((notice) => notice.kind === 'tabs').length).toBeGreaterThan(0);
+    // Kept, and drawn at their places: nothing to say of them.
+    expect(notices.filter((notice) => notice.kind === 'tabs')).toEqual([]);
   });
 
   it('come back the same from Word, in words and cells, from either direction', async () => {
@@ -80,5 +81,32 @@ describe('tab stops in Word (w:tabs)', () => {
       const table = back.blocks.find((item) => item.kind === 'table') as TableBlock;
       expect(table.formats?.find((item) => item.row === 0 && item.column === 0)?.layout?.[0]?.tabs, `${language} cell`).toEqual(tabs);
     }
+  });
+});
+
+describe('a tab goes to its stop', () => {
+  const stops: TabStop[] = [{ at: 18, kind: 'bar' }, { at: 72, kind: 'start' }, { at: 200, kind: 'decimal', leader: 'dot' }];
+  it('the next of its paragraph’s, a bar no stop, one it stands on passed; past them, Word’s default ones', () => {
+    expect(nextStop(0, stops)).toEqual({ at: 72, kind: 'start' });
+    expect(nextStop(72, stops)).toEqual({ at: 200, kind: 'decimal', leader: 'dot' });
+    expect([200, 215.9, 216, 250].map((at) => nextStop(at, stops).at)).toEqual([216, 216, 252, 252]);
+    expect(nextStop(10, []).at).toBe(DEFAULT_TAB_PT);
+  });
+  it('as wide as leaves what follows from its stop, around it, up to it, or its decimal sign on it; never less than nothing', () => {
+    const following = { width: 30, toDecimal: 12 };
+    expect(tabWidth(20, { at: 100, kind: 'start' }, following)).toBe(80);
+    expect(tabWidth(20, { at: 100, kind: 'center' }, following)).toBe(65);
+    expect(tabWidth(20, { at: 100, kind: 'end' }, following)).toBe(50);
+    expect(tabWidth(20, { at: 100, kind: 'decimal' }, following)).toBe(68);
+    // No sign: up to the stop, as `end`.
+    expect(tabWidth(20, { at: 100, kind: 'decimal' }, { width: 30, toDecimal: null })).toBe(50);
+    expect(tabWidth(90, { at: 100, kind: 'end' }, following)).toBe(0);
+    // A stop past the line's end: up to it, what follows ending there.
+    expect(tabWidth(20, { at: 500, kind: 'start' }, following, 450)).toBe(430);
+    expect(tabWidth(20, { at: 500, kind: 'end' }, following, 450)).toBe(400);
+  });
+  it('said on a paragraph and read back the same', () => {
+    expect(readStops(writeStops(stops))).toEqual(stops);
+    expect(readStops('')).toEqual([]);
   });
 });

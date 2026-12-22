@@ -3392,7 +3392,7 @@ await check('formatting marks: shown and hidden from the ribbon and Ctrl+Shift+8
   // An empty paragraph, a soft break and a tab: each marked, and written in.
   await show({ a: { value: doc([text('e', ['', 'un\ndeux', 'a\tb\u00a0c'])]), marks: true } });
   assert.deepEqual(await page.locator('#a .ne-sheet [data-block=e] :is(.ne-mark-end, .ne-mark-soft, .ne-mark-tab, .ne-mark-nbsp)').evaluateAll((items) => items.map((item) => item.className)),
-    ['ne-mark-end', 'ne-mark-soft', 'ne-mark-end', 'ne-mark-tab', 'ne-mark-nbsp', 'ne-mark-end']);
+    ['ne-mark-end', 'ne-mark-soft', 'ne-mark-end', 'ne-tab ne-mark-tab', 'ne-mark-nbsp', 'ne-mark-end']);
   await focus('e', 0);
   await page.keyboard.type('x');
   await page.keyboard.press('Shift+Enter');
@@ -3999,6 +3999,77 @@ await check('indent lengths: on the paragraph’s sides in either direction, the
   assert.deepEqual((await block('p')).layout?.map(({ index, indent, indentStart, indentEnd, firstLine }) => ({ index, indent, indentStart, indentEnd, firstLine })), [
     { index: 1, indent: undefined, indentStart: 35.45, indentEnd: 14.2, firstLine: -17.7 }, { index: 2, indent: 1, indentStart: undefined, indentEnd: undefined, firstLine: undefined }, { index: 3, indent: 1, indentStart: undefined, indentEnd: undefined, firstLine: 18 },
   ]);
+});
+
+await check('tabs at their stops, as Word: from, around, up to and on its decimal sign; the default ones past them; a hanging indent’s; an Arabic line’s from its right; leaders and bars; after typing, at any zoom, and printed', async () => {
+  const value = doc([text('t', ['Nom\tPrénom', 'a\tCentre', '\tFin', 'Total\t12,50', 'x\ty', '1.\tSuite', 'الاسم\tاللقب', 'barre'], { layout: [
+    { index: 0, tabs: [{ at: 72, kind: 'start', leader: 'dot' }] },
+    { index: 1, tabs: [{ at: 200, kind: 'center' }] },
+    { index: 2, tabs: [{ at: 400, kind: 'end' }] },
+    { index: 3, tabs: [{ at: 300, kind: 'decimal' }] },
+    { index: 5, indentStart: 54, firstLine: -54 },
+    { index: 6, direction: 'rtl', tabs: [{ at: 72, kind: 'start' }] },
+    { index: 7, tabs: [{ at: 100, kind: 'bar' }] },
+  ] })]);
+  /** Where the words after each paragraph's last tab stand, in points from the writing room's start in the paragraph's direction; the comma's start, and the bar's. */
+  const places = () => page.evaluate(() => {
+    const field = document.querySelector<HTMLElement>('#a .ne-sheet [data-block="t"]')!;
+    const room = field.getBoundingClientRect();
+    const point = (96 / 72) * (room.width / field.offsetWidth);
+    return Array.from(field.querySelectorAll<HTMLElement>(':scope > [data-paragraph]'), (paragraph) => {
+      const rightToLeft = getComputedStyle(paragraph).direction === 'rtl';
+      const from = (x: number) => (rightToLeft ? room.right - x : x - room.left) / point;
+      const bar = paragraph.querySelector('.ne-tab-bar')?.getBoundingClientRect();
+      const tabs = paragraph.querySelectorAll('.ne-tab');
+      if (!tabs.length) return { bar: bar && from(bar.left) };
+      const after = document.createRange();
+      after.setStartAfter(tabs[tabs.length - 1]);
+      after.setEnd(paragraph, paragraph.childNodes.length);
+      const boxes = Array.from(after.getClientRects()).filter((box) => box.width);
+      const [left, right] = [Math.min(...boxes.map((box) => box.left)), Math.max(...boxes.map((box) => box.right))];
+      const [start, end] = rightToLeft ? [from(right), from(left)] : [from(left), from(right)];
+      const words = Array.from(paragraph.querySelectorAll('[data-offset]')).find((span) => span.textContent!.includes(','))?.firstChild;
+      let comma: number | undefined;
+      if (words) { const sign = document.createRange(); sign.setStart(words, words.textContent!.indexOf(',')); sign.setEnd(words, words.textContent!.indexOf(',') + 1); comma = from(sign.getBoundingClientRect().left); }
+      return { start, end, comma, leader: (tabs[0] as HTMLElement).dataset.leader };
+    });
+  });
+  const near = (actual: number | undefined, expected: number, what: string) => assert.ok(actual !== undefined && Math.abs(actual - expected) < 1, `${what}: ${actual} for ${expected}`);
+  const expect = async (zoom: string) => {
+    const [from, around, upTo, decimal, defaults, hanging, arabic, bar] = await places();
+    near(from.start, 72, `${zoom} from its stop`);
+    assert.equal(from.leader, 'dot');
+    near(((around.start ?? 0) + (around.end ?? 0)) / 2, 200, `${zoom} around its stop`);
+    near(upTo.end, 400, `${zoom} up to its stop`);
+    near(decimal.comma, 300, `${zoom} its decimal sign on its stop`);
+    near(defaults.start, 36, `${zoom} the next default stop`);
+    near(hanging.start, 54, `${zoom} the hanging indent's stop`);
+    near(arabic.start, 72, `${zoom} from its right`);
+    near(bar.bar, 100, `${zoom} the bar`);
+  };
+  await show({ a: { value } });
+  await settled();
+  await expect('100%');
+  // Words typed before a tab: what follows it stays at its stop.
+  await focus('t', 0);
+  await page.keyboard.type('Le ');
+  await settled();
+  assert.equal((await block('t')).paragraphs[0], 'Le Nom\tPrénom');
+  near((await places())[0].start, 72, 'after typing');
+  await show({ a: { value, zoom: 1.5 } });
+  await settled();
+  // Drawn half as large again: the stops with it.
+  const scale = await field('t').evaluate((item) => item.getBoundingClientRect().width / (item as HTMLElement).offsetWidth);
+  assert.ok(Math.abs(scale - 1.5) < 0.01, `zoom ${scale}`);
+  await expect('150%');
+  // Printed as drawn: the tab as wide.
+  await show({ a: { value } });
+  await settled();
+  const drawn = await page.locator('#a .ne-sheet [data-block="t"] .ne-tab').first().evaluate((tab) => tab.style.width);
+  await page.evaluate(() => void window.page.places.a.editor.print());
+  const sent = await printed();
+  assert.ok(Number.parseFloat(drawn) > 40, drawn);
+  assert.ok(sent.includes(`width: ${drawn}`), 'printed as wide');
 });
 
 const react = await page.evaluate(() => window.page.react);

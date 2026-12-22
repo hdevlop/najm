@@ -97,7 +97,8 @@ const NOTICES = {
   boxTable: ['info', 'check', 'Text boxes are the cells of a table'],
   // Words.
   formatting: ['warning', 'check', 'Formatting a document does not have is left out, the words kept'],
-  tabs: ['warning', 'check', 'Tab stops set in Word are kept, but the tabs are not yet drawn at them'],
+  // No longer said, since tabs are drawn at their stops: kept for the hosts that name it.
+  tabs: ['info', undefined, 'Tab stops set in Word are kept and drawn at their places'],
   lineAtLeast: ['info', 'check', 'A line height of « at least » is kept as « exactly »'],
   numbering: ['info', undefined, 'Numbers the editor does not count itself are written as words'],
   pageBreak: ['warning', 'check', 'A page break inside a cell is left out'],

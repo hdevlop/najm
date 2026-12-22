@@ -277,6 +277,13 @@
 .najm-editor .ne-frac>span:first-child{padding:0 .6mm;border-bottom:.8pt solid currentColor}
 .najm-editor .ne-hide{font-size:0;line-height:0}
 /* Formatting marks (Show/Hide ¶): drawn over the words and taking no room, so the lines and the pages are the same; never in the words, nor printed. */
+/* A tab as wide as up to its stop (layParagraphTabs), its character taking no room of its own; what fills it as Word draws its leaders. */
+.najm-editor .ne-tab{display:inline-block;tab-size:0;white-space:pre;overflow:hidden;vertical-align:baseline;background-repeat:repeat-x;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.najm-editor .ne-tab[data-leader=dot]{background-image:radial-gradient(circle,currentColor 0 .06em,transparent .08em);background-size:.33em .2em;background-position:0 calc(100% - .2em)}
+.najm-editor .ne-tab[data-leader=middleDot]{background-image:radial-gradient(circle,currentColor 0 .06em,transparent .08em);background-size:.33em .2em;background-position:0 55%}
+.najm-editor .ne-tab[data-leader=hyphen]{background-image:linear-gradient(to right,currentColor 55%,transparent 55%);background-size:.5em .06em;background-position:0 60%}
+.najm-editor .ne-tab[data-leader=underscore]{background-image:linear-gradient(currentColor,currentColor);background-size:100% .06em;background-position:0 calc(100% - .15em);background-repeat:no-repeat}
+.najm-editor .ne-tab-bar{position:absolute;top:0;bottom:0;width:0;border-inline-start:.75pt solid currentColor;pointer-events:none;user-select:none}
 .najm-editor .ne-mark-space,.najm-editor .ne-mark-nbsp,.najm-editor .ne-mark-tab,.najm-editor .ne-mark-soft,.najm-editor .ne-mark-end{position:relative}
 .najm-editor .ne-mark-space::after,.najm-editor .ne-mark-nbsp::after,.najm-editor .ne-mark-tab::after,.najm-editor .ne-mark-soft::after,.najm-editor .ne-mark-end::after{position:absolute;top:0;color:var(--ne-mark,var(--ne-accent,#2563eb));font-weight:400;font-style:normal;text-decoration:none;pointer-events:none;user-select:none}
 .najm-editor .ne-mark-space::after{content:'\b7';inset-inline:0;text-align:center}
