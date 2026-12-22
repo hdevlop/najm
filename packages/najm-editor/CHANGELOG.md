@@ -1,6 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-22
+
+Documents are as in 0.3: nothing new to keep, and what a host passed before
+works as it did.
 
 - **A host's mark of a paragraph** (`paragraphMark`, on `NDocumentEditor` and
   `NDocumentPages`): what a host noted on a paragraph (`annotations`), such as

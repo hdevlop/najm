@@ -1,6 +1,6 @@
 {
   "name": "najm-editor",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "license": "MIT",
   "type": "module",
   "description": "Word-style document editor for any application: a portable document core, its React editor and Word conversion",

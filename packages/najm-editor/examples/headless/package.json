@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": { "check": "bun check.mjs", "types": "tsc -p tsconfig.json" },
-  "dependencies": { "najm-editor": "0.3.0" },
+  "dependencies": { "najm-editor": "0.4.0" },
   "devDependencies": { "typescript": "5.9.3" }
 }
