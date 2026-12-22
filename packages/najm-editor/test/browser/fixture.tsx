@@ -32,6 +32,8 @@ export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissi
   math?: boolean;
   /** The host draws a word across each page. */
   mark?: boolean;
+  /** The host marks the paragraphs it noted (`sample.mark`), in brackets. */
+  noted?: boolean;
   /** The host wants no running header on the first page. */
   plainFirst?: boolean;
   /** The bar is the host's own: one button, and a field of its own. */
@@ -80,7 +82,7 @@ const BOXES: readonly EditorExtension[] = [{
   ],
 }];
 
-function Editor({ name, shown: { value: first, documentId: firstId, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, extended, remount, height, fileMenu, checks, ...props } }: { name: string; shown: Shown }) {
+function Editor({ name, shown: { value: first, documentId: firstId, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, noted, extended, remount, height, fileMenu, checks, ...props } }: { name: string; shown: Shown }) {
   const [value, setValue] = useState(first);
   const [documentId, setDocumentId] = useState(firstId);
   const editor = useRef<NDocumentEditorHandle>(null);
@@ -124,6 +126,7 @@ function Editor({ name, shown: { value: first, documentId: firstId, answer = 'ke
           <p className="own"><input aria-label="own" /><button type="button" disabled={!state.text} onClick={() => commands.format({ color: 'c00000' })}>red {String(state.canUndo)}</button></p>
         ) : props.toolbar}
         decoratePage={mark ? watermark : undefined}
+        paragraphMark={noted ? bracketed : undefined}
         onPages={(layout) => place.layouts.push(layout)}
         onRefused={({ reason }) => place.refused.push(reason)}
         onChange={(next, { base, ...change }) => {
@@ -138,11 +141,13 @@ function Editor({ name, shown: { value: first, documentId: firstId, answer = 'ke
 
 const watermark = (index: number, count: number) => <i className="own-mark">{`COPIE ${index + 1} of ${count}`}</i>;
 /** The same document on its pages, with no editor. */
-function Preview({ value: first, plainFirst, mark, extended, ...props }: Pick<Shown, 'plainFirst' | 'mark' | 'extended'> & NDocumentPagesProps) {
+const bracketed = (annotations: { readonly [type: string]: unknown }, { blockId, index }: { blockId: string; index: number }) => (annotations['sample.mark'] ? `(${annotations['sample.mark']} ${blockId}${index})` : null);
+
+function Preview({ value: first, plainFirst, mark, noted, extended, ...props }: Pick<Shown, 'plainFirst' | 'mark' | 'noted' | 'extended'> & NDocumentPagesProps) {
   const [value, setValue] = useState(first);
   const [host] = useState<EditorHost>(() => ({ ...known, ...(plainFirst ? { firstPageHeader: false } : {}) }));
   page.setPreview = (next) => flushSync(() => setValue(next));
-  return <section id="preview"><NDocumentPages {...props} extensions={extended ? BOXES : undefined} decoratePage={mark ? watermark : undefined} host={host} value={value} onPages={(layout) => page.layouts.push(layout)} ref={(handle) => { page.preview = handle; }} /></section>;
+  return <section id="preview"><NDocumentPages {...props} extensions={extended ? BOXES : undefined} decoratePage={mark ? watermark : undefined} paragraphMark={noted ? bracketed : undefined} host={host} value={value} onPages={(layout) => page.layouts.push(layout)} ref={(handle) => { page.preview = handle; }} /></section>;
 }
 
 /** Two documents saved by one hook, each with a `save` of its own that names it. */
@@ -188,7 +193,7 @@ const page = {
   preview: null as NDocumentPagesHandle | null,
   setPreview: (() => {}) as (value: EditorDocument) => void,
   layouts: [] as PageLayout[],
-  showPages(props: Pick<Shown, 'plainFirst' | 'mark' | 'extended'> & NDocumentPagesProps) {
+  showPages(props: Pick<Shown, 'plainFirst' | 'mark' | 'noted' | 'extended'> & NDocumentPagesProps) {
     page.clear();
     root = createRoot(document.getElementById('root')!);
     flushSync(() => root!.render(<Preview {...props} />));

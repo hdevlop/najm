@@ -101,10 +101,15 @@ async function compose(...steps: string[]) {
 const drawn = async (name = 'a') => { await settled(); return page.evaluate((key) => Array.from(document.querySelectorAll(`#${key} .ne-sheet > [data-block]`), (item) => item.innerHTML.replace(/<div class="ne-cell"[^>]*>((?:<div data-paragraph.*?<\/div>)+)<\/div>/gu, '$1')), name); };
 
 const wanted = process.argv.slice(2).join(' ').toLowerCase();
+/** `SHARD=2/4`: this run's share of the checks, for several at once, each with its own server and browser. */
+const [ofShares, shares] = (process.env.SHARD ?? '1/1').split('/').map(Number);
+assert.ok(ofShares >= 1 && ofShares <= shares, 'SHARD is one of its shares, as 2/4');
+let inTurn = 0;
 const failed: string[] = [];
 let passed = 0;
 async function check(name: string, run: () => Promise<void>) {
   if (wanted && !name.toLowerCase().includes(wanted)) return;
+  if (inTurn++ % shares !== ofShares - 1) return;
   noise.length = 0;
   try {
     await run();
@@ -2006,6 +2011,7 @@ await check('zoom and narrow screens change what is seen, not the pages', async 
   await settled();
   assert.deepEqual([(await layoutOf()).pages, await page.evaluate(() => document.documentElement.scrollWidth)], [wide, 620]);
   // A press and the grips find their place on a sheet made smaller.
+  await field('t1').getByText(/^P2/u).scrollIntoViewIfNeeded(); // The check before may have left the page scrolled.
   const word = (await field('t1').getByText(/^P2/u).boundingBox())!;
   await page.mouse.click(word.x + 1, word.y + 4);
   assert.equal((await at())![1], textOfBlock(value.blocks[0] as TextBlock).indexOf('P2'));
@@ -4070,6 +4076,48 @@ await check('tabs at their stops, as Word: from, around, up to and on its decima
   const sent = await printed();
   assert.ok(Number.parseFloat(drawn) > 40, drawn);
   assert.ok(sent.includes(`width: ${drawn}`), 'printed as wide');
+});
+
+await check('a host’s mark of a paragraph: at its first line’s end, its words clear of it, either way; typed, copied, previewed and printed', async () => {
+  const long = 'Observe la figure puis écris la réponse sur les lignes, sans oublier les unités de chaque mesure. '.repeat(3).trim();
+  const noted = (index: number, value: number) => ({ index, annotations: { 'sample.mark': value } });
+  const value = doc([
+    text('t', [long, 'Sans marque', 'احسب المجموع'], { layout: [noted(0, 2), noted(2, 1)] }),
+  ]);
+  await show({ a: { value, noted: true } });
+  await settled();
+  const marks = (root: string) => page.evaluate((within) => Array.from(document.querySelectorAll<HTMLElement>(`${within} [data-note]`), (item) => {
+    const range = document.createRange();
+    range.selectNodeContents(item);
+    const box = item.getBoundingClientRect();
+    const rects = Array.from(range.getClientRects()).filter((rect) => rect.width > 0);
+    const rtl = getComputedStyle(item).direction === 'rtl';
+    // The words' nearest reach to the edge the mark stands at.
+    const clear = rtl ? Math.min(...rects.map((rect) => rect.left)) - box.left : box.right - Math.max(...rects.map((rect) => rect.right));
+    // In the sheet's own pixels: it may be seen smaller. A space at a line's end hangs past it, as anywhere.
+    const scale = box.width / item.offsetWidth;
+    return { note: item.dataset.note, drawn: getComputedStyle(item, '::after').content, rtl, clear: clear / scale > 48, height: item.offsetHeight, words: item.textContent };
+  }), root);
+  const seen = await marks('#a .ne-sheet');
+  assert.deepEqual(seen.map(({ note, drawn, rtl, clear }) => [note, drawn, rtl, clear]), [['(2 t0)', '"(2 t0)"', false, true], ['(1 t2)', '"(1 t2)"', true, true]]);
+  // No part of the words, typed in or copied.
+  await focus('t', long.length);
+  await page.keyboard.type(' ok');
+  assert.equal((await block('t')).paragraphs[0], `${long} ok`);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+c');
+  const copied = await page.evaluate(async () => { const [item] = await navigator.clipboard.read(); return `${await (await item.getType('text/plain')).text()}`; });
+  assert.ok(copied.includes('Sans marque'));
+  assert.doesNotMatch(copied, /\(2 t0\)/u);
+  // Printed with it, and on the pages alone as on the sheet.
+  assert.equal(await page.evaluate(() => window.page.places.a.editor.print()), true);
+  assert.match(await printed(), /data-note="\(2 t0\)"/u);
+  await page.evaluate((given) => window.page.showPages({ value: JSON.parse(given), noted: true }), JSON.stringify(value));
+  await page.waitForFunction(() => document.querySelectorAll('#preview .ne-page [data-note]').length === 2);
+  assert.deepEqual((await marks('#preview .ne-page')).map(({ note, clear, height }) => [note, clear, height]), seen.map(({ note, clear, height }) => [note, clear, height]));
+  // None asked for, none drawn.
+  await show({ a: { value } });
+  assert.equal(await page.locator('#a [data-note]').count(), 0);
 });
 
 const react = await page.evaluate(() => window.page.react);

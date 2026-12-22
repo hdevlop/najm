@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **A host's mark of a paragraph** (`paragraphMark`, on `NDocumentEditor` and
+  `NDocumentPages`): what a host noted on a paragraph (`annotations`), such as
+  an exercise's points, drawn at the end of its first line. The words leave it
+  room, the same where they are typed, measured, previewed and printed. It is
+  no part of them: not selected, copied, searched or written in a Word file.
+
 ## 0.3.0 - 2026-12-22
 
 The editor's own word processor: a writing screen that opens straight into

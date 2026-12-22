@@ -305,7 +305,10 @@
 .najm-editor .ne-image[data-wrap=right]{float:right;margin-left:4mm}
 /* Only the text just after a picture runs beside it. */
 .najm-editor .ne-image[data-wrap]+.ne-text{clear:none}
-.najm-editor .ne-image[data-wrap]+.ne-text [data-list]{display:flow-root}
+.najm-editor .ne-image[data-wrap]+.ne-text :is([data-list],[data-note]){display:flow-root}
+/* A host's mark of a paragraph (`paragraphMark`): at the end of its first line, in a room its words leave free. */
+.najm-editor [data-note]{position:relative;padding-inline-end:var(--ne-note-room,14mm)}
+.najm-editor [data-note]::after{content:attr(data-note);position:absolute;top:0;inset-inline-end:0;font-weight:700;font-style:normal;text-indent:0;white-space:nowrap}
 
 .najm-editor .ne-table table{width:100%;border-collapse:collapse;table-layout:fixed;font-size:.92em;line-height:1.4}
 .najm-editor .ne-table :is(td,th){padding:1.5mm;border:1px solid #475569;vertical-align:top;font-weight:inherit;white-space:pre-wrap;overflow-wrap:anywhere}

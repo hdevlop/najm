@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { HIGHLIGHT_CSS, SIZE_SCALE, indentCss, lineHeightOf } from '../clipboard/look';
 import { wayOf } from '../document/direction';
-import type { TextBlock, TextRun } from '../document/model';
+import type { Json, TextBlock, TextRun } from '../document/model';
 import { leftToRight } from '../math/expressions';
 import { mathTokens, type MathPart, type MathToken } from '../math/tokens';
 import { textPieces } from '../text/edit';
@@ -35,7 +35,17 @@ export const fontFamily = (name: string, fonts: FontStacks = {}) => (Object.hasO
 
 type Content = Pick<TextBlock, 'paragraphs' | 'runs' | 'layout'>;
 /** How an editor draws all its words. Keep the same object from one draw to the next. */
+/**
+ * What a host writes at the end of a paragraph's first line for what it noted
+ * on it (`annotations`): an exercise's points, a reviewer's sign. Nothing: no
+ * mark. It is no part of the words: not selected, copied, searched or written
+ * in a Word file. `index`: the paragraph's place in its block.
+ */
+export type ParagraphMark = (annotations: { readonly [type: string]: Json }, at: { blockId: string; index: number }) => string | null | undefined;
+
 export interface ContentOptions {
+  /** The host's mark of a paragraph of the page. A table's cells have none. */
+  paragraphMark?: ParagraphMark;
   /** Said over a paragraph that begins a new page. */
   pageBreak?: string;
   fonts?: FontStacks;
@@ -63,8 +73,10 @@ export type TextPart = { from: number; to: number | null };
  * a table's cell as on the page. Each span names the offset it starts at, one
  * unit counted between paragraphs.
  */
-export function TextContent({ content, part, turns, listFrom = 0, pageBreak, fonts, math, marks }: {
+export function TextContent({ content, part, turns, listFrom = 0, blockId, pageBreak, fonts, math, marks, paragraphMark }: {
   content: Content;
+  /** The text block these are the words of, for its paragraphs' marks. None: a cell's. */
+  blockId?: string;
   /** A page's share of it. A paragraph it cuts has its number and its room before where it begins, its room after where it ends. */
   part?: TextPart;
   /** The pages that turn in it. */
@@ -89,8 +101,9 @@ export function TextContent({ content, part, turns, listFrom = 0, pageBreak, fon
     const tabbed = paragraph.includes('\t');
     const bars = layout.tabs?.filter((stop) => stop.kind === 'bar') ?? [];
     const indentStart = paragraphIndents(layout).start;
+    const mark = begins && blockId !== undefined && layout.annotations ? paragraphMark?.(layout.annotations, { blockId, index }) : undefined;
     return (
-      <div key={index} ref={tabbed ? (element) => layTabsOf(element) : undefined} data-tabs={tabbed ? writeStops(stopsOf(layout)) : undefined} data-paragraph={from} data-marker={!begins ? undefined : number ? `${number}.` : layout.list ? '•' : undefined} data-list={layout.list} data-align={layout.align}
+      <div key={index} ref={tabbed ? (element) => layTabsOf(element) : undefined} data-tabs={tabbed ? writeStops(stopsOf(layout)) : undefined} data-paragraph={from} data-marker={!begins ? undefined : number ? `${number}.` : layout.list ? '•' : undefined} data-list={layout.list} data-align={layout.align} data-note={mark || undefined}
         // An empty paragraph goes the document's way: its words are not there yet to say theirs.
         dir={layout.direction ?? (!paragraph ? undefined : begins ? 'auto' : wayOf(paragraph, math))} data-page-break={layout.pageBreak && begins ? pageBreak ?? '' : undefined}
         style={{

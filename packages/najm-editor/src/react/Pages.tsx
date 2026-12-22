@@ -12,7 +12,7 @@ import { layTabs } from './tabs';
 import { SHEET_GAP, blocksOn, layPages, type Laid, type Measured, type PageProblem, type PageSlice } from './measure';
 import { messagesFor, type EditorMessages } from './messages';
 import { printSheets, type PrintSending } from './print';
-import { TextContent, fontFamily, type ContentOptions, type FontStacks } from './TextContent';
+import { TextContent, fontFamily, type ContentOptions, type FontStacks, type ParagraphMark } from './TextContent';
 
 export type BlockWords = PictureWords & Pick<EditorMessages, 'unknownBlock'>;
 /** The share of a block a page shows; null for none of it. */
@@ -36,7 +36,7 @@ export function sheetSizes(page: DocumentPage, room?: PageRoom) {
 }
 
 const TextShare = memo(function TextShare({ block, listFrom, from, to, locked, options }: { block: TextBlock; listFrom: number; from: number; to: number | null; locked: boolean; options: ContentOptions }) {
-  return <div className="ne-text" data-block={block.id} data-locked={locked ? '' : undefined}><TextContent content={block} part={from || to !== null ? { from, to } : undefined} listFrom={listFrom} {...options} /></div>;
+  return <div className="ne-text" data-block={block.id} data-locked={locked ? '' : undefined}><TextContent content={block} blockId={block.id} part={from || to !== null ? { from, to } : undefined} listFrom={listFrom} {...options} /></div>;
 });
 const TableShare = memo(function TableShare({ block, from, to, ...rest }: { block: TableBlock; from: number; to: number | null; host: EditorHost; words: PictureWords; options: ContentOptions }) {
   const part = useMemo(() => tablePart(block, from, to), [block, from, to]);
@@ -154,6 +154,8 @@ export interface NDocumentPagesProps {
   /** How large the sheets are seen: 1 is their size on paper. What is printed is never scaled. */
   zoom?: number;
   decoratePage?: PageDecoration;
+  /** What is drawn at the end of a paragraph's first line for its annotations. Keep the same function until what it says changes. */
+  paragraphMark?: ParagraphMark;
   /** Told of the pages each time they are laid another way. */
   onPages?: (layout: PageLayout) => void;
   /** The name a PDF is saved under. None: the page's own title. */
@@ -179,7 +181,7 @@ const NO_HOST: EditorHost = {};
 const never = () => () => {};
 
 /** What the pages are drawn from. */
-type Drawn = Pick<NDocumentPagesProps, 'value' | 'host' | 'fonts' | 'locale' | 'messages' | 'decoratePage' | 'title' | 'extensions'>;
+type Drawn = Pick<NDocumentPagesProps, 'value' | 'host' | 'fonts' | 'locale' | 'messages' | 'decoratePage' | 'title' | 'extensions' | 'paragraphMark'>;
 
 /**
  * A document on its pages, to read and to print. The same pages as the
@@ -187,13 +189,13 @@ type Drawn = Pick<NDocumentPagesProps, 'value' | 'host' | 'fonts' | 'locale' | '
  * table's repeated header apart.
  */
 export const NDocumentPages = forwardRef<NDocumentPagesHandle, NDocumentPagesProps>(function NDocumentPages({
-  value: given, host: givenHost = NO_HOST, fonts: givenFonts, locale: givenLocale = 'en', messages: givenMessages, zoom = 1, decoratePage: givenDecorate, onPages, title: givenTitle, extensions: givenExtensions, className, style,
+  value: given, host: givenHost = NO_HOST, fonts: givenFonts, locale: givenLocale = 'en', messages: givenMessages, zoom = 1, decoratePage: givenDecorate, onPages, title: givenTitle, extensions: givenExtensions, paragraphMark: givenMark, className, style,
 }, ref) {
   // While a print is made, what it was asked with is drawn, whatever comes after: the paper is the
   // document that was printed, never the one shown since.
-  const asked: Drawn = { value: given, host: givenHost, fonts: givenFonts, locale: givenLocale, messages: givenMessages, decoratePage: givenDecorate, title: givenTitle, extensions: givenExtensions };
+  const asked: Drawn = { value: given, host: givenHost, fonts: givenFonts, locale: givenLocale, messages: givenMessages, decoratePage: givenDecorate, title: givenTitle, extensions: givenExtensions, paragraphMark: givenMark };
   const [frozen, setFrozen] = useState<Drawn | null>(null);
-  const { value, host = NO_HOST, fonts, locale = 'en', messages: own, decoratePage, extensions } = frozen ?? asked;
+  const { value, host = NO_HOST, fonts, locale = 'en', messages: own, decoratePage, extensions, paragraphMark } = frozen ?? asked;
   const setup = useMemo(() => setUpExtensions(extensions, host), [extensions, host]);
   const sheets = useRef<HTMLDivElement>(null);
   const [laid, setLaid] = useState<{ of: EditorDocument; laid: Laid } | null>(null);
@@ -201,7 +203,7 @@ export const NDocumentPages = forwardRef<NDocumentPagesHandle, NDocumentPagesPro
   const mounted = useSyncExternalStore(never, () => true, () => false);
   const messages = useMemo(() => messagesFor(locale, own), [locale, own]);
   const words = useMemo<BlockWords>(() => ({ picture: messages.picture, pictureMissing: messages.pictureMissing, unknownBlock: messages.unknownBlock }), [messages]);
-  const options = useMemo<ContentOptions>(() => ({ fonts, math: host.math }), [fonts, host]);
+  const options = useMemo<ContentOptions>(() => ({ fonts, math: host.math, paragraphMark }), [fonts, host, paragraphMark]);
   const invalid = useMemo(() => checkDocument(value, host)[0], [value, host]);
   // Each layout knows the document it is of: a print waits for its own.
   const onLaid = useCallback((next: Laid) => setLaid((now) => (now?.of === value && now.laid.stamp === next.stamp ? now : { of: value, laid: next })), [value]);

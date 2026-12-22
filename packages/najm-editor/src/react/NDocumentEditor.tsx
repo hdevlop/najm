@@ -37,7 +37,7 @@ import { RangeField } from './RangeField';
 import { atEdgeLine, fieldParagraphs, placeRange, readDirected, readRange } from './selection';
 import { EditorSession, fieldPlace, whole, type DocumentChange, type EditorState, type HistoryOptions, type HostHistory } from './session';
 import { blockOf, edgeLine, paintSelection, readsFromRight, scrollerOf, showOn, showPoint } from './sheet';
-import { TextContent, type ContentOptions, type FontStacks } from './TextContent';
+import { TextContent, type ContentOptions, type FontStacks, type ParagraphMark } from './TextContent';
 import { TableDialog } from './TableDialog';
 import { KeysDialog, keysOf } from './KeysDialog';
 import { TextField } from './TextField';
@@ -90,6 +90,8 @@ export interface NDocumentEditorProps {
   zoom?: number;
   /** Draws something on each page beside the document, here and on paper: a frame, a watermark. It takes no room from the writing. */
   decoratePage?: PageDecoration;
+  /** What is drawn at the end of a paragraph's first line for its annotations, here and on paper. Keep the same function until what it says changes. */
+  paragraphMark?: ParagraphMark;
   /** Told of the pages each time they are laid another way, where they are shown. */
   onPages?: (layout: PageLayout) => void;
   /** The name a PDF is saved under. None: the page's own title. */
@@ -182,7 +184,7 @@ const NARROW_OUTLINE = '(max-width: 640px)';
 
 export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditorProps>(function NDocumentEditor({
   value, documentId, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, ribbon = false, layout = 'page', status = false, styles: ownStyles, extensions, find = true, fonts, history = NO_HISTORY,
-  storePicture, releasePicture, confirmPaste, view = 'auto', onView, zoom, decoratePage, onPages, title, className, style, ruler: startRuler = false, marks: startMarks = false, outline = true, onFocusMode,
+  storePicture, releasePicture, confirmPaste, view = 'auto', onView, zoom, decoratePage, paragraphMark, onPages, title, className, style, ruler: startRuler = false, marks: startMarks = false, outline = true, onFocusMode,
 }, ref) {
   const root = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -231,7 +233,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   useEffect(() => { if (firstFocus.current) { firstFocus.current = false; return; } focusTold.current?.(focusMode); }, [focusMode]);
   const [laid, setLaid] = useState<Laid | null>(null);
   // What `print()` was asked with: it is what is printed, whatever is shown after.
-  type Printed = Pick<NDocumentPagesProps, 'value' | 'host' | 'fonts' | 'locale' | 'messages' | 'decoratePage' | 'title' | 'extensions'>;
+  type Printed = Pick<NDocumentPagesProps, 'value' | 'host' | 'fonts' | 'locale' | 'messages' | 'decoratePage' | 'title' | 'extensions' | 'paragraphMark'>;
   /**
    * One `print()`: its own id, so that only it closes what it opened, and its own signal, so that
    * once cancelled nothing of it reaches the printer, whatever is asked after. `born`: the
@@ -251,8 +253,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   };
   // After a print the keyboard is the text's again, once the dialog is gone; not in another document.
   const [back, setBack] = useState<number | null>(null);
-  const toPrint = useRef<Printed>({ value, host, fonts, locale, messages: own, decoratePage, title, extensions });
-  useLayoutEffect(() => { toPrint.current = { value, host, fonts, locale, messages: own, decoratePage, title, extensions }; });
+  const toPrint = useRef<Printed>({ value, host, fonts, locale, messages: own, decoratePage, title, extensions, paragraphMark });
+  useLayoutEffect(() => { toPrint.current = { value, host, fonts, locale, messages: own, decoratePage, title, extensions, paragraphMark }; });
   // Every `print()` not answered yet, from the moment it is asked: gone with one, even before it
   // was drawn or with its dialog open, the editor answers that it was not printed. Not when only
   // taken away and put back at once, as React's strict mode does.
@@ -316,7 +318,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     return update;
   };
   // The pages are measured, and their bands drawn, without the marks: they take no room, and are only the sheet's.
-  const measuring = useMemo<ContentOptions>(() => ({ pageBreak: messages.pageBreak, fonts, math: host.math }), [messages, fonts, host]);
+  const measuring = useMemo<ContentOptions>(() => ({ pageBreak: messages.pageBreak, fonts, math: host.math, paragraphMark }), [messages, fonts, host, paragraphMark]);
   const drawing = useMemo<ContentOptions>(() => (showMarks ? { ...measuring, marks: true } : measuring), [measuring, showMarks]);
   const pictured = useMemo<BlockWords>(() => ({ picture: messages.picture, pictureMissing: messages.pictureMissing, unknownBlock: messages.unknownBlock }), [messages]);
   const editing = useMemo<TableEditing>(() => ({ session, paster, ready, cell: messages.cell }), [session, paster, ready, messages]);
@@ -787,7 +789,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
             const shift = shifts.get(id);
             if (item.kind === 'block' && item.locked) {
               // A text another app said something of is read here, not written in.
-              if (item.block.kind === 'text') return <div key={id} className="ne-text" data-block={id} data-locked="" style={pushed(shift)}><TextContent content={item.block} turns={shift?.turns} listFrom={item.listFrom} {...drawing} /></div>;
+              if (item.block.kind === 'text') return <div key={id} className="ne-text" data-block={id} data-locked="" style={pushed(shift)}><TextContent content={item.block} blockId={id} turns={shift?.turns} listFrom={item.listFrom} {...drawing} /></div>;
               return <UnknownView key={id} id={id} shift={shift} type={item.block.kind === 'extension' ? item.block.type : ''} messages={messages} />;
             }
             if (block?.kind === 'image') return <ImageView key={id} block={block} host={host} words={pictured} shift={shift} />;
@@ -797,7 +799,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
             }
             if (block?.kind === 'extension') return <ExtensionView key={id} block={block} host={host} setup={setup} mode={readOnly ? 'read' : 'edit'} language={value.language} words={messages} selected={state.extension?.blockId === id} update={readOnly ? undefined : updateOf(id)} shift={shift} />;
             const listFrom = item.kind === 'block' ? item.listFrom : 0;
-            if (readOnly) return <div key={id} className="ne-text" data-block={id} style={pushed(shift)}><TextContent content={block!} turns={shift?.turns} listFrom={listFrom} {...drawing} /></div>;
+            if (readOnly) return <div key={id} className="ne-text" data-block={id} style={pushed(shift)}><TextContent content={block!} blockId={id} turns={shift?.turns} listFrom={listFrom} {...drawing} /></div>;
             return <TextField key={id} session={session} paster={paster} id={id} block={block} shift={shift} listFrom={listFrom} label={messages.text} options={drawing} ready={ready} placed={session.placedIn === id ? session.placed : 0} />;
           })}
         </div>

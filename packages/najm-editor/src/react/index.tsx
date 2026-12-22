@@ -11,7 +11,7 @@ export type { FileMenu, RibbonAction } from './FileMenu';
 export type { OutlineGroup, OutlineItem } from './Outline';
 export type { NamedStyle } from './items';
 export type { EditorMessages } from './messages';
-export type { FontStacks } from './TextContent';
+export type { FontStacks, ParagraphMark } from './TextContent';
 export type { PasteNotice } from './clipboard/html';
 export { redrawPicture } from './clipboard/pictures';
 export { useAutosave } from './autosave';

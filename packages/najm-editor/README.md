@@ -98,6 +98,7 @@ receives the next one with what was done (`operation`, `base`, `selection`).
 | `zoom` | The size the pages are seen at, 1 being paper's. Without it, as wide as there is room. Never changes what is printed. |
 | `title` | The name a PDF is saved under. |
 | `decoratePage` | Draws something on each page beside the document, such as a watermark. |
+| `paragraphMark` | `(annotations, { blockId, index }) => string \| null`: what is drawn at the end of a paragraph's first line for what you noted on it, such as an exercise's points. Here, in the preview and on paper, never in the words, a copy or a Word file. Its room is `--ne-note-room` (14 mm). A table's cells hold no annotations. Keep the same function until what it says changes. |
 | `onPages` | Told what each page holds, and what does not fit one. |
 
 A `ref` gives `focus`, `undo`, `redo`, `format`, `insertText`, `run` (any
