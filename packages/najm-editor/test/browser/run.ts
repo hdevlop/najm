@@ -3029,7 +3029,7 @@ await check('the vertical ruler: beside each sheet, its margins the sheet’s, a
     await show({ a: { value: report(), ribbon: true, status: true, layout: 'fill', height: 640, locale, ruler: true } });
     await paged(6);
     const ruler = page.locator('#a .ne-vruler');
-    if (locale === 'en') assert.equal(await ruler.getAttribute('aria-label'), 'Vertical ruler: writing 247 mm high, margins of 25 mm and 25 mm');
+    if (locale === 'en') assert.equal(await ruler.locator('.ne-vruler-pages').getAttribute('aria-label'), 'Vertical ruler: writing 247 mm high, margins of 25 mm and 25 mm');
     for (const zoom of ['80', '100', '150']) {
       await page.locator('#a .ne-zoom input[type=range]').fill(zoom);
       await settled();
@@ -3257,6 +3257,153 @@ await check('indent markers on the ruler: the first line, hanging, both and the 
   assert.equal(await page.locator('#a .ne-indent').count(), 0);
   await show({ a: { value: report(), readOnly: true, ruler: true, view: 'pages' } });
   assert.equal(await page.locator('#a .ne-indent').count(), 0);
+});
+
+await check('tab stops on the ruler: the kind chosen where the rulers meet; a press places one, dragged it moves, off the ruler it goes, each one step to undo; Escape gives it up; on every paragraph selected, each keeping its others; an Arabic line’s from its right; at 150 %; none in a table or read only', async () => {
+  const PX_MM = 96 / 25.4;
+  const pt = (mm: number) => Math.round((mm * 72) / 25.4 * 20) / 20;
+  const words = () => doc([
+    text('t', ['Nom\tPrénom', 'Total\t12,50', 'Fin'], { layout: [{ index: 1, tabs: [{ at: pt(100), kind: 'end', leader: 'dot' }] }] }),
+    { id: 'g', kind: 'table', rows: [['a\tb', 'c']], align: ['left', 'left'], header: false },
+  ]);
+  const tabsOf = async (index = 0) => (await block('t')).layout?.find((each) => each.index === index)?.tabs;
+  const ruler = page.locator('#a .ne-ruler');
+  const stops = page.locator('#a .ne-ruler .ne-stop');
+  const selector = page.locator('#a .ne-tab-selector');
+  const said = () => page.locator('#a .ne-guide-said').innerText();
+  let zoom = 1;
+  /** The screen's place of `mm` across the sheet, in the ruler's free part. */
+  const place = async (mm: number) => { const box = (await ruler.boundingBox())!; return { x: box.x + mm * PX_MM * zoom, y: box.y + 8 }; };
+  const press = async (mm: number, then?: () => Promise<void>) => { const { x, y } = await place(mm); await page.mouse.move(x, y); await page.mouse.down(); await then?.(); await page.mouse.up(); await settled(); };
+  const drag = async (which: number, by: number, down = 0, then?: () => Promise<void>) => {
+    const box = (await stops.nth(which).boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + (by * PX_MM * zoom) / 2, y, { steps: 3 });
+    await page.mouse.move(x + by * PX_MM * zoom, y + down, { steps: 3 });
+    await then?.();
+    await page.mouse.up();
+    await settled();
+  };
+  await show({ a: { value: words(), ribbon: true, status: true, layout: 'fill', height: 640, ruler: true } });
+  await focus('t', 2);
+  // Level with the ruler, in the vertical one's column.
+  const [corner, across, down] = [(await selector.boundingBox())!, (await ruler.boundingBox())!, (await page.locator('#a .ne-vruler').boundingBox())!];
+  assert.ok(Math.abs(corner.y - across.y) < 1 && Math.abs(corner.height - across.height) < 1, `level: ${corner.y} ${across.y}`);
+  assert.ok(corner.x >= down.x - 0.5 && corner.x + corner.width <= down.x + down.width + 0.5, 'in the column');
+  // A left one, 50 mm from the margin at 25 mm: said while it is held, then there; the words after the tab at it.
+  await press(75, async () => assert.equal(await said(), 'Left tab 5.0 cm'));
+  assert.deepEqual(await tabsOf(), [{ at: pt(50), kind: 'start' }]);
+  assert.equal(await page.locator('#a .ne-guide').count(), 0);
+  const drawnAt = await page.evaluate(() => {
+    const paragraph = document.querySelector('#a [data-block="t"] [data-paragraph]')!;
+    return paragraph.querySelector('.ne-tab')!.getBoundingClientRect().right - paragraph.getBoundingClientRect().left;
+  });
+  assert.ok(Math.abs(drawnAt - 50 * PX_MM) < 1, `drawn at ${drawnAt}`);
+  // The caret is where it was.
+  await page.keyboard.type('Z');
+  assert.equal((await block('t')).paragraphs[0], 'NoZm\tPrénom');
+  await page.keyboard.press('Control+z');
+  // Moved twenty millimetres; undone and done again, one step each.
+  await drag(0, 20, 0, async () => assert.equal(await said(), 'Left tab 7.0 cm'));
+  assert.deepEqual(await tabsOf(), [{ at: pt(70), kind: 'start' }]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await tabsOf(), [{ at: pt(50), kind: 'start' }]);
+  await page.keyboard.press('Control+y');
+  assert.deepEqual(await tabsOf(), [{ at: pt(70), kind: 'start' }]);
+  // A press alone, and Escape on the way, change nothing.
+  await drag(0, 0);
+  await drag(0, 30, 0, async () => { await page.keyboard.press('Escape'); });
+  assert.deepEqual(await tabsOf(), [{ at: pt(70), kind: 'start' }]);
+  // Off the ruler: said, gone, and back with one undo.
+  await drag(0, 0, 60, async () => { assert.equal(await said(), 'Remove the tab'); assert.equal(await stops.count(), 0); });
+  assert.equal(await tabsOf(), undefined);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await tabsOf(), [{ at: pt(70), kind: 'start' }]);
+  // Each kind in Word's order, the caret kept; one of each placed.
+  assert.equal(await selector.getAttribute('aria-label'), 'Tab type, Left tab');
+  for (const [index, [kind, name]] of ([['center', 'Center tab'], ['end', 'Right tab'], ['decimal', 'Decimal tab'], ['bar', 'Bar tab']] as const).entries()) {
+    await selector.click();
+    assert.equal(await selector.getAttribute('aria-label'), `Tab type, ${name}`);
+    await press(25 + 85 + index * 15);
+    assert.deepEqual((await tabsOf())!.at(-1), { at: pt(85 + index * 15), kind });
+  }
+  assert.equal(await stops.count(), 5);
+  assert.equal(await focused(), 'a');
+  await selector.click();
+  assert.equal(await selector.getAttribute('aria-label'), 'Tab type, Left tab');
+  // The margins take none, and two quick presses open no dialog of the page's.
+  await press(10);
+  await press(200);
+  assert.equal(await stops.count(), 5);
+  await page.mouse.dblclick((await place(60)).x, (await place(60)).y);
+  assert.equal(await page.locator('[role=dialog], dialog[open]').count(), 0);
+  // Two paragraphs: a stop only one has is faint; one placed is on both, moved it keeps its dots, each keeps its others.
+  await show({ a: { value: words(), ribbon: true, status: true, layout: 'fill', height: 640, ruler: true } });
+  await focus('t', 0, 'Nom\tPrénom\nTo'.length);
+  assert.equal(await page.locator('#a .ne-stop[data-partly]').count(), 1);
+  await press(25 + 40);
+  assert.deepEqual([await tabsOf(0), await tabsOf(1), await tabsOf(2)], [[{ at: pt(40), kind: 'start' }], [{ at: pt(40), kind: 'start' }, { at: pt(100), kind: 'end', leader: 'dot' }], undefined]);
+  await drag(1, 10);
+  assert.deepEqual([await tabsOf(0), await tabsOf(1)], Array(2).fill([{ at: pt(40), kind: 'start' }, { at: pt(110), kind: 'end', leader: 'dot' }]));
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await valueOf()).blocks, words().blocks, 'two steps undo both');
+  // At 150 %, the same millimetres.
+  await page.locator('#a .ne-zoom input[type=range]').fill('150');
+  await settled();
+  zoom = 1.5;
+  await focus('t', 2);
+  await page.locator('#a .ne-desk').evaluate((desk) => { desk.scrollLeft = 0; });
+  await press(25 + 60);
+  assert.deepEqual(await tabsOf(), [{ at: pt(60), kind: 'start' }]);
+  zoom = 1;
+  // An Arabic page: counted from the right, the usual stop is Word's right one; dragged left, further in.
+  await show({ a: { value: doc([text('t', ['الاسم\tاللقب'])], { language: 'ar' }), ribbon: true, layout: 'fill', height: 640, ruler: true } });
+  await focus('t', 2);
+  assert.equal(await selector.getAttribute('aria-label'), 'Tab type, Right tab');
+  await press(210 - 25 - 30, async () => assert.equal(await said(), 'Right tab 3.0 cm'));
+  assert.deepEqual(await tabsOf(), [{ at: pt(30), kind: 'start' }]);
+  await drag(0, -15);
+  assert.deepEqual(await tabsOf(), [{ at: pt(45), kind: 'start' }]);
+  // In a table's cell and read only, nothing to place.
+  await show({ a: { value: words(), ribbon: true, layout: 'fill', height: 640, ruler: true } });
+  await select({ blockId: 'g', cell: { row: 0, column: 0 }, start: 0, end: 0 });
+  await press(75);
+  assert.equal(await stops.count(), 0);
+  assert.deepEqual((await valueOf()).blocks, words().blocks);
+  await show({ a: { value: words(), readOnly: true, ruler: true, view: 'pages' } });
+  assert.deepEqual([await stops.count(), await selector.count()], [0, 0]);
+});
+
+await check('Tab in a text types a tab, one step to undo, up to the paragraph’s stop; over several paragraphs it moves them in, their words kept; Shift+Tab leaves the text; in a table, the next cell', async () => {
+  await show({ a: { value: doc([text('t', ['Nom', 'Date', 'Fin'], { layout: [{ index: 0, tabs: [{ at: 144, kind: 'start' }] }] }), { id: 'g', kind: 'table', rows: [['a', 'b']], align: ['left', 'left'], header: false }]) } });
+  await focus('t', 3);
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Prénom');
+  assert.equal((await block('t')).paragraphs[0], 'Nom\tPrénom');
+  const across = await field('t').evaluate((item) => item.querySelector('.ne-tab')!.getBoundingClientRect().right - item.getBoundingClientRect().left);
+  assert.ok(Math.abs(across - 192) < 1, `${across} for 192`);
+  await page.keyboard.press('Control+z');
+  assert.equal((await block('t')).paragraphs[0], 'Nom');
+  // One word selected goes, as with any key; paragraphs do not.
+  await focus('t', 0, 3);
+  await page.keyboard.press('Tab');
+  assert.equal((await block('t')).paragraphs[0], '\t');
+  await page.keyboard.press('Control+z');
+  await focus('t', 0, 6);
+  await page.keyboard.press('Tab');
+  assert.deepEqual((await block('t')).paragraphs, ['Nom', 'Date', 'Fin']);
+  assert.deepEqual((await block('t')).layout?.map(({ index, indent }) => [index, indent]), [[0, 1], [1, 1]]);
+  const before = await valueOf();
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-block="t"]'))), false);
+  assert.deepEqual(await valueOf(), before);
+  await select({ blockId: 'g', cell: { row: 0, column: 0 }, start: 0, end: 0 });
+  await page.keyboard.press('Tab');
+  await settled();
+  assert.deepEqual((await at())!.slice(0, 2), ['g', '0:1']);
 });
 
 await check('W4 review: one page fits under the ruler; every result of a search can be reached, the count is of them all', async () => {

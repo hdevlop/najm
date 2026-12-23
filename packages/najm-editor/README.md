@@ -106,6 +106,7 @@ command), `selectMore`, `find`, `print`, `getState` and `getHistory`: the same c
 as the bar and the keys.
 
 **Keys** are Word's: Ctrl+B, I and U, Ctrl+Z and Y, Ctrl+[ and ] for the size,
+Tab for a tab (over several paragraphs, a step in; Shift+Tab leaves the text),
 Ctrl+M for the indent, Ctrl+Space for plain words, Ctrl+Enter for a new page,
 Shift+Enter for a soft break, Ctrl+P to print, Ctrl+F and Ctrl+H to find and replace, Ctrl+Shift+V
 for words alone. Ctrl+A takes a text, and again the whole document. They work
@@ -298,7 +299,11 @@ default.
   width, one page), the ruler, the navigation pane and the focus mode. Nothing
   in View changes the document. On the rulers, the margins are dragged at
   their edges and the paragraph's indents by Word's markers, each one step to
-  undo. The status bar has a zoom slider; the
+  undo. Where the two rulers meet, a button goes through Word's tab stops
+  (left, centred, right, decimal, bar); a press on the ruler places one, a stop
+  is dragged to move it and off the ruler to take it away, on every paragraph
+  selected. `run({ type: 'format', format: { tabStop: { from, to } } })` does the
+  same: `to` alone places, `from` alone takes away, both move. The status bar has a zoom slider; the
   percentage goes back to the page's width. Your own lines go in the
   navigation pane, each taking the reader to its block:
 

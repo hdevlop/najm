@@ -1,4 +1,4 @@
-import { INDENT_STEP_PT, TEXT_SIZES, indentFields, paragraphIndents, type Highlight, type ParagraphLayout, type TextBlock, type TextRun, type TextStyle } from '../document/model';
+import { INDENT_STEP_PT, TEXT_SIZES, indentFields, paragraphIndents, type Highlight, type ParagraphLayout, type TextBlock, type TabStop, type TextRun, type TextStyle } from '../document/model';
 import { caretStop, paragraphsOf, textOf } from '../document/text';
 
 export type TextRange = { start: number; end: number };
@@ -41,7 +41,13 @@ export type TextCommand =
    * length said takes the place of `indent`, and the other way round; a whole
    * step comes out as `indent`, a zero as nothing (`indentFields`).
    */
-  | { paragraph: Omit<ParagraphLayout, 'annotations'> };
+  | { paragraph: Omit<ParagraphLayout, 'annotations'> }
+  /**
+   * One tab stop, as Word's ruler places it: `to` alone, set on every
+   * paragraph reached, over any at its place; `from` alone, the stop there
+   * taken away; both, moved. Each paragraph keeps its other stops.
+   */
+  | { tabStop: { from?: number; to?: TabStop } };
 
 export type StyleKey = keyof TextStyle;
 export type Toggle = 'bold' | 'italic' | 'underline' | 'strike' | 'subscript' | 'superscript';
@@ -85,9 +91,16 @@ function steppedIndent(now: ParagraphLayout, by: -1 | 1): ParagraphLayout {
   return { indent: to || undefined, indentStart: undefined };
 }
 
-type CharacterCommand = Exclude<TextCommand, { indent: unknown } | { paragraph: unknown } | { preset: unknown }>;
+/** A paragraph's stops once one is placed, moved or taken away, in order; none left, nothing said. */
+function changedStops(tabs: readonly TabStop[] = [], { from, to }: { from?: number; to?: TabStop }): TabStop[] | undefined {
+  const others = tabs.filter(({ at }) => at !== from && at !== to?.at);
+  const next = to ? [...others, to].sort((one, other) => one.at - other.at) : others;
+  return next.length ? next : undefined;
+}
+
+type CharacterCommand = Exclude<TextCommand, { indent: unknown } | { paragraph: unknown } | { preset: unknown } | { tabStop: unknown }>;
 /** A command on the words themselves: with no selection, the next words typed take it. */
-export const isCharacterCommand = (command: TextCommand): command is CharacterCommand => !('indent' in command || 'paragraph' in command || 'preset' in command);
+export const isCharacterCommand = (command: TextCommand): command is CharacterCommand => !('indent' in command || 'paragraph' in command || 'preset' in command || 'tabStop' in command);
 
 const paragraphAt = (text: string, offset: number) => text.slice(0, offset).split('\n').length - 1;
 /** Without the fields that say nothing. */
@@ -308,6 +321,7 @@ export function formatText(block: TextBlock, range: TextRange, command: TextComm
         // Only what the style says: the rest of the paragraph's layout stays.
         : 'preset' in command ? (command.among ? restyledLayout(now, command.preset, had ?? hadStyle(command.among, now, wordsOf(index))) : command.preset.paragraph ?? {})
         : 'indent' in command ? steppedIndent(now, command.indent)
+        : 'tabStop' in command ? { tabs: changedStops(now.tabs, command.tabStop) }
           : Object.fromEntries(PARAGRAPH_LOOK.map((key) => [key, undefined]));
       // A line height is said one way: a step said takes the exact one away, and the other way round.
       const one = 'lineSpacing' in change && change.lineSpacing ? { spacing: undefined } : 'spacing' in change && change.spacing ? { lineSpacing: undefined } : {};

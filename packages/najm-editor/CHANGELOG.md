@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+Tab stops on the ruler (W5 of the editor plan, the last part of its rulers).
+Documents are as in 0.4: `tabs` was already kept, drawn and printed.
+
+- **Placed, moved and taken away on the ruler**, as in Word. A button where the
+  two rulers meet goes through the five kinds: left, centred, right, decimal
+  and bar. A press on the ruler places one, a stop dragged moves, and one let
+  go of off the ruler is gone. The place is said in centimetres on the way, by
+  millimetres or by tenths with Alt; Escape gives it up.
+- **On every paragraph selected,** each keeping its other stops; one that only
+  some of them have is drawn faint. Each change is one step to undo.
+- **In the paragraph's direction:** an Arabic line's stops are counted from its
+  right, and left and right are named as the sheet's.
+- **A command for it:** `{ tabStop: { from?, to? } }`, a `TextCommand`: `to`
+  places a stop, `from` takes away the one there, both move it. A host's block
+  that handles `format` may be given it.
+- **The Tab key types a tab** in a text, where it left the editor before. Over
+  several paragraphs it moves them a step in. Shift+Tab still leaves the text,
+  and in a table Tab goes to the next cell as it did.
+
 ## 0.4.0 - 2026-12-22
 
 Documents are as in 0.3: nothing new to keep, and what a host passed before

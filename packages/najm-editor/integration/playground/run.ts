@@ -822,6 +822,55 @@ await check('indent markers: the first line of a paragraph ten millimetres in on
   await close();
 });
 
+await check('tab stops on the ruler: a right one placed ten centimetres in, the words after the tab up to it, printed so; moved, taken off the ruler, each one step to undo', async () => {
+  const { page, noise, close } = await writing(1366, 768, 'fr', false);
+  await page.locator('.ne-ribbon').getByRole('tab', { name: 'Affichage', exact: true }).click();
+  await page.locator('.ne-ribbon .ne-panel').getByRole('button', { name: 'Règle', exact: true }).click();
+  const paragraph = page.locator('.ne-sheet [data-paragraph]').filter({ hasText: 'Je range les nombres par ordre décroissant.' }).first();
+  await paragraph.click();
+  await page.keyboard.press('End');
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('/4');
+  const selector = page.locator('.ne-tab-selector');
+  for (const name of ['Tabulation centrée', 'Tabulation droite']) { await selector.click(); assert.equal(await selector.getAttribute('title'), name); }
+  const ruler = (await page.locator('.ne-ruler').boundingBox())!;
+  const mm = ruler.width / 210;
+  const margin = (await page.locator('.ne-ruler .ne-margin-grip[data-side=left]').boundingBox())!;
+  const [start, y] = [margin.x + margin.width / 2, ruler.y + 8];
+  await page.mouse.move(start + 100 * mm, y);
+  await page.mouse.down();
+  assert.equal(await page.locator('.ne-guide-said').innerText(), 'Tabulation droite 10,0 cm');
+  await page.mouse.up();
+  /** Where the paragraph's words end, in millimetres from the margin. */
+  const ends = () => paragraph.evaluate((item, [from, by]) => { const all = document.createRange(); all.selectNodeContents(item); return (Math.max(...Array.from(all.getClientRects(), (box) => box.right)) - from) / by; }, [start, mm] as const);
+  const until = async (wanted: number) => { for (let tries = 0; tries < 50 && Math.abs(await ends() - wanted) > 0.4; tries++) await page.waitForTimeout(50); assert.ok(Math.abs(await ends() - wanted) <= 0.4, `${await ends()} for ${wanted}`); };
+  await until(100);
+  await page.keyboard.press('Control+p');
+  const preview = page.getByRole('dialog', { name: 'Aperçu avant impression' });
+  await preview.getByRole('button', { name: 'Imprimer', exact: true }).waitFor({ timeout: 15_000 });
+  await preview.getByRole('button', { name: 'Imprimer', exact: true }).click();
+  await page.waitForFunction(() => (window as unknown as { sent?: string }).sent, null, { timeout: 20_000 });
+  assert.match(await page.evaluate(() => (window as unknown as { sent: string }).sent), /data-tabs="end:283\.45"/u);
+  await paragraph.click();
+  const drag = async (across: number, down: number) => {
+    const box = (await page.locator('.ne-ruler .ne-stop').first().boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + across * mm, box.y + box.height / 2 + down, { steps: 5 });
+    await page.mouse.up();
+  };
+  await drag(20, 0);
+  await until(120);
+  await drag(0, 80);
+  await page.locator('.ne-ruler .ne-stop').waitFor({ state: 'detached', timeout: 5000 });
+  await page.keyboard.press('Control+z');
+  await until(120);
+  await page.keyboard.press('Control+z');
+  await until(100);
+  assert.deepEqual(noise, []);
+  await close();
+});
+
 await check('tab stops from Word: a form of dotted answer lines and marks lined up on their comma, drawn at their stops, the pages counted the same in the editor, the preview and the PDF', async () => {
   const { exportDocx } = await import('../../dist/docx.js');
   const lines = Array.from({ length: 70 }, (_, index) => (index % 2 ? `Question ${index}\t${index},50` : `Réponse ${index} :\t`));

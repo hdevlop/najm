@@ -3,7 +3,7 @@ import type { Refusal } from '../commands/commands';
 import { directionOf, wayOf } from '../document/direction';
 import { checkDocument } from '../document/check';
 import { DEFAULT_LIMITS, sameJson, type EditorHost } from '../document/host';
-import { pageGeometry, paragraphIndents, type EditorDocument, type PageMargins, type ParagraphIndents, type TextStyle } from '../document/model';
+import { pageGeometry, paragraphIndents, type EditorDocument, type PageMargins, type ParagraphIndents, type TabKind, type TabStop, type TextStyle } from '../document/model';
 import { PX_MM } from '../page/sheet';
 import {
   caretAt, flowOf, isCellSelection, isGapSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, selectAll, stepSelection, type DocumentSelection, type RangeSelection,
@@ -30,7 +30,8 @@ import { useKeepInSight, useKeyboardInset, useViewAnchor } from './phone';
 import { PrintDialog } from './PrintDialog';
 import { PrintPreview } from './PrintPreview';
 import { Outline, type OutlineGroup } from './Outline';
-import { Ruler, VerticalRuler, type RulerIndents } from './Ruler';
+import { Ruler, VerticalRuler, type RulerIndents, type RulerTabs } from './Ruler';
+import { rulerStops } from './tabDrag';
 import { indentChange, type IndentMarker } from './indentDrag';
 import { usePointerSelection } from './range';
 import { RangeField } from './RangeField';
@@ -220,6 +221,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const paged = seen.view === 'pages' || (seen.view === 'auto' && wanted >= LEGIBLE);
   const scale = paged ? wanted : 1;
   const [showRuler, setShowRuler] = useState(startRuler);
+  // The kind of tab stop a press on the ruler places, as Word's selector: the editor's, never the document's.
+  const [tabKind, setTabKind] = useState<TabKind>('start');
   const [showMarks, setShowMarks] = useState(startMarks);
   const viewSaid = useRef(onView);
   useLayoutEffect(() => { viewSaid.current = onView; });
@@ -333,6 +336,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const setMargins = useCallback((margins: PageMargins) => { session.run({ type: 'page', page: { margins } }); }, [session]);
   // An indent marker let go: what it moved, on every paragraph selected, one step to undo.
   const setIndents = useCallback((marker: IndentMarker, next: ParagraphIndents) => { session.run({ type: 'format', format: { paragraph: indentChange(marker, next) } }); }, [session]);
+  // A tab stop placed, moved or taken off the ruler: that one, on every paragraph selected, one step to undo.
+  const setTabStop = useCallback((tabStop: { from?: number; to?: TabStop }) => { session.run({ type: 'format', format: { tabStop } }); }, [session]);
   const commands = useMemo<NDocumentEditorHandle>(() => {
     const now = <T,>(run: () => T) => { look(); return run(); };
     return detachable(session, {
@@ -653,6 +658,13 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     if (holding) { if (session.selection) onHeldKey(event, key, session.selection, take); return; }
     if (!field || !at || !id || event.altKey) return;
     if (fieldPlace(id).cell) { cellKey(session, sheet.current!, field, id, key, event.shiftKey, take); return; }
+    // A tab, as Word's; over several paragraphs, a step further in, their words kept. Shift+Tab goes out of the text, for who has no pointer.
+    if (key === 'tab' && !event.shiftKey) {
+      const over = session.document.blocks.find((block) => block.id === fieldPlace(id).blockId);
+      const several = over?.kind === 'text' && textOf(over.paragraphs).slice(at.start, at.end).includes('\n');
+      take(() => { if (several) commands.format({ indent: 1 }); else session.run({ type: 'insertText', text: '\t', typed: true }, session.inField(id, at)); });
+      return;
+    }
     if (event.shiftKey) {
       const next = beyond(field, id, key, true);
       if (next) take(() => session.focus(next));
@@ -684,11 +696,17 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const caret = state.selection;
   const caretBlock = isTextSelection(caret) && !caret.cell && state.text ? value.blocks.find((block) => block.id === caret.blockId) : undefined;
   let rulerIndents: RulerIndents | undefined;
+  let rulerTabs: RulerTabs | undefined;
   if (isTextSelection(caret) && caretBlock?.kind === 'text' && state.text) {
     const { paragraph } = state.text;
-    const words = caretBlock.paragraphs[textOf(caretBlock.paragraphs).slice(0, Math.min(caret.start, caret.end)).split('\n').length - 1] ?? '';
+    const [from, to] = [Math.min(caret.start, caret.end), Math.max(caret.start, caret.end)];
+    const written = textOf(caretBlock.paragraphs);
+    const [first, last] = [from, Math.max(from, to - 1)].map((at) => written.slice(0, at).split('\n').length - 1);
+    const words = caretBlock.paragraphs[first] ?? '';
     const way = paragraph.direction ?? (/\p{L}/u.test(words) ? wayOf(words) : directionOf(value.language));
     rulerIndents = { indents: paragraphIndents(paragraph), rightToLeft: way === 'rtl', change: setIndents };
+    const layouts = new Map(caretBlock.layout?.map((each) => [each.index, each]));
+    rulerTabs = { stops: rulerStops(Array.from({ length: last - first + 1 }, (_, index) => layouts.get(first + index) ?? {})), kind: tabKind, change: setTabStop };
   }
   const home: HomeSetup = {
     defaults: value.defaults, fonts: fonts ? Object.keys(fonts) : DEFAULT_FONTS, stacks: fonts, locale, painting: Boolean(painting), back: () => session.focus(),
@@ -743,7 +761,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const onDeskDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
     const on = sheet.current;
     // Only the margins at the top and the foot are looked at: nothing is written there, a table going on included.
-    if (readOnly || !pages || !on || !(event.target instanceof Element) || event.target.closest('input, button, .ne-handles')) return;
+    if (readOnly || !pages || !on || !(event.target instanceof Element) || event.target.closest('input, button, .ne-handles, .ne-ruler')) return;
     const box = on.getBoundingClientRect();
     if (event.clientX < box.left || event.clientX > box.right) return;
     const y = (event.clientY - box.top) / (scale || 1);
@@ -775,9 +793,9 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
           if (root.current?.ownerDocument.defaultView?.matchMedia(NARROW_OUTLINE).matches) viewing.setOutline(false);
         }} />
       )}
-      {showRuler && paged && <VerticalRuler page={value.page} scale={scale} desk={desk} stamp={pages?.stamp} locale={locale} messages={messages} onMargins={readOnly ? undefined : setMargins} />}
+      {showRuler && paged && <VerticalRuler page={value.page} scale={scale} desk={desk} stamp={pages?.stamp} locale={locale} messages={messages} onMargins={readOnly ? undefined : setMargins} selector={readOnly ? undefined : { kind: tabKind, rightToLeft: rulerIndents?.rightToLeft ?? directionOf(value.language) === 'rtl', choose: setTabKind }} />}
       <div ref={desk} className="ne-desk" onDoubleClick={onDeskDoubleClick} {...copying}>
-        {showRuler && paged && <Ruler page={value.page} scale={scale} rightToLeft={directionOf(value.language) === 'rtl'} locale={locale} messages={messages} desk={desk} onMargins={readOnly ? undefined : setMargins} indents={rulerIndents} />}
+        {showRuler && paged && <Ruler page={value.page} scale={scale} rightToLeft={directionOf(value.language) === 'rtl'} locale={locale} messages={messages} desk={desk} onMargins={readOnly ? undefined : setMargins} indents={rulerIndents} tabs={rulerTabs} />}
         {!readOnly && <RangeField session={session} paster={paster} label={said || messages.text} placed={session.placed} />}
         {/* Zoomed: the room it takes is the scaled one, centred once; what is scaled starts at its left and is turned from there, whatever the direction. */}
         <div className="ne-seen" data-scaled={paged && scale !== 1 ? '' : undefined} style={paged && scale !== 1 ? { width: sheetWidth * scale, height: tall * scale } : undefined}>
