@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 - 2026-12-24
 
 - Word imports retain simple straight connectors as editable lines, a running
   header table with its embedded pictures, and page borders. Positioned grids
