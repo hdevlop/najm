@@ -25,6 +25,13 @@ describe('a tab stop placed, moved or taken away on several paragraphs', () => {
     expect(formatText(was, whole, { tabStop: { from: 36 } }).layout).toEqual([{ index: 0, tabs: [stop(100)] }]);
   });
 
+  test('moving a shared position preserves each paragraph’s kind and leader', () => {
+    const was = block([{ index: 0, tabs: [stop(144)] }, { index: 1, tabs: [stop(144, 'decimal', 'dot'), stop(250)] }]);
+    expect(formatText(was, whole, { tabStop: { from: 144, to: stop(180) } }).layout).toEqual([
+      { index: 0, tabs: [stop(180)] }, { index: 1, tabs: [stop(180, 'decimal', 'dot'), stop(250)] },
+    ]);
+  });
+
   test('in a table\'s cells too; one too many or out of reach is refused, one that is not there changes nothing', () => {
     const grid: TableBlock = { id: 't', kind: 'table', header: false, rows: [['a\tb', 'c']], align: ['left', 'left'] };
     const document: EditorDocument = createDocument({ language: 'fr', blocks: [block([{ index: 0, tabs: Array.from({ length: 64 }, (_, at) => stop(at + 1)) }]), grid] });

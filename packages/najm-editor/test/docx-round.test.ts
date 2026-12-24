@@ -6,6 +6,7 @@ import { encodeAsset } from '../src/document/assets';
 import type { EditorDocument } from '../src/document/model';
 import { host, letter, totalBlock } from './letter';
 import { anyDocument, contents, jpeg, kinds, lookOf, png } from './word';
+import { formatText } from '../src/text/edit';
 import { draggedIndents, indentChange } from '../src/react/indentDrag';
 
 const src = { png: encodeAsset({ mediaType: 'image/png', bytes: png(40, 20) }), jpeg: encodeAsset({ mediaType: 'image/jpeg', bytes: jpeg(80, 40) }) };
@@ -37,6 +38,18 @@ describe('a document written to Word and read back', () => {
     // The Arabic paragraph's direction comes back as its words say it, not as a field.
     const indents = (all: unknown) => (all as Record<string, unknown>[]).map(({ direction: _, ...rest }) => rest);
     expect(indents(back.layout)).toEqual(indents(layout));
+  });
+
+  it('keeps indents typed in centimetres, in a French and an Arabic paragraph', async () => {
+    const cm = 72 / 2.54;
+    const typed = formatText(text(['Un\tdeux', 'Trois']), { start: 0, end: 13 }, { paragraph: { indentEnd: -1.05 * cm, before: 4.5, after: 12 }, indents: { outer: 0.5 * cm, firstLine: -0.75 * cm } });
+    const arabic = { ...formatText(text(['أربعة']), { start: 0, end: 5 }, { paragraph: { indentEnd: 2 * cm }, indents: { outer: 1.27 * cm, firstLine: 1.25 * cm } }), id: 'q' };
+    const document = french(typed, arabic);
+    expect(checkDocument(document)).toEqual([]);
+    const back = (await importDocx((await exportDocx(document)).bytes)).document.blocks as { layout?: Record<string, unknown>[] }[];
+    const layouts = back.flatMap((each) => (each.layout ?? []).map(({ index: _, direction: __, ...rest }) => rest));
+    const first = { before: 4.5, after: 12, indentStart: 35.45, indentEnd: -29.75, firstLine: -21.25 };
+    expect(layouts).toEqual([first, first, { indent: 1, indentEnd: 56.7, firstLine: 35.45 }]);
   });
 
   it('looks the same, twice over, whatever is in it', async () => {

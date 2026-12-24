@@ -360,6 +360,13 @@
 .najm-editor .ne-fields input[aria-invalid]{border-color:#b91c1c}
 .najm-editor .ne-fields label small[role=alert]{flex-basis:100%;color:#b91c1c;font-size:12px}
 .najm-editor .ne-fields :is(input[type=number],input[type=text],select){height:36px;padding:0 6px;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-paper,#fff);color:var(--ne-ink,#111);font:inherit}
+.najm-editor .ne-paragraph fieldset.ne-fields{margin:12px 0 0;min-width:0}
+.najm-editor .ne-paragraph legend{padding:0 4px;font-weight:600}
+/* The paragraph as it would be, small, between the lines of the text around it. */
+.najm-editor .ne-dialog .ne-paragraph>.ne-preview{display:block;margin:12px 0 16px}
+.najm-editor .ne-preview-box{position:relative;height:112px;margin-top:4px;overflow:hidden;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-paper,#fff);user-select:none}
+.najm-editor .ne-preview-sheet{position:absolute;top:0;padding-block:12px;box-sizing:border-box;transform-origin:0 0}
+.najm-editor .ne-preview-lines{height:48px;background:repeating-linear-gradient(transparent 0 7px,color-mix(in srgb,var(--ne-ink,#111) 22%,transparent) 7px 17px,transparent 17px 24px)}
 .najm-editor .ne-dialog .ne-note{margin:8px 0;font-weight:400}
 .najm-editor .ne-stage{position:relative;max-width:100%;max-height:50vh;margin:0 auto 14px;overflow:hidden;touch-action:none;user-select:none}
 .najm-editor .ne-stage img{display:block;width:100%;height:100%}

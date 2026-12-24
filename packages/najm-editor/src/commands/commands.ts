@@ -1,14 +1,14 @@
 import { checkChange, checkDocument, type Problem } from '../document/check';
 import { DEFAULT_LIMITS, copyBlocks, copyJson, defined, lockedBlocks, randomId, sameJson, type EditorHost } from '../document/host';
-import { pageGeometry, type Block, type DocumentPage, type EditorDocument, type ImageBlock, type Json, type TextStyle } from '../document/model';
+import { pageGeometry, type Block, type DocumentPage, type EditorDocument, type ImageBlock, type Json, type TableBlock, type TextBlock, type TextStyle } from '../document/model';
 import {
   caretAt, flowOf, isCellSelection, isGapSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, settleSelection, textAt, valueOf,
   type DocumentSelection, type Flow, type Piece,
 } from '../document/selection';
 import { caretStop } from '../document/text';
-import { cellText, cellsState, clearCells, formatCells, sliceCells, wholeCells, wholeTable, withCellText } from '../text/cells';
+import { cellText, cellWidth, cellsIn, cellsState, clearCells, formatCells, sliceCells, wholeCells, wholeTable, withCellText } from '../text/cells';
 import { blankTable, cellPictures } from '../text/grid';
-import { breakInto, breakPage, formatText, nextStyle, isCharacterCommand, plainText, replaceText, sharedState, sliceText, textState, toggledOn, withoutLayout, type ParagraphStyle, type TextCommand, type TextState } from '../text/edit';
+import { breakInto, breakPage, formatText, nextStyle, isCharacterCommand, paragraphsReached, plainText, replaceText, sharedState, sliceText, textState, toggledOn, withoutLayout, type ParagraphStyle, type TextCommand, type TextState } from '../text/edit';
 import type { FindOptions } from '../text/find';
 import { copyPieces, putBlocks, putWords, removeRange, wordsOf, type Changed, type DocumentContent } from './content';
 import { findInDocument, replaceMatches, sameMatch, type FindMatch } from './find';
@@ -403,6 +403,29 @@ export function selectionState(document: EditorDocument, at: DocumentSelection |
     if (words) return [textState(words, { start, end })];
     return block.kind === 'table' ? [cellsState(block, isCellSelection(selection) ? wholeCells(block, selection.cells) : wholeTable(block))] : [];
   }));
+}
+
+/** A paragraph a command would reach: the text it is in, its place there, and for a cell's the share of the writing width it has. */
+export type ReachedParagraph = { block: TextBlock; index: number; share?: number; borders?: TableBlock['borders'] };
+
+/** Every paragraph a `format` of paragraphs would change, in order. */
+export function selectedParagraphs(document: EditorDocument, at: DocumentSelection | null, host: EditorHost = {}): ReachedParagraph[] {
+  const selection = settleSelection(document, at, host);
+  if (!selection || isGapSelection(selection) || isPictureSelection(selection)) return [];
+  const flow = flowOf(document, host);
+  const every = (block: TextBlock, range = { start: 0, end: valueOf(block).length }, share?: number, borders?: TableBlock['borders']) =>
+    paragraphsReached(block, range).map((index) => ({ block, index, ...(share ? { share, borders } : {}) }));
+  if (isTextSelection(selection) && selection.cell) {
+    const table = flow.blocks.find((block) => block.id === selection.blockId);
+    const text = textAt(flow, selection);
+    return text && table?.kind === 'table' ? every(text, selection, cellWidth(table, selection.cell), table.borders) : [];
+  }
+  return reached(flow, selection).flatMap(({ block, start, end }) => {
+    const words = flow.text(block);
+    if (words) return every(words, { start, end });
+    if (block.kind !== 'table') return [];
+    return cellsIn(block, isCellSelection(selection) ? wholeCells(block, selection.cells) : wholeTable(block)).flatMap((place) => every(cellText(block, place), undefined, cellWidth(block, place), block.borders));
+  });
 }
 
 /** How many of each thing a selection takes, to say it. */

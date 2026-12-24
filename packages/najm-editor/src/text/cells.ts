@@ -72,6 +72,13 @@ export function cellsIn(table: TableBlock, area: CellArea): CellPlace[] {
     .filter((at) => !table.merges?.some((merge) => inside(merge, at) && !isAt(at)(merge)));
 }
 
+/** The share of the table's width a cell has, a merged one all of its columns. */
+export function cellWidth(table: TableBlock, at: CellPlace): number {
+  const columns = table.merges?.find(isAt(at))?.columns ?? 1;
+  const widths = table.widths?.slice(at.column, at.column + columns);
+  return widths ? widths.reduce((sum, width) => sum + width, 0) / 100 : columns / table.rows[0].length;
+}
+
 const whole = (block: TextBlock) => ({ start: 0, end: textOf(block.paragraphs).length });
 
 export function cellsState(table: TableBlock, area: CellArea): TextState {

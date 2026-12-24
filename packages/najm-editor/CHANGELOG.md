@@ -2,8 +2,9 @@
 
 ## Unreleased
 
-Tab stops on the ruler (W5 of the editor plan, the last part of its rulers).
-Documents are as in 0.4: `tabs` was already kept, drawn and printed.
+Tab stops on the ruler, and a paragraph's indents typed in centimetres (W5 of
+the editor plan). Documents are as in 0.4: both were already kept, drawn and
+printed.
 
 - **Placed, moved and taken away on the ruler**, as in Word. A button where the
   two rulers meet goes through the five kinds: left, centred, right, decimal
@@ -20,6 +21,36 @@ Documents are as in 0.4: `tabs` was already kept, drawn and printed.
 - **The Tab key types a tab** in a text, where it left the editor before. Over
   several paragraphs it moves them a step in. Shift+Tab still leaves the text,
   and in a table Tab goes to the next cell as it did.
+- **Indents in centimetres:** the paragraph's dialog, where its spacing was,
+  takes left and right, and a first line or hanging indent by any length, as
+  Word's says them. What would leave less than a centimetre to write, or go
+  past the sheet's edge, is refused and said. « Paragraph options… » opens it
+  from Layout, and on a phone from the paragraph's tools.
+- **A preview in it:** the paragraph's own words, drawn as on the page, as each
+  number is typed. Nothing in the document changes before Apply, one step to undo.
+- **Several paragraphs keep what is not typed.** The dialog gave all of them the
+  first one's spacing; now a field they do not share is empty, and only a field
+  changed is set.
+- **A command for it:** the `paragraph` command may say `indents: { outer?,
+  firstLine? }`, worked out on each paragraph from its own.
+- The dialog is now named « Paragraph » (`messages.paragraph`).
+- The ruler follows the current paragraph's direction. Moving a shared tab stop
+  keeps each paragraph's alignment and leader. Tab indents a selection spanning
+  multiple text blocks in one undo step.
+- The paragraph dialog accepts Arabic and Eastern Arabic digits and the Arabic
+  decimal separator. It checks each paragraph's own indents and the usable
+  width of every selected cell, including padding and borders.
+
+## 0.4.1 - 2026-12-24
+
+Documents are as in 0.4: nothing new to keep, and what a host passed before
+works as it did.
+
+- **The ribbon on a host's own words** (`words`, on `NDocumentEditor`): while
+  the user types in a field of one of your blocks, hand its words' look and
+  what formats them, and the same tools act on them: font, size, bold, colour,
+  highlight, line through, sub and superscript, the painter, the clipboard.
+  What is a paragraph's (lists, alignment, indents, spacing) waits.
 
 ## 0.4.0 - 2026-12-22
 

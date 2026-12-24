@@ -1,6 +1,6 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
-import type { Refusal } from '../commands/commands';
-import { directionOf, wayOf } from '../document/direction';
+import { selectedParagraphs, type Refusal } from '../commands/commands';
+import { directionOf, paragraphWay } from '../document/direction';
 import { checkDocument } from '../document/check';
 import { DEFAULT_LIMITS, sameJson, type EditorHost } from '../document/host';
 import { pageGeometry, paragraphIndents, type EditorDocument, type PageMargins, type ParagraphIndents, type TabKind, type TabStop, type TextStyle } from '../document/model';
@@ -36,7 +36,7 @@ import { indentChange, type IndentMarker } from './indentDrag';
 import { usePointerSelection } from './range';
 import { RangeField } from './RangeField';
 import { atEdgeLine, fieldParagraphs, placeRange, readDirected, readRange } from './selection';
-import { EditorSession, fieldPlace, whole, type DocumentChange, type EditorState, type HistoryOptions, type HostHistory } from './session';
+import { EditorSession, fieldPlace, whole, type DocumentChange, type EditorState, type HistoryOptions, type HostHistory, type HostWords } from './session';
 import { blockOf, edgeLine, paintSelection, readsFromRight, scrollerOf, showOn, showPoint } from './sheet';
 import { TextContent, type ContentOptions, type FontStacks, type ParagraphMark } from './TextContent';
 import { TableDialog } from './TableDialog';
@@ -148,6 +148,12 @@ export interface NDocumentEditorProps {
   styles?: readonly NamedStyle[];
   /** How its own steps are kept, or the steps of a host that keeps them itself. */
   history?: HistoryOptions | HostHistory;
+  /**
+   * The words being typed in a field of the host's own, inside one of its
+   * blocks: while given, the tools for words act on them. Null, or none, once
+   * the field is left.
+   */
+  words?: HostWords | null;
   /** Keeps a pasted picture in the host's own store, and gives the `src` the document refers to it by. None: in the document itself. */
   storePicture?: (picture: Blob) => Promise<string>;
   /** Told of a picture `storePicture` gave that nothing holds any more: not the document, a step that can be undone or redone, nor the last copy. */
@@ -185,7 +191,7 @@ const NARROW_OUTLINE = '(max-width: 640px)';
 
 export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditorProps>(function NDocumentEditor({
   value, documentId, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, ribbon = false, layout = 'page', status = false, styles: ownStyles, extensions, find = true, fonts, history = NO_HISTORY,
-  storePicture, releasePicture, confirmPaste, view = 'auto', onView, zoom, decoratePage, paragraphMark, onPages, title, className, style, ruler: startRuler = false, marks: startMarks = false, outline = true, onFocusMode,
+  storePicture, releasePicture, confirmPaste, view = 'auto', onView, zoom, decoratePage, paragraphMark, onPages, title, className, style, ruler: startRuler = false, marks: startMarks = false, outline = true, onFocusMode, words: hostWords = null,
 }, ref) {
   const root = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -409,6 +415,30 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   }, [session, paster, look]);
   useImperativeHandle(ref, () => commands, [commands]);
 
+  // The host's own words, as they are when a tool is used: read late, by listeners and answers of the clipboard.
+  const typed = useRef(hostWords);
+  useLayoutEffect(() => { typed.current = hostWords; });
+  /** The tools' commands while the host's words are typed in: what is for words goes to them, the rest as always. */
+  const wordCommands = useMemo<EditorCommands>(() => {
+    const native = (what: 'copy' | 'cut') => () => { typed.current?.focus(); return root.current?.ownerDocument.execCommand(what) ?? false; };
+    return {
+      ...commands, format: (command) => typed.current?.format(command) ?? false, copy: native('copy'), cut: native('cut'),
+      paste: async () => {
+        try {
+          const words = await navigator.clipboard.readText();
+          if (!typed.current || !words) return false;
+          setHint(null);
+          typed.current.focus();
+          typed.current.insert(words);
+          return true;
+        } catch {
+          if (session.attached) setHint(messagesRef.current.pasteDenied);
+          return false;
+        }
+      },
+    };
+  }, [commands, session]);
+
   // The format painter: the next selection made with the pointer takes what it took, once, or until Escape.
   useEffect(() => {
     const on = sheet.current;
@@ -416,6 +446,12 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     let timer: ReturnType<typeof setTimeout> | undefined;
     const done = () => {
       timer = setTimeout(() => {
+        if (typed.current) {
+          if (!typed.current.ranged) return;
+          typed.current.format({ style: painting.style });
+          if (!painting.keep) setPainting(null);
+          return;
+        }
         look();
         const { selection } = session;
         if (!selection || isGapSelection(selection) || isPictureSelection(selection) || (isTextSelection(selection) && selection.start === selection.end)) return;
@@ -578,7 +614,10 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     if (!range || !place || !on) return;
     const leave = (end: 'from' | 'to') => session.focus(caretAt(flow, place[end]));
     const mod = event.ctrlKey || event.metaKey;
-    if (key === 'escape') take(() => leave('to'));
+    if (key === 'tab' && !mod && !event.altKey && !event.shiftKey) {
+      const pieces = piecesOf(flow, place);
+      if (pieces.length > 1 && pieces.every(({ block }) => block.kind === 'text')) take(() => commands.format({ indent: 1 }));
+    } else if (key === 'escape') take(() => leave('to'));
     else if (key === 'home' || key === 'end') {
       const all = selectAll(document, host);
       take(() => (event.shiftKey && all ? session.focus({ anchor: range.anchor, focus: key === 'home' ? all.anchor : all.focus }) : leave(key === 'home' ? 'from' : 'to')));
@@ -690,11 +729,14 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     );
   }
 
-  const state = session.state();
+  const shown = session.state();
+  // The host's words have the tools for words; what is selected in the document, their block, keeps its own.
+  const state: EditorState = hostWords && !readOnly ? { ...shown, text: { ...hostWords.text, paragraph: {} }, hosted: { ranged: hostWords.ranged } } : shown;
+  const acting = state.hosted ? wordCommands : commands;
   const limits = { ...DEFAULT_LIMITS, ...host.limits };
   // The ruler's indent markers: the first paragraph selected in words outside a table, as Word's, in that paragraph's direction.
   const caret = state.selection;
-  const caretBlock = isTextSelection(caret) && !caret.cell && state.text ? value.blocks.find((block) => block.id === caret.blockId) : undefined;
+  const caretBlock = !state.hosted && isTextSelection(caret) && !caret.cell && state.text ? value.blocks.find((block) => block.id === caret.blockId) : undefined;
   let rulerIndents: RulerIndents | undefined;
   let rulerTabs: RulerTabs | undefined;
   if (isTextSelection(caret) && caretBlock?.kind === 'text' && state.text) {
@@ -703,13 +745,14 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     const written = textOf(caretBlock.paragraphs);
     const [first, last] = [from, Math.max(from, to - 1)].map((at) => written.slice(0, at).split('\n').length - 1);
     const words = caretBlock.paragraphs[first] ?? '';
-    const way = paragraph.direction ?? (/\p{L}/u.test(words) ? wayOf(words) : directionOf(value.language));
+    const way = paragraphWay(paragraph.direction, words, value.language);
     rulerIndents = { indents: paragraphIndents(paragraph), rightToLeft: way === 'rtl', change: setIndents };
     const layouts = new Map(caretBlock.layout?.map((each) => [each.index, each]));
     rulerTabs = { stops: rulerStops(Array.from({ length: last - first + 1 }, (_, index) => layouts.get(first + index) ?? {})), kind: tabKind, change: setTabStop };
   }
+  const rulerRTL = rulerIndents?.rightToLeft ?? directionOf(value.language) === 'rtl';
   const home: HomeSetup = {
-    defaults: value.defaults, fonts: fonts ? Object.keys(fonts) : DEFAULT_FONTS, stacks: fonts, locale, painting: Boolean(painting), back: () => session.focus(),
+    defaults: value.defaults, fonts: fonts ? Object.keys(fonts) : DEFAULT_FONTS, stacks: fonts, locale, painting: Boolean(painting), back: () => { if (typed.current) typed.current.focus(); else session.focus(); },
     limits: { tableRows: limits.tableRows, tableColumns: limits.tableColumns },
     styles: offered,
     paint: (keep) => {
@@ -718,7 +761,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       if (painting && !painting.keep && now - painting.at < 500) { setPainting({ ...painting, keep: true }); return; }
       if (painting) { setPainting(null); return; }
       look();
-      const taken = session.state().text;
+      const taken = typed.current?.text ?? session.state().text;
       if (taken) setPainting({ style: taken.style, keep, at: now });
     },
   };
@@ -772,9 +815,9 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     else if (place.top + place.height - y < margins.bottom * PX_MM) setAsking('footer');
   };
   const leave = () => { if (printing) ended(printing, false); if (!readOnly) session.focus(); };
-  const bar = typeof toolbar === 'function' ? toolbar(state, commands) : !toolbar || readOnly ? null : ribbon
-    ? <Ribbon state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={ownTools} home={home} viewing={viewing} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end, below: ribbon.below, file: ribbon.file, checks: ribbon.checks } : {})} />
-    : <Toolbar state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={Array.from(setup.byType.values()).flatMap(({ tools = [] }) => tools.filter((tool) => tool.tab !== 'selected').map(toolItem))} />;
+  const bar = typeof toolbar === 'function' ? toolbar(state, acting) : !toolbar || readOnly ? null : ribbon
+    ? <Ribbon state={state} commands={acting} messages={messages} page={value.page} find={find} print={printable} own={ownTools} home={home} viewing={viewing} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end, below: ribbon.below, file: ribbon.file, checks: ribbon.checks } : {})} />
+    : <Toolbar state={state} commands={acting} messages={messages} page={value.page} find={find} print={printable} own={Array.from(setup.byType.values()).flatMap(({ tools = [] }) => tools.filter((tool) => tool.tab !== 'selected').map(toolItem))} />;
   const { selected, table } = state;
   const taken = isCellSelection(selection) && table ? `${messages.cells} ${table.cells.rows} × ${table.cells.columns}` : selected && (['paragraphs', 'tables', 'pictures', 'others'] as const).flatMap((kind) => (selected[kind] ? [`${messages[kind]} ${selected[kind]}`] : [])).join(', ');
   const said = taken ? `${messages.selected} ${taken}` : isPictureSelection(selection) ? `${messages.selected} ${messages.pictures} 1` : '';
@@ -793,9 +836,9 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
           if (root.current?.ownerDocument.defaultView?.matchMedia(NARROW_OUTLINE).matches) viewing.setOutline(false);
         }} />
       )}
-      {showRuler && paged && <VerticalRuler page={value.page} scale={scale} desk={desk} stamp={pages?.stamp} locale={locale} messages={messages} onMargins={readOnly ? undefined : setMargins} selector={readOnly ? undefined : { kind: tabKind, rightToLeft: rulerIndents?.rightToLeft ?? directionOf(value.language) === 'rtl', choose: setTabKind }} />}
+      {showRuler && paged && <VerticalRuler page={value.page} scale={scale} desk={desk} stamp={pages?.stamp} locale={locale} messages={messages} onMargins={readOnly ? undefined : setMargins} selector={readOnly ? undefined : { kind: tabKind, rightToLeft: rulerRTL, choose: setTabKind }} />}
       <div ref={desk} className="ne-desk" onDoubleClick={onDeskDoubleClick} {...copying}>
-        {showRuler && paged && <Ruler page={value.page} scale={scale} rightToLeft={directionOf(value.language) === 'rtl'} locale={locale} messages={messages} desk={desk} onMargins={readOnly ? undefined : setMargins} indents={rulerIndents} tabs={rulerTabs} />}
+        {showRuler && paged && <Ruler page={value.page} scale={scale} rightToLeft={rulerRTL} locale={locale} messages={messages} desk={desk} onMargins={readOnly ? undefined : setMargins} indents={rulerIndents} tabs={rulerTabs} />}
         {!readOnly && <RangeField session={session} paster={paster} label={said || messages.text} placed={session.placed} />}
         {/* Zoomed: the room it takes is the scaled one, centred once; what is scaled starts at its left and is turned from there, whatever the direction. */}
         <div className="ne-seen" data-scaled={paged && scale !== 1 ? '' : undefined} style={paged && scale !== 1 ? { width: sheetWidth * scale, height: tall * scale } : undefined}>
@@ -860,9 +903,10 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       )}
       {asking === 'keys' && <KeysDialog keys={keysOf(messages, { find, print: printable, writing: !readOnly })} messages={messages} onClose={close} />}
       {asking === 'paragraph' && state.text && (
-        <ParagraphDialog layout={state.text.paragraph} locale={locale} messages={messages} onCancel={close}
-          accept={(change) => !session.selection || session.result({ type: 'format', format: { paragraph: change } }).status !== 'refused'}
-          onSet={(change) => { close(); session.format({ paragraph: change }); }} />
+        <ParagraphDialog paragraphs={() => selectedParagraphs(session.document, session.selection, host)} page={value.page} language={value.language} type={typeOf(value, fonts)} options={measuring}
+          locale={locale} messages={messages} onCancel={close}
+          accept={(format) => !session.selection || session.result({ type: 'format', format }).status !== 'refused'}
+          onSet={(format) => { close(); session.format(format); }} />
       )}
       {(asking === 'page' || asking === 'header' || asking === 'footer') && (
         <PageDialog page={value.page} messages={messages} onCancel={close} focus={asking === 'page' ? undefined : asking} accept={(page) => session.result({ type: 'page', page }).status !== 'refused'} onSet={(page) => { close(); session.run({ type: 'page', page }); }} />

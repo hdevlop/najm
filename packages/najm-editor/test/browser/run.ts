@@ -964,8 +964,11 @@ await check('an edit is saved with its own document, never with the one shown af
     await set({ doc: 'B', value: 'b0' });
     await wait();
     assert.deepEqual([await saves(), await page.evaluate(() => window.page.saver.autosave!.status)], [['A:a1'], 'saved']);
-    await set({ value: 'b1' });
-    assert.equal(await page.evaluate(() => window.page.saver.autosave!.status), 'dirty');
+    // Read the synchronous render before the 30 ms timer can fire between Playwright calls.
+    assert.equal(await page.evaluate(() => {
+      window.page.saver.set({ value: 'b1' });
+      return window.page.saver.autosave!.status;
+    }), 'dirty');
     await wait();
     assert.deepEqual(await saves(), ['A:a1', 'B:b1']);
   }
@@ -3367,6 +3370,19 @@ await check('tab stops on the ruler: the kind chosen where the rulers meet; a pr
   assert.deepEqual(await tabsOf(), [{ at: pt(30), kind: 'start' }]);
   await drag(0, -15);
   assert.deepEqual(await tabsOf(), [{ at: pt(45), kind: 'start' }]);
+  // A French document can contain Arabic paragraphs. The scale and the
+  // dragged marker count from the same side when the caret changes lines.
+  await show({ a: { value: doc([text('t', ['الاسم', 'Nom'])]), ribbon: true, layout: 'fill', height: 640, ruler: true } });
+  await focus('t', 1);
+  const tick = async (mm: number) => ruler.evaluate((element, mm) => {
+    const x = element.getBoundingClientRect().left + mm * 96 / 25.4;
+    return Array.from(element.querySelectorAll('.ne-cm')).find((node) => Math.abs(node.getBoundingClientRect().left - x) < 1)?.textContent;
+  }, mm);
+  assert.equal(await tick(75), '11');
+  await press(75);
+  assert.deepEqual(await tabsOf(), [{ at: pt(110), kind: 'start' }]);
+  await focus('t', 7);
+  assert.equal(await tick(75), '5');
   // In a table's cell and read only, nothing to place.
   await show({ a: { value: words(), ribbon: true, layout: 'fill', height: 640, ruler: true } });
   await select({ blockId: 'g', cell: { row: 0, column: 0 }, start: 0, end: 0 });
@@ -3404,6 +3420,17 @@ await check('Tab in a text types a tab, one step to undo, up to the paragraph’
   await page.keyboard.press('Tab');
   await settled();
   assert.deepEqual((await at())!.slice(0, 2), ['g', '0:1']);
+});
+
+await check('Tab indents a selection across text blocks without losing either end', async () => {
+  const before = doc([text('first', ['One']), text('last', ['Two'])]);
+  await show({ a: { value: before } });
+  await select(range(['first', 0], ['last', 3]));
+  await page.keyboard.press('Tab');
+  assert.deepEqual((await valueOf()).blocks.map((part) => (part as TextBlock).layout), [[{ index: 0, indent: 1 }], [{ index: 0, indent: 1 }]]);
+  assert.deepEqual(await at(), ['first', 0, 'last', 3]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await valueOf()).blocks, before.blocks);
 });
 
 await check('W4 review: one page fits under the ruler; every result of a search can be reached, the count is of them all', async () => {
@@ -3452,7 +3479,7 @@ await check('line spacing said exactly: Word’s lines from the menu, any height
   // The dialog: a wrong height said and refused, then the room around and an exact height, one step.
   await spacing().selectOption('more');
   const dialog = page.locator('#a dialog[open]');
-  assert.equal(await dialog.locator('p').first().innerText(), 'Paragraph spacing');
+  assert.equal(await dialog.locator('p').first().innerText(), 'Paragraph');
   await dialog.locator('select[name=way]').selectOption('pt');
   assert.equal(await dialog.locator('input[name=at]').inputValue(), '14');
   await dialog.locator('input[name=at]').fill('500');
@@ -3493,6 +3520,165 @@ await check('line spacing said exactly: Word’s lines from the menu, any height
   // The first joins the paragraph it is pasted in, which keeps its own.
   await paste({ 'text/html': '<p>Un</p><p style="line-height:1.725">Deux</p><p style="line-height:18pt">Trois</p><p style="line-height:2">Quatre</p>', 'text/plain': 'Un\nDeux\nTrois\nQuatre' });
   assert.deepEqual((await layoutOfP())?.map(({ index, lineSpacing, spacing: step }) => [index, lineSpacing ?? step]), [[1, { lines: 1.5 }], [2, { pt: 18 }], [3, 'airy']]);
+});
+
+await check('indents typed in centimetres: left, right, first line and hanging as Word says them; the preview as it is typed; one step; several paragraphs keep what is not typed; Arabic; a cell; a phone', async () => {
+  const cm = 72 / 2.54;
+  const near = (value: number | undefined, wanted: number, what: string) => assert.ok(value !== undefined && Math.abs(value - wanted * cm) <= 0.026, `${what}: ${value} for ${wanted * cm}`);
+  const long = 'Une phrase assez longue pour aller sur plusieurs lignes de la page, et montrer où chacune commence et où elle finit, comme dans une lettre.';
+  await show({ a: { value: doc([text('p', [long, 'Deux.', 'Trois.'], { layout: [{ index: 1, indent: 1, before: 6 }] }), text('ar', ['جملة عربية طويلة بما يكفي لتمتد على أكثر من سطر واحد في الصفحة حتى نرى أين تبدأ وأين تنتهي.']), text('e', ['']), { id: 'g', kind: 'table', header: false, align: ['left', 'left'], rows: [['a', 'b']] }]), ribbon: true } });
+  const dialog = page.locator('#a dialog[open]');
+  const open = async () => { await ribbon().getByRole('tab', { name: 'Layout', exact: true }).click(); await ribbon().getByRole('button', { name: 'Paragraph options…' }).click(); };
+  const input = (name: string) => dialog.locator(`input[name=${name}]`);
+  const apply = dialog.getByRole('button', { name: 'Apply' });
+  const layoutOf = async (index: number, id = 'p') => (await block(id)).layout?.find((item) => item.index === index);
+  // Where the lines of a paragraph begin and end, in points of the page, whatever it is drawn at.
+  const lines = (scope: string) => page.evaluate((where) => {
+    const box = document.querySelector<HTMLElement>(where)!;
+    const scale = box.getBoundingClientRect().width / box.offsetWidth;
+    const style = getComputedStyle(box);
+    return { start: parseFloat(style.marginInlineStart) * 0.75, end: parseFloat(style.marginInlineEnd) * 0.75, first: parseFloat(style.textIndent) * 0.75, before: parseFloat(style.marginBlockStart) * 0.75, scale };
+  }, scope);
+  const PREVIEW = '#a dialog[open] .ne-preview [data-paragraph]';
+
+  await focus('p', 5);
+  await open();
+  assert.deepEqual(await Promise.all(['outer', 'end', 'by', 'before', 'after'].map((name) => input(name).inputValue())), ['0', '0', '', '0', '0']);
+  assert.deepEqual([await dialog.locator('select[name=special]').inputValue(), await input('by').isDisabled()], ['none', true]);
+  assert.ok((await dialog.locator('.ne-preview').innerText()).includes('Une phrase assez longue'), 'its own words in the preview');
+  // Word's bibliography: left 0,5 and hanging 0,75, the first line at the one, the others past it.
+  await input('outer').fill('0,5');
+  await input('end').fill('1.25');
+  await dialog.locator('select[name=special]').selectOption('hanging');
+  assert.equal(await input('by').inputValue(), '1.27', 'Word’s length to begin with');
+  await input('by').fill('0,75');
+  await input('before').fill('4.5');
+  const seen = await lines(PREVIEW);
+  near(seen.start, 1.25, 'the preview’s start'); near(seen.end, 1.25, 'its end'); near(seen.first, -0.75, 'its first line');
+  assert.ok(seen.before === 4.5 && seen.scale < 0.6, JSON.stringify(seen));
+  assert.equal(await layoutOf(0), undefined, 'nothing changed yet');
+  await apply.click();
+  const typed = await layoutOf(0);
+  near(typed?.indentStart, 1.25, 'start'); near(typed?.indentEnd, 1.25, 'end'); near(typed?.firstLine, -0.75, 'first line');
+  assert.deepEqual([typed?.before, await layoutOf(1), await focused()], [4.5, { index: 1, indent: 1, before: 6 }, 'a']);
+  const drawn = await lines('#a .ne-sheet [data-block=p] [data-paragraph]');
+  assert.deepEqual([drawn.start, drawn.end, drawn.first].map(Math.round), [seen.start, seen.end, seen.first].map(Math.round), 'drawn as the preview was');
+  // Opened again: the same numbers. One step to undo.
+  await open();
+  assert.deepEqual(await Promise.all(['outer', 'end', 'by', 'before'].map((name) => input(name).inputValue())), ['0.5', '1.25', '0.75', '4.5']);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  assert.equal(await layoutOf(0), undefined);
+  await page.keyboard.press('Control+y');
+  assert.deepEqual(await layoutOf(0), typed);
+
+  // Several, not alike: empty where they differ, and only what is typed is set.
+  await focus('p', 0, long.length + 12);
+  await open();
+  assert.deepEqual(await Promise.all(['outer', 'end', 'before', 'after'].map((name) => input(name).inputValue())), ['', '', '', '0']);
+  assert.deepEqual([await input('outer').getAttribute('placeholder'), await dialog.locator('select[name=special]').inputValue(), await apply.isEnabled()], ['—', 'mixed', true]);
+  await input('after').fill('9');
+  await apply.click();
+  assert.deepEqual([await layoutOf(0), await layoutOf(1), await layoutOf(2)], [{ ...typed, after: 9 }, { index: 1, indent: 1, before: 6, after: 9 }, { index: 2, after: 9 }]);
+  await open();
+  await input('outer').fill('1.27');
+  await apply.click();
+  const [one, two] = [await layoutOf(0), await layoutOf(1)];
+  near(one?.indentStart, 2.02, 'a hanging one keeps how far it hangs'); near(one?.firstLine, -0.75, 'and its first line');
+  assert.deepEqual(two, { index: 1, indent: 1, before: 6, after: 9 });
+
+  // Too far: said, and refused; the margin's edge is not.
+  await focus('p', 2);
+  await open();
+  await input('outer').fill('30');
+  assert.deepEqual([await apply.isDisabled(), await dialog.getByRole('alert').innerText()], [true, 'From -2.5 to 13']);
+  // The field that is wrong is the one said to be, whatever else was typed.
+  await input('by').fill('0,5');
+  assert.deepEqual([await dialog.getByRole('alert').count(), await input('by').getAttribute('aria-invalid')], [1, null]);
+  // Too much together: every one typed is part of it.
+  await input('outer').fill('8');
+  await input('end').fill('8');
+  assert.equal(await dialog.getByRole('alert').count(), 3);
+  await input('end').fill('1.25');
+  await input('outer').fill('-2,51');
+  assert.ok(await apply.isDisabled());
+  await input('outer').fill('-2,5');
+  assert.ok(await apply.isEnabled());
+  await input('outer').fill('un');
+  assert.ok(await apply.isDisabled());
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await layoutOf(0), one);
+
+  // An Arabic paragraph: its start is the right of the sheet.
+  await focus('ar', 3);
+  await open();
+  assert.match(await dialog.locator('label:has(input[name=outer])').innerText(), /^Right indent \(cm\)/u);
+  await input('outer').fill('2');
+  await dialog.locator('select[name=special]').selectOption('first');
+  const right = await page.evaluate((where) => { const line = document.querySelector<HTMLElement>(where)!; const style = getComputedStyle(line); return [style.direction, parseFloat(style.marginRight) > 70, parseFloat(style.marginLeft)]; }, PREVIEW);
+  assert.deepEqual(right, ['rtl', true, 0]);
+  await apply.click();
+  near((await layoutOf(0, 'ar'))?.indentStart, 2, 'Arabic start');
+  assert.equal((await layoutOf(0, 'ar'))?.firstLine, 36);
+
+  // An empty paragraph: words to show it by, none written. A cell: the width it has.
+  await focus('e', 0);
+  await open();
+  assert.match(await dialog.locator('.ne-preview').innerText(), /Sample text/u);
+  await input('outer').fill('1.27');
+  await apply.click();
+  assert.deepEqual([(await block('e')).paragraphs, await layoutOf(0, 'e')], [[''], { index: 0, indent: 1 }]);
+  await select({ blockId: 'g', cell: { row: 0, column: 1 }, start: 0, end: 0 });
+  await open();
+  await input('outer').fill('8');
+  assert.equal(await dialog.getByRole('alert').innerText(), 'From 0 to 6.66');
+  await input('outer').fill('7');
+  assert.ok(await apply.isDisabled(), 'the padding and borders leave less than a centimetre');
+  await input('outer').fill('1.27');
+  await apply.click();
+  assert.deepEqual((await block<TableBlock>('g')).formats, [{ row: 0, column: 1, layout: [{ index: 0, indent: 1 }] }]);
+
+  // On a phone the dialog and its preview are inside the screen.
+  await page.setViewportSize({ width: 360, height: 640 });
+  try {
+    await show({ a: { value: doc([text('p', [long])]), ribbon: false } });
+    await focus('p', 5);
+    await page.evaluate(() => (document.querySelector('#a') as HTMLElement).scrollIntoView());
+    await page.evaluate(() => window.page.places.a.editor.open('paragraph'));
+    await dialog.waitFor({ timeout: 3000 });
+    const fits = await dialog.evaluate((box) => { const { left, right, top, bottom } = box.getBoundingClientRect(); return [left >= 0, right <= innerWidth, top >= 0, bottom <= innerHeight, box.scrollWidth <= box.clientWidth]; });
+    assert.deepEqual(fits, [true, true, true, true, true]);
+    await page.keyboard.press('Escape');
+  } finally { await page.setViewportSize({ width: 1400, height: 1000 }); }
+});
+
+await check('paragraph limits use every cell and each paragraph’s own indents, including Arabic input', async () => {
+  const value = doc([text('p', ['One', 'Two'], { layout: [{ index: 0, indentEnd: 240 }, { index: 1, firstLine: 240 }] }), { ...table, widths: [80, 20] }]);
+  await show({ a: { value, ribbon: true } });
+  const dialog = page.locator('#a dialog[open]');
+  const open = async () => {
+    await ribbon().getByRole('tab', { name: 'Layout', exact: true }).click();
+    await ribbon().getByRole('button', { name: 'Paragraph options…' }).click();
+  };
+  const outer = dialog.locator('input[name=outer]');
+  const apply = dialog.getByRole('button', { name: 'Apply' });
+  await select({ blockId: 'grid', cells: { row: 0, column: 0, rows: 1, columns: 2 } });
+  await open();
+  await outer.fill('5');
+  assert.ok(await apply.isDisabled());
+  await outer.fill('١٫٥');
+  await apply.click();
+  assert.deepEqual((await block<TableBlock>('grid')).formats?.map((cell) => cell.layout?.[0].indentStart), [42.5, 42.5]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await valueOf()).blocks, value.blocks);
+
+  await focus('p', 0, 7);
+  await open();
+  await outer.fill('۱');
+  await apply.click();
+  assert.deepEqual((await block('p')).layout, [{ index: 0, indentStart: 28.35, indentEnd: 240 }, { index: 1, indentStart: 28.35, firstLine: 240 }]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await valueOf()).blocks, value.blocks);
 });
 
 await check('formatting marks: shown and hidden from the ribbon and Ctrl+Shift+8; the lines and the pages where they were; typed, selected, copied and printed as without', async () => {
@@ -3834,6 +4020,41 @@ await check('the font and its size: Escape gives the words back, selected as the
   assert.equal(await page.locator('.ne-list').count(), 0);
   assert.equal((await inWords())[0], false);
   assert.deepEqual(await valueOf(), before);
+});
+
+await check('words typed in a field of the host’s: the tools for words are theirs, the paragraph’s are not, and the document’s come back after', async () => {
+  await show({ a: { value: boxes(), ribbon: true, extended: true, hosted: true } });
+  const ran = () => page.evaluate(() => window.page.places.a.ran);
+  await page.locator('#a .ne-sheet .box-view').click({ position: { x: 2, y: 2 } });
+  assert.deepEqual(await ribbon().locator('[role=tab][aria-selected=true]').innerText(), 'Box');
+  const input = page.locator('#a .ne-sheet').getByLabel('Box label');
+  await input.dblclick();
+  // Home opens for its words, the box's tab still there; what is a paragraph's has nothing to act on.
+  assert.equal(await ribbon().locator('[role=tab][aria-selected=true]').innerText(), 'Home');
+  assert.ok((await tabs()).includes('Box'));
+  for (const name of ['Bold', 'Strikethrough', 'Highlight: Yellow', 'Font colour: Dark red', 'Clear formatting', 'Copy', 'Format painter']) assert.ok(await tool(name).first().isEnabled(), name);
+  for (const name of ['Bulleted list', 'Center', 'Increase indent']) assert.ok(!(await tool(name).first().isEnabled()), name);
+  await tool('Bold').first().click();
+  await tool('Highlight: Yellow').first().click();
+  await tool('Font colour: Dark red').first().click();
+  assert.equal(await active(), 'Box label', 'the field keeps the keyboard');
+  assert.deepEqual(await ran(), ['{"toggle":"bold"}', '{"highlight":"yellow"}', '{"color":"c00000"}']);
+  // A font chosen in its list, and the keyboard back in the field.
+  await combo('Font').click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('Arial');
+  await page.keyboard.press('Enter');
+  assert.equal((await ran()).at(-1), '{"font":"Arial"}');
+  assert.equal(await active(), 'Box label');
+  assert.equal(await combo('Font').inputValue(), 'Arial');
+  // Nothing of it is in the document or its steps.
+  assert.deepEqual([await valueOf(), (await placeOf()).operations], [boxes(), []]);
+  // Back in the document's words, they have the tools again.
+  await focus('q', 0, 3);
+  assert.ok(await tool('Center').first().isEnabled());
+  await tool('Bold').first().click();
+  assert.equal((await block('q')).runs?.[0]?.bold, true);
+  assert.equal((await ran()).length, 4);
 });
 
 await check('Grow and Shrink: through Word’s sizes from the size drawn, inherited or set, in a title too', async () => {

@@ -686,7 +686,7 @@ await check('line spacing said exactly: the whole sample at 2.0 then exactly 20 
   await spacing.selectOption('lines:2');
   await page.waitForFunction(() => parseFloat(getComputedStyle(document.querySelector('.ne-sheet [data-paragraph]')!).lineHeight) > 30, null, { timeout: 10_000 });
   await spacing.selectOption('more');
-  const dialog = page.getByRole('dialog', { name: 'Espacement du paragraphe' });
+  const dialog = page.getByRole('dialog', { name: 'Paragraphe', exact: true });
   await dialog.locator('select[name=way]').selectOption('pt');
   await dialog.locator('input[name=at]').fill('20');
   await dialog.getByRole('button', { name: 'Appliquer' }).click();
@@ -818,6 +818,38 @@ await check('indent markers: the first line of a paragraph ten millimetres in on
   await paragraph.click();
   await page.keyboard.press('Control+z');
   await page.waitForFunction((item) => getComputedStyle(item!).textIndent === '0px', await paragraph.elementHandle(), { timeout: 5000 });
+  assert.deepEqual(noise, []);
+  await close();
+});
+
+await check('indents typed in centimetres: left 1,5 hanging 0,75 and a right one in the paragraph’s dialog, seen in its preview, drawn and printed so, one step to undo', async () => {
+  const { page, noise, close } = await writing(1366, 768, 'fr', false);
+  const paragraph = page.locator('.ne-sheet [data-paragraph]').filter({ hasText: 'Je range les nombres par ordre décroissant.' }).first();
+  await paragraph.click();
+  await page.locator('.ne-ribbon').getByRole('tab', { name: 'Mise en page', exact: true }).click();
+  await page.locator('.ne-ribbon .ne-panel').getByRole('button', { name: 'Options de paragraphe…', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Paragraphe', exact: true });
+  await dialog.getByLabel('Retrait à gauche (cm)').fill('1,5');
+  await dialog.getByLabel('Retrait à droite (cm)').fill('2');
+  await dialog.getByLabel('Spécial').selectOption({ label: 'Retrait négatif' });
+  await dialog.locator('input[name=by]').fill('0,75');
+  const lengths = (line: Element) => { const style = getComputedStyle(line); return [style.marginLeft, style.marginRight, style.textIndent].map((px) => Math.round((parseFloat(px) * 25.4) / 96 * 10) / 100); };
+  assert.deepEqual(await dialog.locator('.ne-preview [data-paragraph]').evaluate(lengths), [2.25, 2, -0.75]);
+  assert.ok((await dialog.locator('.ne-preview').innerText()).includes('Je range les nombres'));
+  assert.deepEqual(await paragraph.evaluate(lengths), [0, 0, 0], 'nothing changed before it is applied');
+  await dialog.getByRole('button', { name: 'Appliquer' }).click();
+  await page.waitForFunction((item) => getComputedStyle(item!).textIndent !== '0px', await paragraph.elementHandle(), { timeout: 5000 });
+  assert.deepEqual(await paragraph.evaluate(lengths), [2.25, 2, -0.75]);
+  await page.keyboard.press('Control+p');
+  const preview = page.getByRole('dialog', { name: 'Aperçu avant impression' });
+  await preview.getByRole('button', { name: 'Imprimer', exact: true }).waitFor({ timeout: 15_000 });
+  await preview.getByRole('button', { name: 'Imprimer', exact: true }).click();
+  await page.waitForFunction(() => (window as unknown as { sent?: string }).sent, null, { timeout: 20_000 });
+  assert.match(await page.evaluate(() => (window as unknown as { sent: string }).sent), /margin-inline:\s*63\.8pt 56\.7pt;[^"]*text-indent:\s*-21\.25pt|text-indent:\s*-21\.25pt;[^"]*margin-inline:\s*63\.8pt 56\.7pt/u);
+  await paragraph.click();
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction((item) => getComputedStyle(item!).textIndent === '0px', await paragraph.elementHandle(), { timeout: 5000 });
+  assert.deepEqual(await paragraph.evaluate(lengths), [0, 0, 0]);
   assert.deepEqual(noise, []);
   await close();
 });

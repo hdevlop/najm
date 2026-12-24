@@ -7,6 +7,7 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import type { EditorDocument, EditorHost } from '../../src';
 import { keepHistory, openHistory, type HistoryKey } from '../../src';
+import type { HostWords } from '../../src/react';
 import { NDocumentEditor, NDocumentPages, useAutosave, type EditorExtension, type Autosave, type DocumentChange, type NDocumentEditorHandle, type NDocumentEditorProps, type NDocumentPagesHandle, type NDocumentPagesProps, type PageLayout } from '../../src/react';
 
 export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissions' | 'locale' | 'messages' | 'toolbar' | 'ribbon' | 'fonts' | 'find' | 'view' | 'zoom' | 'title' | 'documentId' | 'layout' | 'status' | 'styles' | 'ruler' | 'marks' | 'outline'> {
@@ -40,6 +41,8 @@ export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissi
   ownBar?: boolean;
   /** The host draws its boxes, and adds their tools. */
   extended?: boolean;
+  /** The words typed in a box's field are the host's, given to the ribbon (`words`): each command run on them is in `ran`. */
+  hosted?: boolean;
   /** A File menu of the host's: its actions, and its recent documents and templates when said. Each one run is in `ran`. */
   fileMenu?: { recent?: boolean; templates?: boolean; print?: boolean };
   /** Checks of the host's in the Review tab, run into `ran`. */
@@ -82,7 +85,7 @@ const BOXES: readonly EditorExtension[] = [{
   ],
 }];
 
-function Editor({ name, shown: { value: first, documentId: firstId, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, noted, extended, remount, height, fileMenu, checks, ...props } }: { name: string; shown: Shown }) {
+function Editor({ name, shown: { value: first, documentId: firstId, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, noted, extended, remount, height, fileMenu, checks, hosted, ...props } }: { name: string; shown: Shown }) {
   const [value, setValue] = useState(first);
   const [documentId, setDocumentId] = useState(firstId);
   const editor = useRef<NDocumentEditorHandle>(null);
@@ -109,9 +112,26 @@ function Editor({ name, shown: { value: first, documentId: firstId, answer = 'ke
     } } : {}),
     ...(checks ? { checks: [{ key: 'points', label: 'Check the points', run: ran('check:points') }] } : {}),
   } : props.ribbon;
+  // The box's field typed in, the look of its words, and whether some are selected.
+  const field = useRef<HTMLInputElement | null>(null);
+  const [typing, setTyping] = useState<{ ranged: boolean } | null>(null);
+  const [look, setLook] = useState<HostWords['text']['style']>({});
+  const words: HostWords | null = hosted && typing ? {
+    text: { style: look }, ranged: typing.ranged,
+    format: (command) => {
+      place.ran.push(JSON.stringify(command));
+      if ('color' in command) setLook({ ...look, color: command.color ?? undefined });
+      if ('font' in command) setLook({ ...look, font: command.font ?? undefined });
+      return true;
+    },
+    insert: (text) => place.ran.push(`insert:${text}`), focus: () => field.current?.focus(),
+  } : null;
+  const inBar = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('.ne-ribbon'));
   return (
-    <section id={name} style={height ? { height } : undefined}>
-      <NDocumentEditor key={remount ? documentId : undefined} {...props} ribbon={ribbon} view={view} documentId={documentId} host={host} value={value} extensions={extended ? BOXES : undefined}
+    <section id={name} style={height ? { height } : undefined}
+      onSelect={({ target }) => { if (hosted && target instanceof HTMLInputElement && target.ariaLabel === 'Box label') { field.current = target; setTyping({ ranged: target.selectionStart !== target.selectionEnd }); } }}
+      onBlur={({ target, relatedTarget }) => { if (target === field.current && !inBar(relatedTarget)) setTyping(null); }}>
+      <NDocumentEditor key={remount ? documentId : undefined} {...props} ribbon={ribbon} view={view} documentId={documentId} host={host} value={value} extensions={extended ? BOXES : undefined} words={words}
         history={ownSteps ? {
           canUndo: steps.past.length > 0, canRedo: steps.future.length > 0,
           undo: () => { setSteps({ past: steps.past.slice(0, -1), future: [value, ...steps.future] }); setValue(steps.past.at(-1)!); },

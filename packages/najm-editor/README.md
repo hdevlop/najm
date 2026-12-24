@@ -89,6 +89,7 @@ receives the next one with what was done (`operation`, `base`, `selection`).
 | `extensions` | How the host's own blocks are drawn and the tools they add (below). Keep the same list between renders. |
 | `fonts` | The CSS of each font name your documents use. Their names, in order, are the ribbon's list of fonts. |
 | `styles` | Your own styles for the ribbon's gallery, after Normal and Title: `{ key, label, preset, next? }`, where `preset` sets a paragraph's layout and its words' look in one step, and `next` is the key of the style Enter at the end of one of its paragraphs goes on in (none: `normal`). The same `key` replaces a built-in one. Choosing a style replaces what a whole paragraph shares and keeps a format only some of its words have. The document keeps the formatting, never the style's name. |
+| `words` | The words being typed in a field of one of your own blocks (`HostWords`), `null` when there are none: `text` (their `style`, and what is `mixed`), `ranged` when some are selected, `format(command)`, `insert(text)` and `focus()`. The tools for words then act on them, through you. |
 | `find` | `false` leaves Ctrl+F and Ctrl+H to the browser. |
 | `history` | `steps` kept (100), the `pause` that parts two stretches of typing (1000 ms) and the steps to `start` from. Or `{ undo, redo, canUndo, canRedo }` of a host that keeps the steps itself. |
 | `storePicture` | Puts a pasted or chosen picture in your own store and gives its `src`. Without it, the picture is in the document. |
@@ -230,7 +231,8 @@ default.
   italic, underline, strikethrough, subscript and superscript, highlight and
   font colour), Paragraph (lists, indents,
   direction, alignment, line spacing: the editor's steps, Word's 1.0, 1.15,
-  1.5 and 2.0, and « Line spacing options… »), Styles and Editing. The fields show
+  1.5 and 2.0, and « Line spacing options… », which opens the paragraph's
+  dialog), Styles and Editing. The fields show
   what is at the caret, and say when it is the document's own, several at once
   or a font not offered. Enter sets once, Escape leaves it as it was, and the
   words get the keyboard back. Words in a cell keep Home; the table's tab is
@@ -409,6 +411,15 @@ if (result.status === 'done') save(result.document);
   where its marker stands). `indentStart` is the one drawn where both are
   said; a whole step is always said as `indent`. `paragraphIndents(layout)`
   gives the three as drawn. Older documents, with steps only, are read as before.
+- The paragraph's dialog (« Paragraph options… » on Layout, « Line spacing
+  options… » in the line spacing) says them in centimetres as Word's does:
+  left and right, then a first line or a hanging indent and by how much; the
+  room before and after in points; the line height; and a preview of the
+  paragraph's own words as they would be. Of several paragraphs, a field they
+  do not share is empty, and only what is typed is changed. Its command is
+  `{ paragraph: {…}, indents: { outer?, firstLine? } }`: `outer` is where the
+  line furthest out begins, Word's « Left », so that a left of 0 hanging by 36
+  begins its first line at the margin and the others 36 points in.
 - `format` takes a look for words (`bold`, `font`, `pt`, `highlight`…, and
   `{ toggle }` for `bold`, `italic`, `underline`, `strike`, `subscript` and
   `superscript`: on for all where it is on for some only), a

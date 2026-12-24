@@ -40,8 +40,14 @@ export type TextCommand =
    * Set on every paragraph reached; undefined takes a field away. An indent
    * length said takes the place of `indent`, and the other way round; a whole
    * step comes out as `indent`, a zero as nothing (`indentFields`).
+   *
+   * `indents`: the start as Word's paragraph dialog says it, worked out on
+   * each paragraph from its own, what is not said kept. `outer`: where the line
+   * furthest out begins, the first of a hanging indent, else the others.
+   * `firstLine`: how far in the first line begins from the others, below zero
+   * hanging, the furthest out staying where it is.
    */
-  | { paragraph: Omit<ParagraphLayout, 'annotations'> }
+  | { paragraph: Omit<ParagraphLayout, 'annotations'>; indents?: { outer?: number; firstLine?: number } }
   /**
    * One tab stop, as Word's ruler places it: `to` alone, set on every
    * paragraph reached, over any at its place; `from` alone, the stop there
@@ -91,10 +97,33 @@ function steppedIndent(now: ParagraphLayout, by: -1 | 1): ParagraphLayout {
   return { indent: to || undefined, indentStart: undefined };
 }
 
+/** Where a paragraph's furthest line out begins, in points: Word's « Left » in its paragraph dialog. */
+export function outerIndent(layout: ParagraphLayout): number {
+  const { start, firstLine } = paragraphIndents(layout);
+  return start + Math.min(0, firstLine);
+}
+
+/** A paragraph's start indent and first line, as the command's `indents` say them. */
+function dialogIndents(now: ParagraphLayout, { outer = outerIndent(now), firstLine = paragraphIndents(now).firstLine }: { outer?: number; firstLine?: number }): ParagraphLayout {
+  const { indent, indentStart, firstLine: first } = indentFields({ start: outer - Math.min(0, firstLine), end: 0, firstLine });
+  return { indent, indentStart, firstLine: first };
+}
+
+/** The paragraphs a command on this range reaches, by their place in the block. */
+export function paragraphsReached(block: TextBlock, { start, end }: TextRange): number[] {
+  const text = textOf(block.paragraphs);
+  const first = paragraphAt(text, start);
+  return Array.from({ length: paragraphAt(text, Math.max(start, end - 1)) - first + 1 }, (_, at) => first + at);
+}
+
 /** A paragraph's stops once one is placed, moved or taken away, in order; none left, nothing said. */
 function changedStops(tabs: readonly TabStop[] = [], { from, to }: { from?: number; to?: TabStop }): TabStop[] | undefined {
   const others = tabs.filter(({ at }) => at !== from && at !== to?.at);
-  const next = to ? [...others, to].sort((one, other) => one.at - other.at) : others;
+  // The ruler represents many paragraphs with one marker. Moving it changes
+  // only the position of each existing stop, including its own leader.
+  const source = from === undefined ? undefined : tabs.find(({ at }) => at === from);
+  const placed = source && to ? { ...source, at: to.at } : to;
+  const next = placed ? [...others, placed].sort((one, other) => one.at - other.at) : others;
   return next.length ? next : undefined;
 }
 
@@ -315,9 +344,9 @@ export function formatText(block: TextBlock, range: TextRange, command: TextComm
       const from = text.split('\n').slice(0, index).reduce((at, line) => at + line.length + 1, 0);
       return textState(block, { start: from, end: from + text.split('\n')[index].length }).style;
     };
-    for (let index = paragraphAt(text, start); index <= paragraphAt(text, Math.max(start, end - 1)); index++) {
+    for (const index of paragraphsReached(block, { start, end })) {
       const now: ParagraphLayout = layouts.get(index) ?? {};
-      const change: ParagraphLayout = 'paragraph' in command ? command.paragraph
+      const change: ParagraphLayout = 'paragraph' in command ? { ...command.paragraph, ...(command.indents ? dialogIndents(now, command.indents) : {}) }
         // Only what the style says: the rest of the paragraph's layout stays.
         : 'preset' in command ? (command.among ? restyledLayout(now, command.preset, had ?? hadStyle(command.among, now, wordsOf(index))) : command.preset.paragraph ?? {})
         : 'indent' in command ? steppedIndent(now, command.indent)
