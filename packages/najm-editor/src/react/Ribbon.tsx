@@ -225,7 +225,10 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
   const [chosen, setChosen] = useState('home');
   const [seen, setSeen] = useState<string | null>(null);
   const kind = context && !isTextSelection(state.selection) ? context.key : null;
-  if (seen !== kind) { setSeen(kind); if (kind) setChosen(kind); else if (!tabs.some((tab) => tab.key === chosen)) setChosen('home'); }
+  // Typing in a block of the host's: its words are formatted in Home, its own tab still offered.
+  const [typing, setTyping] = useState(false);
+  if (typing !== Boolean(state.hosted)) { setTyping(Boolean(state.hosted)); if (state.hosted && chosen === context?.key) setChosen('home'); }
+  else if (seen !== kind) { setSeen(kind); if (kind) setChosen(kind); else if (!tabs.some((tab) => tab.key === chosen)) setChosen('home'); }
   else if (!tabs.some((tab) => tab.key === chosen)) setChosen('home');
   const tab = tabs.find((item) => item.key === chosen) ?? regular[0];
 

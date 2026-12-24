@@ -113,7 +113,7 @@ export function Dock({ id, tabs, tab, choose, t, m, state, insert }: {
     : tab.groups.filter((group) => group.key !== 'history').flatMap((group) => [...present(group.rows[0]), ...present(group.rows[1])])
       .slice(0, room).map((item, index) => <ToolControl key={index} item={item} />);
 
-  const words = isTextSelection(state.selection) && state.selection.start === state.selection.end;
+  const words = state.hosted ? !state.hosted.ranged : isTextSelection(state.selection) && state.selection.start === state.selection.end;
   const section = (key: 'text' | 'paragraph' | 'page', label: string) => (
     <button key={key} type="button" role="tab" aria-selected={sheet?.kind === 'more' && sheet.section === key} onMouseDown={(event) => event.preventDefault()} onClick={() => setSheet({ kind: 'more', section: key })}>{label}</button>
   );
@@ -131,7 +131,7 @@ export function Dock({ id, tabs, tab, choose, t, m, state, insert }: {
       scope = state.text ? (words ? m.atCaret : m.selectedText) : m.needsText;
       body = lines([[t.fontName, t.fontSize], [t.bold, t.italic, t.underline, t.strike, t.subscript, t.superscript], [t.grow, t.shrink, t.clear], [t.highlight, t.color, t.painter], [t.styles], [t.paste, t.cut, t.copy], [t.find, t.replace]]);
     } else if (sheet.section === 'paragraph') {
-      scope = state.text ? (words ? m.thisParagraph : m.selectedParagraphs) : m.needsText;
+      scope = state.text && !state.hosted ? (words ? m.thisParagraph : m.selectedParagraphs) : m.needsText;
       body = lines([[t.bullets, t.numbers, t.outdent, t.indent], [t.leftToRight, t.rightToLeft], aligns, [t.spacing], [t.frame, t.frameShade]]);
     } else {
       scope = m.wholeDocument;

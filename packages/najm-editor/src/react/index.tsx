@@ -4,7 +4,7 @@ export { NDocumentPages } from './Pages';
 export type { NDocumentPagesHandle, NDocumentPagesProps, PageDecoration, PageLayout } from './Pages';
 export type { PrintSending } from './print';
 export type { PageProblem, PageSlice } from './measure';
-export type { DocumentChange, EditorState, HistoryOptions, HostHistory } from './session';
+export type { DocumentChange, EditorState, HistoryOptions, HostHistory, HostWords } from './session';
 export type { EditorCommands, PrintOptions } from './Toolbar';
 export type { RibbonSlots } from './Ribbon';
 export type { FileMenu, RibbonAction } from './FileMenu';

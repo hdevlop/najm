@@ -35,7 +35,7 @@ import { indentChange, type IndentMarker } from './indentDrag';
 import { usePointerSelection } from './range';
 import { RangeField } from './RangeField';
 import { atEdgeLine, fieldParagraphs, placeRange, readDirected, readRange } from './selection';
-import { EditorSession, fieldPlace, whole, type DocumentChange, type EditorState, type HistoryOptions, type HostHistory } from './session';
+import { EditorSession, fieldPlace, whole, type DocumentChange, type EditorState, type HistoryOptions, type HostHistory, type HostWords } from './session';
 import { blockOf, edgeLine, paintSelection, readsFromRight, scrollerOf, showOn, showPoint } from './sheet';
 import { TextContent, type ContentOptions, type FontStacks, type ParagraphMark } from './TextContent';
 import { TableDialog } from './TableDialog';
@@ -147,6 +147,12 @@ export interface NDocumentEditorProps {
   styles?: readonly NamedStyle[];
   /** How its own steps are kept, or the steps of a host that keeps them itself. */
   history?: HistoryOptions | HostHistory;
+  /**
+   * The words being typed in a field of the host's own, inside one of its
+   * blocks: while given, the tools for words act on them. Null, or none, once
+   * the field is left.
+   */
+  words?: HostWords | null;
   /** Keeps a pasted picture in the host's own store, and gives the `src` the document refers to it by. None: in the document itself. */
   storePicture?: (picture: Blob) => Promise<string>;
   /** Told of a picture `storePicture` gave that nothing holds any more: not the document, a step that can be undone or redone, nor the last copy. */
@@ -184,7 +190,7 @@ const NARROW_OUTLINE = '(max-width: 640px)';
 
 export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditorProps>(function NDocumentEditor({
   value, documentId, onChange, onRefused, host = NO_HOST, readOnly = false, permissions, locale = 'en', messages: own, toolbar = !readOnly, ribbon = false, layout = 'page', status = false, styles: ownStyles, extensions, find = true, fonts, history = NO_HISTORY,
-  storePicture, releasePicture, confirmPaste, view = 'auto', onView, zoom, decoratePage, paragraphMark, onPages, title, className, style, ruler: startRuler = false, marks: startMarks = false, outline = true, onFocusMode,
+  storePicture, releasePicture, confirmPaste, view = 'auto', onView, zoom, decoratePage, paragraphMark, onPages, title, className, style, ruler: startRuler = false, marks: startMarks = false, outline = true, onFocusMode, words: hostWords = null,
 }, ref) {
   const root = useRef<HTMLDivElement>(null);
   const sheet = useRef<HTMLDivElement>(null);
@@ -404,6 +410,30 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   }, [session, paster, look]);
   useImperativeHandle(ref, () => commands, [commands]);
 
+  // The host's own words, as they are when a tool is used: read late, by listeners and answers of the clipboard.
+  const typed = useRef(hostWords);
+  useLayoutEffect(() => { typed.current = hostWords; });
+  /** The tools' commands while the host's words are typed in: what is for words goes to them, the rest as always. */
+  const wordCommands = useMemo<EditorCommands>(() => {
+    const native = (what: 'copy' | 'cut') => () => { typed.current?.focus(); return root.current?.ownerDocument.execCommand(what) ?? false; };
+    return {
+      ...commands, format: (command) => typed.current?.format(command) ?? false, copy: native('copy'), cut: native('cut'),
+      paste: async () => {
+        try {
+          const words = await navigator.clipboard.readText();
+          if (!typed.current || !words) return false;
+          setHint(null);
+          typed.current.focus();
+          typed.current.insert(words);
+          return true;
+        } catch {
+          if (session.attached) setHint(messagesRef.current.pasteDenied);
+          return false;
+        }
+      },
+    };
+  }, [commands, session]);
+
   // The format painter: the next selection made with the pointer takes what it took, once, or until Escape.
   useEffect(() => {
     const on = sheet.current;
@@ -411,6 +441,12 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     let timer: ReturnType<typeof setTimeout> | undefined;
     const done = () => {
       timer = setTimeout(() => {
+        if (typed.current) {
+          if (!typed.current.ranged) return;
+          typed.current.format({ style: painting.style });
+          if (!painting.keep) setPainting(null);
+          return;
+        }
         look();
         const { selection } = session;
         if (!selection || isGapSelection(selection) || isPictureSelection(selection) || (isTextSelection(selection) && selection.start === selection.end)) return;
@@ -678,7 +714,10 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     );
   }
 
-  const state = session.state();
+  const shown = session.state();
+  // The host's words have the tools for words; what is selected in the document, their block, keeps its own.
+  const state: EditorState = hostWords && !readOnly ? { ...shown, text: { ...hostWords.text, paragraph: {} }, hosted: { ranged: hostWords.ranged } } : shown;
+  const acting = state.hosted ? wordCommands : commands;
   const limits = { ...DEFAULT_LIMITS, ...host.limits };
   // The ruler's indent markers: the first paragraph selected in words outside a table, as Word's, in that paragraph's direction.
   const caret = state.selection;
@@ -691,7 +730,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     rulerIndents = { indents: paragraphIndents(paragraph), rightToLeft: way === 'rtl', change: setIndents };
   }
   const home: HomeSetup = {
-    defaults: value.defaults, fonts: fonts ? Object.keys(fonts) : DEFAULT_FONTS, stacks: fonts, locale, painting: Boolean(painting), back: () => session.focus(),
+    defaults: value.defaults, fonts: fonts ? Object.keys(fonts) : DEFAULT_FONTS, stacks: fonts, locale, painting: Boolean(painting), back: () => { if (typed.current) typed.current.focus(); else session.focus(); },
     limits: { tableRows: limits.tableRows, tableColumns: limits.tableColumns },
     styles: offered,
     paint: (keep) => {
@@ -700,7 +739,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
       if (painting && !painting.keep && now - painting.at < 500) { setPainting({ ...painting, keep: true }); return; }
       if (painting) { setPainting(null); return; }
       look();
-      const taken = session.state().text;
+      const taken = typed.current?.text ?? session.state().text;
       if (taken) setPainting({ style: taken.style, keep, at: now });
     },
   };
@@ -754,9 +793,9 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     else if (place.top + place.height - y < margins.bottom * PX_MM) setAsking('footer');
   };
   const leave = () => { if (printing) ended(printing, false); if (!readOnly) session.focus(); };
-  const bar = typeof toolbar === 'function' ? toolbar(state, commands) : !toolbar || readOnly ? null : ribbon
-    ? <Ribbon state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={ownTools} home={home} viewing={viewing} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end, below: ribbon.below, file: ribbon.file, checks: ribbon.checks } : {})} />
-    : <Toolbar state={state} commands={commands} messages={messages} page={value.page} find={find} print={printable} own={Array.from(setup.byType.values()).flatMap(({ tools = [] }) => tools.filter((tool) => tool.tab !== 'selected').map(toolItem))} />;
+  const bar = typeof toolbar === 'function' ? toolbar(state, acting) : !toolbar || readOnly ? null : ribbon
+    ? <Ribbon state={state} commands={acting} messages={messages} page={value.page} find={find} print={printable} own={ownTools} home={home} viewing={viewing} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end, below: ribbon.below, file: ribbon.file, checks: ribbon.checks } : {})} />
+    : <Toolbar state={state} commands={acting} messages={messages} page={value.page} find={find} print={printable} own={Array.from(setup.byType.values()).flatMap(({ tools = [] }) => tools.filter((tool) => tool.tab !== 'selected').map(toolItem))} />;
   const { selected, table } = state;
   const taken = isCellSelection(selection) && table ? `${messages.cells} ${table.cells.rows} × ${table.cells.columns}` : selected && (['paragraphs', 'tables', 'pictures', 'others'] as const).flatMap((kind) => (selected[kind] ? [`${messages[kind]} ${selected[kind]}`] : [])).join(', ');
   const said = taken ? `${messages.selected} ${taken}` : isPictureSelection(selection) ? `${messages.selected} ${messages.pictures} 1` : '';

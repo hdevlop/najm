@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+Documents are as in 0.4: nothing new to keep, and what a host passed before
+works as it did.
+
+- **The ribbon on a host's own words** (`words`, on `NDocumentEditor`): while
+  the user types in a field of one of your blocks, hand its words' look and
+  what formats them, and the same tools act on them: font, size, bold, colour,
+  highlight, line through, sub and superscript, the painter, the clipboard.
+  What is a paragraph's (lists, alignment, indents, spacing) waits.
+
 ## 0.4.0 - 2026-12-22
 
 Documents are as in 0.3: nothing new to keep, and what a host passed before

@@ -3689,6 +3689,41 @@ await check('the font and its size: Escape gives the words back, selected as the
   assert.deepEqual(await valueOf(), before);
 });
 
+await check('words typed in a field of the host’s: the tools for words are theirs, the paragraph’s are not, and the document’s come back after', async () => {
+  await show({ a: { value: boxes(), ribbon: true, extended: true, hosted: true } });
+  const ran = () => page.evaluate(() => window.page.places.a.ran);
+  await page.locator('#a .ne-sheet .box-view').click({ position: { x: 2, y: 2 } });
+  assert.deepEqual(await ribbon().locator('[role=tab][aria-selected=true]').innerText(), 'Box');
+  const input = page.locator('#a .ne-sheet').getByLabel('Box label');
+  await input.dblclick();
+  // Home opens for its words, the box's tab still there; what is a paragraph's has nothing to act on.
+  assert.equal(await ribbon().locator('[role=tab][aria-selected=true]').innerText(), 'Home');
+  assert.ok((await tabs()).includes('Box'));
+  for (const name of ['Bold', 'Strikethrough', 'Highlight: Yellow', 'Font colour: Dark red', 'Clear formatting', 'Copy', 'Format painter']) assert.ok(await tool(name).first().isEnabled(), name);
+  for (const name of ['Bulleted list', 'Center', 'Increase indent']) assert.ok(!(await tool(name).first().isEnabled()), name);
+  await tool('Bold').first().click();
+  await tool('Highlight: Yellow').first().click();
+  await tool('Font colour: Dark red').first().click();
+  assert.equal(await active(), 'Box label', 'the field keeps the keyboard');
+  assert.deepEqual(await ran(), ['{"toggle":"bold"}', '{"highlight":"yellow"}', '{"color":"c00000"}']);
+  // A font chosen in its list, and the keyboard back in the field.
+  await combo('Font').click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('Arial');
+  await page.keyboard.press('Enter');
+  assert.equal((await ran()).at(-1), '{"font":"Arial"}');
+  assert.equal(await active(), 'Box label');
+  assert.equal(await combo('Font').inputValue(), 'Arial');
+  // Nothing of it is in the document or its steps.
+  assert.deepEqual([await valueOf(), (await placeOf()).operations], [boxes(), []]);
+  // Back in the document's words, they have the tools again.
+  await focus('q', 0, 3);
+  assert.ok(await tool('Center').first().isEnabled());
+  await tool('Bold').first().click();
+  assert.equal((await block('q')).runs?.[0]?.bold, true);
+  assert.equal((await ran()).length, 4);
+});
+
 await check('Grow and Shrink: through Word’s sizes from the size drawn, inherited or set, in a title too', async () => {
   await show({ a: { value: sample(), ribbon: true } });
   await focus('p2', 0, 12);

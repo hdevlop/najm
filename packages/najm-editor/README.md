@@ -89,6 +89,7 @@ receives the next one with what was done (`operation`, `base`, `selection`).
 | `extensions` | How the host's own blocks are drawn and the tools they add (below). Keep the same list between renders. |
 | `fonts` | The CSS of each font name your documents use. Their names, in order, are the ribbon's list of fonts. |
 | `styles` | Your own styles for the ribbon's gallery, after Normal and Title: `{ key, label, preset, next? }`, where `preset` sets a paragraph's layout and its words' look in one step, and `next` is the key of the style Enter at the end of one of its paragraphs goes on in (none: `normal`). The same `key` replaces a built-in one. Choosing a style replaces what a whole paragraph shares and keeps a format only some of its words have. The document keeps the formatting, never the style's name. |
+| `words` | The words being typed in a field of one of your own blocks (`HostWords`), `null` when there are none: `text` (their `style`, and what is `mixed`), `ranged` when some are selected, `format(command)`, `insert(text)` and `focus()`. The tools for words then act on them, through you. |
 | `find` | `false` leaves Ctrl+F and Ctrl+H to the browser. |
 | `history` | `steps` kept (100), the `pause` that parts two stretches of typing (1000 ms) and the steps to `start` from. Or `{ undo, redo, canUndo, canRedo }` of a host that keeps the steps itself. |
 | `storePicture` | Puts a pasted or chosen picture in your own store and gives its `src`. Without it, the picture is in the document. |
