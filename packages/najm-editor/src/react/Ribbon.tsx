@@ -2,6 +2,8 @@ import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, us
 import type { DocumentPage } from '../document/model';
 import { isTextSelection } from '../document/selection';
 import { Dock } from './Dock';
+import { Gallery, ShapeIcon, shapeWords, type DrawAction } from './ShapeTools';
+import type { Kind } from '../document/drawing';
 import { FileButton, type FileMenu, type RibbonAction } from './FileMenu';
 import { ICONS } from './icons';
 import { pictureTools, tableTools, ToolControl, viewTools, writingTools, type HomeSetup, type ToolItem, type ViewSetup } from './items';
@@ -131,7 +133,8 @@ function FoldedGroup({ group, rows }: { group: RibbonGroup; rows: ReactNode }) {
  * one opens its tools over the page for a moment. On a narrow screen it is
  * one row of tools, taken sideways.
  */
-export function Ribbon({ state, commands, messages: m, page, find, print, own, home, viewing, folded: startFolded = false, handle, start, title, end, below, file, checks = [] }: {
+export function Ribbon({ state, commands, messages: m, page, find, print, own, home, viewing, folded: startFolded = false, handle, start, title, end, below, file, checks = [], draw, editShape, recent }: {
+  draw: DrawAction; editShape?: () => void; recent: Kind[];
   state: EditorState; commands: EditorCommands; messages: EditorMessages; page: DocumentPage; find: boolean; print: boolean; own: OwnTools; home?: HomeSetup;
   /** How the document is seen: the View tab. None: no View tab. */
   viewing?: ViewSetup;
@@ -144,6 +147,12 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
   const t = writingTools(state, commands, m, page, home);
   const table = tableTools(state, commands, m);
   const picture = pictureTools(state, commands, m);
+  const w = shapeWords(home?.locale ?? 'en');
+  const illustrations: RibbonGroup = { key: 'illustrations', label: w.group, rows: [[
+    { kind: 'button', label: m.insertPicture, caption: w.images, wide: true, enabled: Boolean(state.selection), icon: <ShapeIcon name="images"/>, run: () => commands.open('picture') },
+    { kind: 'gallery', label: w.shapes, node: <Gallery words={w} enabled={!state.hosted} draw={draw} recent={recent}/> },
+    { kind: 'button', label: w.box, wide: true, enabled: !state.hosted, icon: <ShapeIcon name="box"/>, run: () => draw('box', false, false) },
+  ], []] };
   const writing = !state.readOnly;
   const history: RibbonGroup = { key: 'history', label: m.history, rows: [[t.undo], [t.redo]] };
   const v = viewing ? viewTools(viewing, m) : null;
@@ -160,7 +169,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
         { key: 'editing', label: m.editing, fold: 1, rows: [[find && wide(t.find)], [find && writing && wide(t.replace)]] },
       ],
     },
-    { key: 'insert', label: m.insertTab, groups: [history, { key: 'insert', label: m.insert, rows: [[t.insertTable, wide(t.insertPicture)], [wide(t.pageBreak)]] }, ...own.tabs('insert')] },
+    { key: 'insert', label: m.insertTab, groups: [history, { key: 'insert', label: m.insert, rows: [[t.insertTable], [wide(t.pageBreak)]] }, illustrations, ...own.tabs('insert')] },
     {
       // The sheet, said exactly, the dialog for any other; what runs on every page; printing.
       key: 'layout', label: m.layout, groups: [
@@ -184,13 +193,13 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
     },
   ];
   const context: Tab | null = picture ? {
-    key: 'picture', label: m.picture, contextual: true, groups: [
+    key: editShape ? 'drawing' : 'picture', label: editShape ? w.format : m.picture, contextual: true, groups: [
       history,
       // Its size, its crop, how the words go round it and where it stands, together; taking it away, apart.
-      { key: 'size', label: m.size, rows: [[picture.smaller, picture.width, picture.larger], [picture.crop && wide(picture.crop)]] },
+      { key: 'size', label: m.size, rows: [[picture.smaller, picture.width, picture.larger], [editShape ? { kind: 'button', label: w.edit, icon: <ShapeIcon name="shapes"/>, wide: true, run: editShape } : picture.crop && wide(picture.crop)]] },
       { key: 'position', label: m.position, rows: [[picture.left, picture.center, picture.right], [picture.below, picture.wrap]] },
       { key: 'arrange', label: m.arrange, fold: 1, rows: [[picture.moveUp], [picture.moveDown]] },
-      { key: 'remove', label: m.remove, fold: 2, rows: [[wide(picture.remove)], []] },
+      { key: 'remove', label: m.remove, fold: 2, rows: [[wide(editShape && picture.remove.kind === 'button' ? { ...picture.remove, label: m.remove } : picture.remove)], []] },
     ],
   } : table ? {
     key: 'table', label: m.table, contextual: true, groups: [
@@ -280,7 +289,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
 
   const row = (items: RibbonGroup['rows'][number]) => present(items).map((item, index) => <ToolControl key={index} item={item} />);
   // A group of one thing as tall as both rows, as the styles' tiles: drawn across them.
-  const rows = (group: RibbonGroup) => (!present(group.rows[1]).length && present(group.rows[0]).length === 1 && present(group.rows[0])[0].kind === 'tiles'
+  const rows = (group: RibbonGroup) => group.key === 'illustrations' ? <div className="ne-illustrations">{row(group.rows[0])}</div> : (!present(group.rows[1]).length && present(group.rows[0]).length === 1 && present(group.rows[0])[0].kind === 'tiles'
     ? <div className="ne-rows ne-span">{row(group.rows[0])}</div>
     : <div className="ne-rows"><div>{row(group.rows[0])}</div><div>{row(group.rows[1])}</div></div>);
   // On a phone a table's size is typed: no pointer moves over a grid.

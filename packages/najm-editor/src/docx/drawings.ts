@@ -67,7 +67,7 @@ export function pictureRows<T extends { width: number | null; floating?: boolean
 }
 
 /** A box Word draws: what it holds, whether its edge is drawn, where it stands. */
-export type DrawnBox = { node: XmlNode; framed: boolean; filled: boolean; place: PlacedBox | null };
+export type DrawnBox = { preset?: string; node: XmlNode; framed: boolean; filled: boolean; place: PlacedBox | null };
 const VML_SHAPES = new Set(['v:shape', 'v:rect', 'v:roundrect', 'v:oval']);
 const numbers = (item: XmlNode | undefined, ...names: string[]) => names.map((name) => Number(item?.attrs[name]) || 0);
 const filled = (box: XmlNode) => all(box, 'w:t').some((text) => ownText(text).trim()) || ['w:drawing', 'w:pict', 'w:object', 'm:oMath'].some((name) => find(box, name));
@@ -83,10 +83,10 @@ export function drawnBoxes(drawing: XmlNode, order: number, sheet: Sheet): Drawn
     place && across && down ? { place, units: { x: left, y: top, across: place.width / across, down: place.height / down } } : { place: null });
   // In the line of words: one after the other, as they are read.
   const inLine = (width: number, height: number): PlacedBox => ({ x: (order + boxes.length) * sheet.width, y: 0, width, height });
-  const walk = (node: XmlNode, frame: Frame, framed: boolean) => {
+  const walk = (node: XmlNode, frame: Frame, framed: boolean, preset?: string) => {
     for (const item of elements(node)) {
       if (item.name === 'mc:Fallback') continue;
-      if (item.name === 'w:txbxContent') { boxes.push({ node: item, framed, filled: filled(item), place: frame.place }); continue; }
+      if (item.name === 'w:txbxContent') { boxes.push({ node: item, preset, framed, filled: filled(item), place: frame.place }); continue; }
       let next = frame;
       let edge = framed;
       if (item.name === 'wp:anchor' || item.name === 'wp:inline') {
@@ -114,7 +114,7 @@ export function drawnBoxes(drawing: XmlNode, order: number, sheet: Sheet): Drawn
         next = item.name === 'v:group' ? grouped(place, left, top, across, down) : { place };
         edge = !/^(?:f|false|0)$/iu.test(item.attrs.stroked ?? '');
       }
-      walk(item, next, edge);
+      walk(item, next, edge, item.name === 'v:shape' ? item.attrs.type : preset);
     }
   };
   walk(drawing, { place: null }, false);

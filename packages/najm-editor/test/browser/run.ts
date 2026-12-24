@@ -2044,6 +2044,106 @@ const tool = (label: string, name = 'a') => ribbon(name).locator('.ne-panel').ge
 const tabs = async (name = 'a') => (await settled(), ribbon(name)).getByRole('tab').evaluateAll((all) => all.map((tab) => `${tab.textContent}${tab.getAttribute('aria-selected') === 'true' ? '*' : ''}`));
 const active = () => page.evaluate(() => { const item = document.activeElement!; return item.getAttribute('aria-label') ?? item.getAttribute('role') ?? item.textContent; });
 
+await check('shape gallery: draw, format, undo, reopen and exchange a drawing with Word', async () => {
+  const { drawingOf } = await import('../../src/document/drawing');
+  const { exportDocx, importDocx } = await import('../../src/docx');
+  const before = doc([text('p', ['Exercice 1', 'Trace un rectangle.'])]);
+  await show({ a: { value: before, locale: 'fr', ribbon: true, ruler: true, view: 'pages', layout: 'fill', height: 760 } });
+  await focus('p', 10);
+  const insert = () => ribbon().getByRole('tab', { name: 'Insertion' }).click();
+  await insert();
+  await tool('Formes').click();
+  const gallery = page.locator('#a .ne-gallery');
+  assert.equal(await gallery.locator('[data-kind]').count(), 39);
+  if (process.env.SHAPE_SHOTS) await page.screenshot({ path: process.env.SHAPE_SHOTS + '/gallery.png' });
+  await gallery.getByRole('button', { name: 'Rectangle', exact: true }).click();
+  const box = (await page.locator('#a .ne-sheet').first().boundingBox())!;
+  await page.mouse.move(box.x + 125, box.y + 220);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 305, box.y + 320, { steps: 6 });
+  await page.mouse.up();
+  const first = (await valueOf()).blocks.find((b) => b.kind === 'image');
+  assert.ok(first && first.align === 'left');
+  assert.equal(drawingOf(first.src)?.kind, 'rect');
+  if (process.env.SHAPE_SHOTS) await page.screenshot({ path: process.env.SHAPE_SHOTS + '/drawn.png' });
+  await tool('Modifier la forme').click({ timeout: 2400 });
+  const form = page.locator('#a .ne-shape-form');
+  await form.locator('textarea').fill('École مدرسة');
+  await form.getByLabel(/Rotation/u).fill('35');
+  await form.getByLabel(/Opacité/u).fill('60');
+  if (process.env.SHAPE_SHOTS) await page.screenshot({ path: process.env.SHAPE_SHOTS + '/format.png' });
+  await form.locator('[type=submit]').click();
+  const edited = await valueOf();
+  const shape = edited.blocks.find((b) => b.kind === 'image')!;
+  assert.deepEqual(drawingOf(shape.src), { ...drawingOf(first.src), angle: 35, opacity: 60, text: 'École مدرسة' });
+  await page.evaluate(() => void window.page.places.a.editor.print());
+  assert.ok((await printed()).includes(shape.src), 'the printed copy contains the edited picture');
+  if (process.env.SHAPE_SHOTS) await Bun.write(process.env.SHAPE_SHOTS + '/drawing.json', JSON.stringify(shape));
+  await page.keyboard.press('Control+z');
+  assert.equal((await valueOf()).blocks.find((b) => b.kind === 'image')?.src, first.src);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await valueOf()).blocks, before.blocks);
+  const bytes = (await exportDocx(edited)).bytes;
+  const back = await importDocx(bytes);
+  const saved = back.document.blocks.find((b) => b.kind === 'image');
+  assert.ok(saved);
+  assert.deepEqual(drawingOf(saved.src), drawingOf(shape.src));
+  const opened = await page.evaluate(file => window.page.openWord(file), Array.from(bytes));
+  assert.deepEqual(drawingOf(opened.blocks.find(b => b.kind === 'image')?.src), drawingOf(shape.src));
+  await show({ a: { value: opened, ribbon: true } });
+  await page.locator('#a .ne-sheet .ne-frame img').first().dblclick();
+  assert.equal(await form.locator('textarea').inputValue({ timeout: 2000 }), 'École مدرسة');
+  await page.keyboard.press('Escape');
+});
+
+await check('shape gallery: keyboard, recent shapes, locked drawing and cancelling a text box', async () => {
+  const before = doc([text('p', ['Type here'])]);
+  await show({ a: { value: before, ribbon: true } });
+  await focus('p', 4);
+  const insert = () => ribbon().getByRole('tab', { name: 'Insert' }).click();
+  await insert();
+  await tool('Text Box').click();
+  await page.locator('#a .ne-draw-hint button').first().click();
+  await page.locator('#a .ne-shape-form textarea').fill('Cancelled');
+  await page.keyboard.press('Escape');
+  assert.deepEqual((await valueOf()).blocks, before.blocks);
+  await insert();
+  await tool('Shapes').click();
+  const gallery = page.locator('#a .ne-gallery');
+  await gallery.locator('[data-kind=oval]').press('Enter');
+  assert.equal((await valueOf()).blocks.filter((b) => b.kind === 'image').length, 1);
+  await insert();
+  await tool('Shapes').click();
+  assert.equal(await gallery.locator('section').first().locator('strong').innerText(), 'Recently Used Shapes');
+  if (process.env.SHAPE_SHOTS) await page.screenshot({ path: process.env.SHAPE_SHOTS + '/recent.png' });
+  await gallery.locator('.ne-lock').click();
+  await gallery.locator('[data-kind=star]').click();
+  for (const x of [75, 140]) await page.locator('#a .ne-sheet').first().click({ position: { x, y: 64 } });
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.ne-draw-hint').count(), 0);
+  assert.equal((await valueOf()).blocks.filter((b) => b.kind === 'image').length, 3);
+});
+
+await check('shape gallery: an Arabic phone can insert a text box and keep its text', async () => {
+  const { drawingOf } = await import('../../src/document/drawing');
+  await page.setViewportSize({ width: 390, height: 740 });
+  await show({ a: { value: doc([text('p', ['الرياضيات'])], { language: 'ar' }), locale: 'ar', ribbon: true, layout: 'fill', height: 720 } });
+  await focus('p', 0);
+  await page.locator('#a .ne-insert').click({ timeout: 2500 });
+  await page.locator('#a .ne-drawer .ne-shape-picker>button').click({ timeout: 2500 });
+  const gallery = page.locator('#a .ne-gallery');
+  await settled();
+  if (process.env.SHAPE_SHOTS) await page.screenshot({ path: process.env.SHAPE_SHOTS + '/phone.png' });
+  assert.ok(await gallery.evaluate((node) => { const b = node.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; }));
+  await gallery.locator('[data-kind=box]').click({ timeout: 2500 });
+  await page.locator('#a .ne-draw-hint button').first().click({ timeout: 2500 });
+  const form = page.locator('#a .ne-shape-form');
+  await form.locator('textarea').fill('التمرين الأول');
+  await form.locator('[type=submit]').click();
+  const image = (await valueOf()).blocks.find((b) => b.kind === 'image');
+  assert.equal(drawingOf(image?.src)?.text, 'التمرين الأول');
+});
+
 await check('the ribbon: tabs, two rows of groups, keys, and a tab for what is selected', async () => {
   await show({ a: { value: sample(), ribbon: true } });
   assert.deepEqual(await tabs(), ['Home*', 'Insert', 'Layout', 'Review', 'View']);
@@ -3844,6 +3944,8 @@ await check('struck through, under and over the line: from the ribbon, the keys 
 await check('a picture’s tab keeps its size, crop, wrap and moves together, taking it away apart; a table’s takes away last', async () => {
   await show({ a: { value: sample(), ribbon: true } });
   await select({ anchor: { blockId: 'logo', whole: true }, focus: { blockId: 'logo', whole: true } });
+  // focus() requests the selection before React commits its contextual ribbon.
+  await ribbon().getByRole('tab', { name: 'Picture', selected: true, exact: true }).waitFor();
   const groups = () => ribbon().locator('.ne-panel > .ne-group').evaluateAll((all) => all.map((group) => `${group.getAttribute('aria-label') ?? group.querySelector('.ne-group-name, button span')?.textContent}:${[...group.querySelectorAll('button')].map((item) => item.getAttribute('aria-label')).filter(Boolean).join(',')}`));
   assert.deepEqual(await groups(), [
     'History:Undo,Redo',
@@ -3853,6 +3955,7 @@ await check('a picture’s tab keeps its size, crop, wrap and moves together, ta
     'Delete:Delete the picture',
   ]);
   await select({ blockId: 'grid', cells: { row: 0, column: 0, rows: 1, columns: 1 } });
+  await ribbon().getByRole('tab', { name: 'Table', selected: true, exact: true }).waitFor();
   const names = (await groups()).map((group) => group.split(':')[0]);
   assert.deepEqual(names, ['History', 'Rows and columns', 'Merge cells', 'Size', 'Look', 'Arrange', 'Delete']);
 });

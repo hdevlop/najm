@@ -7,7 +7,8 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import type { EditorDocument, EditorHost } from '../../src';
 import { keepHistory, openHistory, type HistoryKey } from '../../src';
-import type { HostWords } from '../../src/react';
+import { redrawPicture, type HostWords } from '../../src/react';
+import { importDocx } from '../../src/docx';
 import { NDocumentEditor, NDocumentPages, useAutosave, type EditorExtension, type Autosave, type DocumentChange, type NDocumentEditorHandle, type NDocumentEditorProps, type NDocumentPagesHandle, type NDocumentPagesProps, type PageLayout } from '../../src/react';
 
 export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissions' | 'locale' | 'messages' | 'toolbar' | 'ribbon' | 'fonts' | 'find' | 'view' | 'zoom' | 'title' | 'documentId' | 'layout' | 'status' | 'styles' | 'ruler' | 'marks' | 'outline'> {
@@ -192,6 +193,9 @@ function Saved({ now }: { now: Saving }) {
 }
 
 const page = {
+  async openWord(bytes: number[]) {
+    return (await importDocx(new Uint8Array(bytes), { preparePicture: redrawPicture })).document;
+  },
   /** Each box's `update`, by its label when it was last drawn. */
   boxUpdates: {} as Record<string, (data: { label: string }) => boolean>,
   saver: {

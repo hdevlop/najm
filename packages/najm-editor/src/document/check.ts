@@ -288,6 +288,7 @@ class Check {
     const cut = this.number(0, 95);
     if (!this.object(value, path, { ...own, src: this.asset, width: this.number(0.1, 100), ratio: this.number(0.05, 20), align: this.side }, {
       wrap: this.on,
+      inset: (position, at) => { this.object(position, at, { left: this.number(0, 100), top: this.number(0, 10) }); },
       crop: (crop, at) => {
         if (!this.object(crop, at, { left: cut, top: cut, right: cut, bottom: cut })) return;
         const { left, top, right, bottom } = crop as Record<string, number>;
@@ -308,6 +309,11 @@ class Check {
 
   private tableBlock(value: Record<string, unknown>, path: string, own: Fields) {
     if (!this.object(value, path, { ...own, rows: later, align: later, header: this.one([true, false]) }, {
+      placement: (place, at) => {
+        if (this.object(place, at, { left: this.number(0, 100), width: this.number(1, 100), padding: this.number(0, 10) }, {
+          color: this.color, boxes: this.one(['round', 'bubble']), middle: this.on,
+        }) && Number(place.left) + Number(place.width) > 100.01) this.say(at, 'range', 'must fit the writing area');
+      },
       widths: later, heights: later, merges: later, borders: this.one(['all', 'outside', 'rows', 'none']), shading: later, formats: later, pictures: later,
     })) return;
     if (!this.list(value.align, `${path}.align`, this.limits.tableColumns, this.side)) return;
@@ -405,6 +411,14 @@ class Check {
       orientation: this.one(['portrait', 'landscape']),
     }, {
       margins: (margins, at) => { this.object(margins, at, { top: margin, right: margin, bottom: margin, left: margin }); },
+      headerTable: (table, at) => {
+        if (!isObject(table)) { this.say(at, 'type', 'must be a table'); return; }
+        const before = this.said;
+        this.tableBlock(table, at, { kind: this.one(['table']), id: this.text(ID, 'a block id') });
+        if (this.said === before) this.counted(table as unknown as TableBlock, at);
+      },
+      headerOffset: this.number(0, 100),
+      frame: (frame, at) => { this.object(frame, at, { inset: this.number(0, 96), width: this.number(0.125, 12), color: this.color }, { double: this.on }); },
       header: this.line, footer: this.line, numbers: this.one(['total', 'number', 'none']),
     })) return;
     const { textWidth, textHeight } = pageGeometry(value as unknown as DocumentPage);

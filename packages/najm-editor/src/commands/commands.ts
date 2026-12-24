@@ -37,7 +37,7 @@ export type EditorCommand =
   /** An empty table after what is selected, the caret in its first cell. */
   | { type: 'insertTable'; rows: number; columns: number; header?: boolean }
   /** A picture after what is selected, or in the cell. `ratio`: its width over its height; `width`: in millimetres, the page's at most. */
-  | { type: 'insertImage'; src: string; ratio: number; width?: number }
+  | { type: 'insertImage'; src: string; ratio: number; width?: number; align?: ImageBlock['align'] }
   /** `blockId`: that table, wherever the selection is. */
   | { type: 'table'; change: TableChange; blockId?: string }
   | { type: 'picture'; change: PictureChange }
@@ -216,6 +216,10 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
       const line = (text: string | undefined) => text?.replace(/[\r\n\t\0\u2028\u2029]+/gu, ' ').trim() || undefined;
       const said = { ...command.page, ...('header' in command.page ? { header: line(command.page.header) } : {}), ...('footer' in command.page ? { footer: line(command.page.footer) } : {}) };
       const page = Object.fromEntries(Object.entries({ ...document.page, ...said }).filter(([, value]) => value !== undefined)) as unknown as DocumentPage;
+      if (page.header !== document.page.header && !('headerTable' in command.page)) {
+        delete page.headerTable;
+        delete page.headerOffset;
+      }
       return sameJson(page, document.page) ? unchanged : done(blocks, selection, 'page', {}, { ...document, page });
     }
     case 'table': return become(changeTable(context, selection, command.change, command.blockId));
@@ -232,6 +236,7 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
       const caret: DocumentSelection = range ? caretAt(flow, range.to) : isTextSelection(selection) ? { ...selection, start: selection.end } : selection;
       const rightToLeft = /^(?:ar|fa|he|ps|ur)\b/iu.test(document.language);
       const block = command.type === 'insertImage' ? newPicture(document, 'new', command) : blankTable('new', command.rows, command.columns, rightToLeft ? 'right' : 'left');
+      if (block.kind === 'image' && command.type === 'insertImage' && command.align) block.align = command.align;
       if (block.kind === 'table' && command.type === 'insertTable' && command.header !== undefined) block.header = command.header;
       const result = applyCommand(document, caret, { type: 'insertContent', content: { blocks: [block] } }, host);
       if (result.status !== 'done') return result;

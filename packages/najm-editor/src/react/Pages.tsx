@@ -60,11 +60,20 @@ const RunningFoot = ({ text, number, measured }: { text: string; number: string 
   <div className="ne-foot" data-running={measured ? 'foot' : undefined}><span dir="auto">{text}</span>{number && <span className="ne-number" dir="ltr">{number}</span>}</div>
 );
 /** The lines that run on a page, in its margins: they are no part of the document's words. */
-function Running({ page, index, count, host }: { page: DocumentPage; index: number; count: number; host: EditorHost }) {
+type HeadProps = { page: DocumentPage; host: EditorHost; words: PictureWords; options: ContentOptions };
+function Head({ page, host, words, options, measured }: HeadProps & { measured?: boolean }) {
+  if (!page.headerTable && !page.header) return null;
+  return <div className="ne-head" dir={page.headerTable ? undefined : 'auto'} data-running={measured ? 'head' : undefined}
+    style={page.headerTable ? { top: page.headerOffset === undefined ? undefined : `${page.headerOffset}mm`, color: 'inherit', fontSize: 'inherit' } : undefined}>
+    {page.headerTable ? <TableView block={page.headerTable} host={host} words={words} options={options} /> : page.header}
+  </div>;
+}
+function Running({ page, index, count, host, words, options }: HeadProps & { index: number; count: number }) {
   const number = pageNumber(page, index, count);
   return (
     <>
-      {page.header && (index > 0 || host.firstPageHeader !== false) && <div className="ne-head" dir="auto">{page.header}</div>}
+      {page.frame && <div style={{ position: 'absolute', pointerEvents: 'none', inset: `${page.frame.inset}pt`, border: `${page.frame.width}pt ${page.frame.double ? 'double' : 'solid'} #${page.frame.color}` }} />}
+      {(index > 0 || host.firstPageHeader !== false) && <Head page={page} host={host} words={words} options={options} />}
       {page.footer ? <RunningFoot text={page.footer} number={number} /> : number && <div className="ne-foot ne-alone"><span className="ne-number" dir="ltr">{number}</span></div>}
     </>
   );
@@ -110,7 +119,7 @@ export const PageMeasure = memo(function PageMeasure({ document, host, words, op
   return (
     <div ref={root} className="ne-measure ne-type" aria-hidden="true" lang={document.language} dir={directionOf(document.language)} style={{ ...typeOf(document, options.fonts), ...sheetSizes(page) }}>
       <div ref={flow} className="ne-flow"><Blocks document={document} host={host} words={words} options={options} share={everything} setup={setup} /></div>
-      {page.header && <div className="ne-head" data-running="head" dir="auto">{page.header}</div>}
+      <Head page={page} host={host} words={words} options={options} measured />
       {page.footer && <RunningFoot text={page.footer} number={page.numbers === 'none' ? null : '99 / 99'} measured />}
     </div>
   );
@@ -133,7 +142,7 @@ export const PageBands = memo(function PageBands({ laid: { sheets, room }, docum
         return (
           <div key={index}>
             {cover !== undefined && <div className="ne-cover" style={{ top: cover, height: writing - cover }} />}
-            <div className="ne-edge" style={{ top, height }}>{decorate?.(index, sheets.length)}<Running page={page} index={index} count={sheets.length} host={host} /></div>
+            <div className="ne-edge" style={{ top, height }}>{decorate?.(index, sheets.length)}<Running page={page} index={index} count={sheets.length} host={host} words={words} options={options} /></div>
             {index > 0 && <div className="ne-between" style={{ top: top - SHEET_GAP, height: SHEET_GAP }} />}
             {table?.kind === 'table' && <div className="ne-again ne-flow" style={{ top: writing }}><TableShare block={table} from={table.rows.length} to={table.rows.length} host={host} words={words} options={options} /></div>}
           </div>
@@ -283,7 +292,7 @@ export const NDocumentPages = forwardRef<NDocumentPagesHandle, NDocumentPagesPro
                 style={{ ...typeOf(value, fonts), ...sheetSizes(value.page, room), ...(room && index ? { paddingTop: `${room.top}mm` } : {}) }}>
                 {decoratePage?.(index, pages.length)}
                 <div className="ne-flow"><Blocks document={value} host={host} words={words} options={options} share={shares ? (id) => shares.get(id) ?? null : everything} setup={setup} /></div>
-                <Running page={value.page} index={index} count={pages.length} host={host} />
+                <Running page={value.page} index={index} count={pages.length} host={host} words={words} options={options} />
               </div>
             );
           })}

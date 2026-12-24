@@ -10,6 +10,7 @@ import { DocxError, excerpt, groupNotices, stopIfCancelled, work, type DocxNotic
 import { Writer, type WordParagraph } from './package';
 import { KEPT_TAG, KEPT_VARIABLE, blockWords, keptValue, type DocxExtensions } from './extensions';
 import { plainPicture, type Turn } from '../document/plain';
+import { drawingIn, withDrawing } from '../document/drawing';
 import { paragraphRuns, type PictureRun, type Run, type RunStyle } from './runs';
 import { CELL_MM, HEADER_SHADE, OWN, POINT_MM, USUAL, given, halfPoints, stepped } from './styles';
 
@@ -96,7 +97,8 @@ class DocumentWriter {
   }
 
   *write(): Steps<void> {
-    const { blocks } = this.document;
+    const { blocks, page } = this.document;
+    if (page.headerTable) this.writer.header(() => this.table(page.headerTable!));
     const starts = listStarts(blocks);
     for (let index = 0; index < blocks.length; index++) {
       yield index / blocks.length;
@@ -200,7 +202,8 @@ class DocumentWriter {
   }
 
   private table(table: TableBlock) {
-    const widths = table.align.map((_, column) => (this.room.textWidth * (table.widths?.[column] ?? 100 / table.align.length)) / 100);
+    const wide = this.room.textWidth * (table.placement?.width ?? 100) / 100;
+    const widths = table.align.map((_, column) => (wide * (table.widths?.[column] ?? 100 / table.align.length)) / 100);
     const merged = new Map(table.merges?.flatMap((merge) => Array.from({ length: merge.rows * merge.columns }, (_, index) => [`${merge.row + Math.floor(index / merge.columns)}:${merge.column + (index % merge.columns)}`, merge] as const)));
     const shades = new Map(table.shading?.map((item) => [`${item.row}:${item.column}`, item.color]));
     const formats = new Set(table.formats?.map((item) => `${item.row}:${item.column}`));
@@ -219,7 +222,7 @@ class DocumentWriter {
         const runs = shown.flatMap((picture): Run[] => {
           const found = this.pictures.get(picture.src);
           if (!found) { this.lost(picture.src, table.id, words, { row: picture.row, column: picture.column }); return []; }
-          const wide = Math.min(picture.width, width - 2 * CELL_MM);
+          const wide = Math.min(picture.width, Math.max(1, width - 2 * CELL_MM));
           return [{ picture: found.index, width: wide, height: wide / picture.ratio }];
         });
         return runs.length ? [{ runs, rtl: false, align: shown[0].align ?? align, style: OWN.cell, line: 'single' }] : [];
@@ -229,7 +232,7 @@ class DocumentWriter {
       const text = words || formats.has(`${at}:${column}`) || !(over.length + under.length) ? this.paragraphs(cellText(table, { row: at, column }), 0, { align, heading }) : [];
       return [{ paragraphs: [...over, ...text, ...under], width, span, ...(shading ? { shading } : {}), ...(merge && merge.rows > 1 ? { vMerge: merge.row === at ? 'restart' as const : 'continue' as const } : {}) }];
     }));
-    this.writer.table({ rows, widths, heights: table.heights, borders: table.borders ?? 'all', header: table.header, rtl: this.rtl });
+    this.writer.table({ rows, widths, placement: table.placement, room: this.room.textWidth, heights: table.heights, borders: table.borders ?? 'all', header: table.header, rtl: this.rtl });
   }
 
   /** A block of the application, as the content it gives for Word, or else as its words; kept whole in the file when it asks. */
@@ -314,6 +317,7 @@ export async function exportDocx(document: EditorDocument, { host = {}, title, l
   // Each picture once, at the widest it is shown.
   const wanted = new Map<string, number>();
   const want = (src: string, width: number) => wanted.set(src, Math.max(width, wanted.get(src) ?? 0));
+  for (const picture of page.headerTable?.pictures ?? []) want(picture.src, picture.width);
   for (const block of [...document.blocks, ...Array.from(written.values()).flat()]) {
     if (block.kind === 'image') want(block.src, ((block.width / 100) * textWidth * 100) / (100 - (block.crop ? block.crop.left + block.crop.right : 0)));
     else if (block.kind === 'table') for (const picture of block.pictures ?? []) want(picture.src, picture.width);
@@ -333,6 +337,11 @@ export async function exportDocx(document: EditorDocument, { host = {}, title, l
     let asset: Asset;
     try { asset = await loadAsset(src, host); } catch { return 'picture'; }
     let plain = plainPicture(asset.bytes);
+    // Keep only the validated shape description. Never carry arbitrary PNG metadata into Word.
+    if (plain?.type === 'png') {
+      const drawing = drawingIn(asset.bytes);
+      if (drawing) plain = { type: 'png', bytes: withDrawing(plain.bytes, drawing) };
+    }
     if ((!plain || plain.turn) && preparePicture) {
       const made = await preparePicture(asset, { width });
       plain = made && plainPicture(made.bytes);

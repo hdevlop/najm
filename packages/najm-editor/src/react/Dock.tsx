@@ -152,7 +152,11 @@ export function Dock({ id, tabs, tab, choose, t, m, state, insert }: {
           </div>
           {scope && <p className="ne-scope" data-whole={sheet.kind === 'more' && sheet.section === 'page' ? '' : undefined}>{scope}</p>}
           {/* What the View tab does is to be seen: the sheet goes once one of its tools is used. */}
-          <div className="ne-drawer-body" onClick={tab.key === 'view' && sheet.kind === 'more' ? ({ target }) => { if (target instanceof Element && target.closest('button:enabled')) setSheet(null); } : undefined}>{body}</div>
+          <div className="ne-drawer-body" onClick={({ target }) => {
+            if (!(target instanceof Element)) return;
+            const button = target.closest('button:enabled');
+            if (button && (button.hasAttribute('data-kind') || (!button.hasAttribute('aria-haspopup') && button.querySelector('.ne-illustration')) || (tab.key === 'view' && sheet.kind === 'more'))) setSheet(null);
+          }}>{body}</div>
         </div>
       )}
       <div className="ne-dock-head ne-toolbar">

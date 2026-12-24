@@ -35,7 +35,7 @@ export type WordParagraph = {
   tabs?: readonly TabStop[];
 };
 export type WordCell = { paragraphs: WordParagraph[]; width: number; span: number; vMerge?: 'restart' | 'continue'; shading?: string };
-export type WordTable = { rows: WordCell[][]; widths: number[]; heights?: readonly (number | null)[]; borders: NonNullable<TableBlock['borders']>; header: boolean; rtl: boolean };
+export type WordTable = { placement?: TableBlock['placement']; room: number; rows: WordCell[][]; widths: number[]; heights?: readonly (number | null)[]; borders: NonNullable<TableBlock['borders']>; header: boolean; rtl: boolean };
 export type WordPicture = { bytes: Uint8Array; type: 'png' | 'jpeg'; /** To show a photograph kept on its side. */ turn?: Turn };
 
 const MAIN = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -59,6 +59,15 @@ export class Writer {
   private readonly lists: { kind: number; start: number }[] = [];
   private drawings = 0;
   private body = '';
+  private head = '';
+
+  header(write: () => void) {
+    const body = this.body;
+    this.body = '';
+    write();
+    this.head = this.body;
+    this.body = body;
+  }
   private readonly variables: [string, string][] = [];
   private readonly halves: ReturnType<typeof halfPoints>;
 
@@ -141,13 +150,14 @@ export class Writer {
   /** The empty line Word needs between two tables, and after a last one: as low as can be. */
   gap() { this.body += `<w:p><w:pPr><w:pStyle w:val="${OWN.gap}"/></w:pPr></w:p>`; }
 
-  table({ rows, widths, heights, borders, header, rtl }: WordTable) {
-    const line = `w:val="single" w:sz="6" w:space="0" w:color="${LINE_COLOR}"`;
+  table({ rows, widths, placement, room, heights, borders, header, rtl }: WordTable) {
+    const line = `w:val="single" w:sz="6" w:space="0" w:color="${placement?.color ?? LINE_COLOR}"`;
     const drawn = (on: boolean) => (on ? line : 'w:val="nil"');
     const [edge, side, across, down] = [borders !== 'none', borders === 'all' || borders === 'outside', borders === 'all' || borders === 'rows', borders === 'all'].map(drawn);
     const props = `${rtl ? '<w:bidiVisual/>' : ''}<w:tblW w:w="${twips(widths.reduce((sum, width) => sum + width, 0))}" w:type="dxa"/>`
+      + (placement ? `<w:tblInd w:type="dxa" w:w="${twips(room * (rtl ? 100 - placement.left - placement.width : placement.left) / 100)}"/>` : '')
       + `<w:tblBorders><w:top ${edge}/><w:left ${side}/><w:bottom ${edge}/><w:right ${side}/><w:insideH ${across}/><w:insideV ${down}/></w:tblBorders><w:tblLayout w:type="fixed"/>`
-      + `<w:tblCellMar>${['top', 'left', 'bottom', 'right'].map((name) => `<w:${name} w:w="${twips(CELL_MM)}" w:type="dxa"/>`).join('')}</w:tblCellMar>`;
+      + `<w:tblCellMar>${['top', 'left', 'bottom', 'right'].map((name) => `<w:${name} w:w="${twips(name === 'top' || name === 'bottom' ? placement?.padding ?? CELL_MM : CELL_MM)}" w:type="dxa"/>`).join('')}</w:tblCellMar>`;
     const written = rows.map((cells, index) => {
       const height = heights?.[index];
       const rowProps = (height ? `<w:trHeight w:val="${twips(height)}" w:hRule="atLeast"/>` : '') + (header && index === 0 ? '<w:tblHeader/>' : '');
@@ -187,18 +197,18 @@ export class Writer {
     const { width, height, margins, textWidth } = pageGeometry(page);
     const turned = page.orientation === 'landscape';
     const foot = Boolean(page.footer) || page.numbers !== 'none';
-    const apart = Boolean(page.header) && !firstHeader;
+    const spaces = `xmlns:w="${MAIN}" xmlns:r="${RELATED}" xmlns:m="${MATH}" xmlns:wp="${DRAWING}" xmlns:a="${ART}" xmlns:pic="${PICTURE}"`;
+    const apart = Boolean(this.head || page.header) && !firstHeader;
     // The foot is the first page's too, where the header is not: Word keeps a first page's lines apart.
     const runners = [
-      ...(page.header ? [{ name: 'header1', kind: 'header', on: 'default', xml: this.running('hdr', page.header, headerRtl, page, textWidth) }] : []),
+      ...(this.head || page.header ? [{ name: 'header1', kind: 'header', on: 'default', xml: this.head ? `${HEAD}<w:hdr ${spaces}>${this.head}<w:p/></w:hdr>` : this.running('hdr', page.header ?? '', headerRtl, page, textWidth) }] : []),
       ...(foot ? ['default', ...(apart ? ['first'] : [])].map((on, index) => ({ name: `footer${index + 1}`, kind: 'footer', on, xml: this.running('ftr', page.footer ?? '', rtl, page, textWidth) })) : []),
     ];
     const section = `<w:sectPr>${runners.map(({ name, kind, on }) => `<w:${kind}Reference w:type="${on}" r:id="rId_${name}"/>`).join('')}`
       + `<w:pgSz w:w="${twips(width)}" w:h="${twips(height)}"${turned ? ' w:orient="landscape"' : ''}/>`
-      + `<w:pgMar ${(['top', 'right', 'bottom', 'left'] as const).map((side) => `w:${side}="${twips(margins[side])}"`).join(' ')} w:header="${twips(RUNNING_MM.edge)}" w:footer="${twips(RUNNING_MM.edge)}" w:gutter="0"/>`
+      + `<w:pgMar ${(['top', 'right', 'bottom', 'left'] as const).map((side) => `w:${side}="${twips(margins[side])}"`).join(' ')} w:header="${twips(page.headerOffset ?? RUNNING_MM.edge)}" w:footer="${twips(RUNNING_MM.edge)}" w:gutter="0"/>`
+      + (page.frame ? `<w:pgBorders w:offsetFrom="page">${['top', 'left', 'bottom', 'right'].map(side => `<w:${side} w:val="${page.frame!.double ? 'double' : 'single'}" w:sz="${Math.round(page.frame!.width * 8)}" w:space="${Math.round(page.frame!.inset)}" w:color="${page.frame!.color}"/>`).join('')}</w:pgBorders>` : '')
       + `${apart ? '<w:titlePg/>' : ''}${rtl ? '<w:bidi/>' : ''}</w:sectPr>`;
-    const spaces = `xmlns:w="${MAIN}" xmlns:r="${RELATED}" xmlns:m="${MATH}" xmlns:wp="${DRAWING}" xmlns:a="${ART}" xmlns:pic="${PICTURE}"`;
-
     const size = (half: number) => `<w:sz w:val="${half}"/><w:szCs w:val="${half}"/>`;
     const { text, title: heading, cell } = this.halves;
     const style = (type: 'paragraph' | 'character', id: string, name: string, more = '') => `<w:style w:type="${type}" w:customStyle="1" w:styleId="${id}"><w:name w:val="${name}"/>${type === 'paragraph' ? '<w:basedOn w:val="Normal"/>' : ''}${more}</w:style>`;
@@ -243,6 +253,8 @@ export class Writer {
         ...parts.map(({ id, kind }) => relation(id, `${RELATED}/${kind}`, `${kind}.xml`)), ...runners.map(({ name, kind }) => relation(`rId_${name}`, `${RELATED}/${kind}`, `${name}.xml`)),
         ...media.map(({ name }, index) => relation(`rIdImage${index + 1}`, `${RELATED}/image`, name)),
       ].join(''))),
+      ...(this.head ? { 'word/_rels/header1.xml.rels': strToU8(relations(media.map(({ name }, index) =>
+        this.head.includes(`r:embed="rIdImage${index + 1}"`) ? relation(`rIdImage${index + 1}`, `${RELATED}/image`, name) : '').join(''))) } : {}),
       ...Object.fromEntries(runners.map(({ name, xml }) => [`word/${name}.xml`, strToU8(xml)])),
       ...Object.fromEntries(media.map(({ name, bytes }) => [`word/${name}`, bytes])),
     });

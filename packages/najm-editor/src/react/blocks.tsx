@@ -20,12 +20,12 @@ function Picture({ src, host, words, style, index }: { src: string; host: Editor
 }
 
 /** A picture where it stands: at its share of the writing width, never taller than a page, its cut sides outside its frame. */
-export const ImageView = memo(function ImageView({ block: { id, src, width, ratio, align, wrap, crop }, host, words, shift }: { block: ImageBlock; host: EditorHost; words: PictureWords; shift?: Shift }) {
+export const ImageView = memo(function ImageView({ block: { id, src, width, ratio, align, wrap, crop, inset }, host, words, shift }: { block: ImageBlock; host: EditorHost; words: PictureWords; shift?: Shift }) {
   const { left, top, right, bottom } = crop ?? { left: 0, top: 0, right: 0, bottom: 0 };
   const [across, down] = [100 - left - right, 100 - top - bottom];
   const wide = `min(${width}%, var(--ne-picture-height, 9999in) * ${ratio})`;
   return (
-    <div className="ne-image" data-block={id} data-wrap={wrap && align} style={{ ...(wrap ? { width: wide } : { textAlign: align }), marginTop: shift?.push }}>
+    <div className="ne-image" data-block={id} data-wrap={wrap && align} style={{ ...(wrap ? { width: wide } : inset !== undefined ? { textAlign: 'left', textIndent: `${Math.min(100 - width, inset.left)}%`, paddingTop: `${inset.top}mm` } : { textAlign: align }), marginTop: shift?.push }}>
       <span className="ne-frame" style={{ width: wrap ? '100%' : wide, aspectRatio: ratio }}>
         <Picture src={src} host={host} words={words} style={{ width: `${10_000 / across}%`, height: `${10_000 / down}%`, left: `${(-100 * left) / across}%`, top: `${(-100 * top) / down}%` }} />
       </span>
@@ -125,7 +125,12 @@ export const TableView = memo(function TableView({ block, host, words, options, 
       formats={formats[row]} pictures={pictures[row]} host={host} words={words} options={options} editing={editing} placedIn={at?.row === row ? at.column : -1} placed={at?.row === row ? placed : 0} stretched={crossed(row)} />
   );
   return (
-    <div className="ne-table" data-block={id} style={{ ['--ne-columns' as string]: align.length, ...(shift?.push === undefined ? {} : { marginTop: shift.push }) }}>
+    <div className="ne-table" data-block={id} data-placed={block.placement ? '' : undefined} data-boxes={block.placement?.boxes}
+      style={{ ['--ne-columns' as string]: align.length, ...(block.placement && {
+        width: `${block.placement.width}%`, marginLeft: `${block.placement.left}%`, marginRight: 'auto',
+        '--ne-pad': `${block.placement.padding}mm`, '--ne-rule': block.placement.color ? '#' + block.placement.color : '#222',
+        '--ne-valign': block.placement.middle ? 'middle' : 'top',
+      }), ...(shift?.push === undefined ? {} : { marginTop: shift.push }) }}>
       <table data-borders={borders}>
         <colgroup>{align.map((_, column) => <col key={column} style={{ width: `${widths?.[column] ?? 100 / align.length}%` }} />)}</colgroup>
         {header && <thead>{line(rows[0], 0)}</thead>}

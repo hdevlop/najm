@@ -35,6 +35,7 @@ export type TableChange =
 
 /** One change of the picture selected, on the page or in a cell. */
 export type PictureChange =
+  | { replace: { src: string; ratio: number } }
   /** On the page in per cent of the writing width; in a cell, in millimetres. */
   | { width: number }
   | { step: 1 | -1 }
@@ -357,15 +358,28 @@ export function changePicture({ document, flow }: Context, selection: DocumentSe
     (!next ? 'place' : sameJson(next, flow.blocks[found.index]) ? { selection: where } : { blocks: flow.blocks.with(found.index, next), selection: where, operation: 'picture' });
   if ('image' in found) {
     const { image } = found;
+    if ('replace' in change) {
+      const { crop: _crop, ...original } = image;
+      const next = { ...original, src: change.replace.src, ratio: change.replace.ratio };
+      return done({ ...next, width: sizePicture(next, image.width, room) });
+    }
     if ('width' in change) return done({ ...image, width: sizePicture(image, change.width, room) });
     if ('step' in change) return done(stepPicture(image, change.step, room));
-    if ('align' in change) return done(alignPicture(image, change.align, room));
+    if ('align' in change) {
+      const { inset: _inset, ...plain } = image;
+      return done(alignPicture(plain, change.align, room));
+    }
     if ('crop' in change) return done(cropPicture(image, change.crop, room));
     if ('wrap' in change) return change.wrap && flow.blocks[found.index + 1]?.kind !== 'text' ? 'place' : done(wrapPicture(image, change.wrap, change.side ?? 'left', room));
     return 'place';
   }
   const { table, cell, picture, own } = found;
   const pictures: readonly OwnPicture[] = cellPictures(table, cell);
+  if ('replace' in change) {
+    const { ratio, src } = change.replace;
+    const width = cellPictureWidth(own.width, ratio, cellRoom(table, cell, room.textWidth), tallest(document));
+    return done(withCellPictures(table, cell, pictures.with(picture, { ...own, src, ratio, width })));
+  }
   const width = 'width' in change ? change.width : 'step' in change ? own.width + change.step * CELL_PICTURE.step : null;
   if (width !== null) return done(withCellPictures(table, cell, pictures.with(picture, { ...own, width: cellPictureWidth(width, own.ratio, cellRoom(table, cell, room.textWidth), tallest(document)) })));
   if ('align' in change) return done(withCellPictures(table, cell, pictures.map((item) => (Boolean(item.below) === Boolean(own.below) ? { ...item, align: change.align } : item))));

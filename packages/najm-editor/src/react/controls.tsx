@@ -37,7 +37,8 @@ export function Floating({ anchor, onClose, className, children, focus, ...rest 
       const room = Math.max(48, up ? above : below);
       if (tall > room) element.style.setProperty('--ne-room', `${Math.floor(room)}px`);
       const top = up ? box.top - 2 - Math.min(tall, room) : box.bottom + 2;
-      setPlace(rightToLeft ? { top, right: Math.max(4, view - box.right) } : { top, left: Math.max(4, Math.min(box.left, view - 4 - element.offsetWidth)) });
+      const edge = Math.max(4, Math.min(rightToLeft ? view - box.right : box.left, view - 4 - element.offsetWidth));
+      setPlace(rightToLeft ? { top, right: edge } : { top, left: edge });
     };
     placeIt();
     // A keyboard that comes or goes, a phone turned: placed again.

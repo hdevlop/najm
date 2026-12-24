@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- Word imports retain simple straight connectors as editable lines, a running
+  header table with its embedded pictures, and page borders. Positioned grids
+  preserve their width and indentation. Matching answer columns stay aligned.
+- Imported labels and speech bubbles remain editable in table cells. The
+  browser retains validated drawing settings when it prepares uncropped PNGs.
+- Consecutive school years on their own or after a colon stay on one line.
+
+- Insert now includes a gallery of 39 shapes and a text box tool. Click or
+  drag to add drawings, lock the tool to repeat them, and use Shape Format
+  to edit text, colours, outline, opacity and rotation.
+- Drawings use PNG image blocks and retain their settings through the built-in
+  DOCX export and import. Word displays them as pictures.
+- The `insertImage` command accepts an optional block alignment. A `picture`
+  change can replace the source and ratio in a single undo step.
+
 Tab stops on the ruler, and a paragraph's indents typed in centimetres (W5 of
 the editor plan). Documents are as in 0.4: both were already kept, drawn and
 printed.

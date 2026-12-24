@@ -15,8 +15,9 @@ import type { EditorCommands } from './Toolbar';
 
 /** One control of a bar. `wide`: its name is shown beside its icon. */
 export type ToolItem =
+  | { kind: 'gallery'; label: string; node: ReactNode }
   /** `keys`: its shortcut, said beside its name; `why`: why it cannot be used now; `mirror`: its picture turned in right-to-left. */
-  | { kind: 'button'; label: string; icon?: ReactNode; run: () => void; pressed?: boolean; enabled?: boolean; wide?: boolean; keys?: string; why?: string; mirror?: boolean }
+  | { kind: 'button'; label: string; caption?: string; icon?: ReactNode; run: () => void; pressed?: boolean; enabled?: boolean; wide?: boolean; keys?: string; why?: string; mirror?: boolean }
   | ({ kind: 'combo' } & ComboProps)
   | ({ kind: 'palette' } & PaletteProps)
   | ({ kind: 'menu' } & MenuProps)
@@ -31,6 +32,7 @@ export type ToolItem =
 
 /** A control as every bar draws it: pressed without taking the focus from the words it is for. */
 export function ToolControl({ item }: { item: ToolItem }) {
+  if (item.kind === 'gallery') return item.node;
   if (item.kind === 'output') return <output aria-label={item.label}>{item.text}</output>;
   if (item.kind === 'combo') return <ComboField {...item} />;
   if (item.kind === 'palette') return <PaletteButton {...item} />;
@@ -60,7 +62,7 @@ export function ToolControl({ item }: { item: ToolItem }) {
   return (
     <button type="button" title={title} aria-label={label} aria-keyshortcuts={keys} aria-pressed={pressed} disabled={!enabled} data-wide={wide ? '' : undefined} data-mirror={mirror ? '' : undefined}
       onMouseDown={(event) => event.preventDefault()} onClick={run}>
-      {icon}{(wide || !icon) && <span>{label}</span>}
+      {icon}{(wide || !icon) && <span>{item.caption ?? label}</span>}
     </button>
   );
 }

@@ -37,7 +37,7 @@ describe('the mathematics in a text', () => {
   });
 
   it('leaves dates, years, units, names and blanks alone', () => {
-    for (const text of ['le 2021/06/12', '2025 - 2026', '12 - 5', '90 km/h et m/s', '1/ 345', 'fichier_2, nom_de, ____ et ____(a)']) expect(kinds(text)).toEqual([]);
+    for (const text of ['le 2021/06/12', 'Année scolaire :2026/2027', '2024/2023', '2025 - 2026', '12 - 5', '90 km/h et m/s', '1/ 345', 'fichier_2, nom_de, ____ et ____(a)']) expect(kinds(text)).toEqual([]);
   });
 
   it('gives one structure inside another', () => {

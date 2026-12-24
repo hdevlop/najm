@@ -163,6 +163,27 @@ Everything dragged has a button and keys too. With a `toolbar` of your own,
 A crop keeps the whole picture: only what is shown changes. One that cannot be
 shown says so in its place, and is kept as it is.
 
+### Shapes and text boxes
+
+With `ribbon` enabled, choose **Insert → Shapes** or **Text Box**. Click for a
+default size or drag to size the drawing. Hold Shift for equal sides or to
+constrain a line to 45° steps. The editor places it in the document flow near
+the pointer and aligns it left, centre or right. Select **Lock Drawing Mode**
+before choosing a shape to repeat it. Escape ends drawing.
+
+Double-click a drawing or choose **Shape Format → Edit shape** to change the
+shape, text, rotation, fill, opacity and outline. The preview is local until
+Apply. Use the picture handles and arrangement tools for sizing, movement
+and wrapping. Recently used shapes last for the current editor session.
+
+A drawing uses an ordinary image block. Its PNG holds both the visible pixels
+and a small validated record of the editable settings, including its text.
+Keep the original PNG bytes to retain editing. Image optimisation or rewriting
+the image in another application may discard that record. The built-in DOCX
+exporter and importer preserve it. Word sees a picture. Text in the picture
+is not searchable document text, and independent floating layers are not
+supported.
+
 ### Pages and printing
 
 `NDocumentPages` shows a document on its pages with nothing of an editor, for a
@@ -548,9 +569,9 @@ One from Word keeps what a document can hold:
 
 | | Examples |
 | --- | --- |
-| **As it was** | Words, soft breaks, blank lines. Bold, italic, underline, strikethrough (double as single), words raised or lowered (« 1er », « Mme »), colours, highlight, fonts and sizes. Alignment, direction, indents, the room before and after paragraphs, line spacing as Word says it (lines, or exactly in points). Tab stops, drawn at their places, with their leaders and bars. Headings as bold words of their size. « 1. » and bulleted lists. Tables with joined cells, shading, column widths and rows. Pictures with their size, side and words beside them. Page size, margins, page breaks, one header and one footer line, page numbers. Fractions, powers, indices and roots, as `3/4` and `x^2` |
-| **Simplified, and said** | A document with upright and sideways pages takes the first section's sheet. Columns follow one another. « a) » or « Article 1 » numbers become words. A table in a table is joined to it. A text box follows its paragraph. A picture over the words stands after them. Tracked changes are read as accepted. A link keeps its words. A table style's colours are left out |
-| **Left out, and said** | Comments, footnotes, charts, drawn shapes, objects of other programs, equations beyond the above, linked pictures, headers of the first or even pages only. Where a thing stood among words, a mark stays: `[…]`, or what `mark` gives |
+| **As it was** | Words, soft breaks, blank lines. Bold, italic, underline, strikethrough (double as single), words raised or lowered (« 1er », « Mme »), colours, highlight, fonts and sizes. Alignment, direction, indents, the room before and after paragraphs, line spacing as Word says it (lines, or exactly in points). Tab stops, drawn at their places, with their leaders and bars. Headings as bold words of their size. « 1. » and bulleted lists. Tables with joined cells, shading, column widths and rows. Pictures with their size, side and words beside them. Page size, margins, page breaks, a default header table with embedded pictures or one header line, one footer line, page numbers. Fractions, powers, indices and roots, as `3/4` and `x^2` |
+| **Simplified, and said** | A document with upright and sideways pages takes the first section's sheet. Columns follow one another. « a) » or « Article 1 » numbers become words. A table in a table is joined to it. Simple straight connectors become editable line pictures. A text box follows its paragraph. Rows of supported rounded labels and callouts become styled cells. Page borders use one style on all four edges. Floating tables and pictures use the text flow. A picture over the words stands after them. Tracked changes are read as accepted. A link keeps its words. A table style's colours are left out |
+| **Left out, and said** | Comments, footnotes, charts, unsupported drawn shapes, objects of other programs, equations beyond the above, linked pictures, headers of the first or even pages only. Where a thing stood among words, a mark stays: `[…]`, or what `mark` gives |
 | **Refused** | `.doc`, passwords, macros, damaged files, files past the limits |
 
 Two small things change without a notice. Two texts in a row come back as one,

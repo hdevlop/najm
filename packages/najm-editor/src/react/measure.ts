@@ -164,7 +164,7 @@ export function layPages(flow: HTMLElement, { blocks, page }: EditorDocument, ho
     // A host whose answer fails says nothing.
     if (block.kind === 'extension' && known?.version === block.version) try { hints = known.layout?.(block.data) ?? {}; } catch { /* Where it fits. */ }
     return {
-      key: block.id, top: index ? top : 0, bottom, after: gap, beside, flows: block.kind === 'text', keepNext: hints.keepNext, breakBefore: hints.breakBefore || rows[0]?.breakBefore,
+      key: block.id, top: index ? top : 0, bottom, after: gap, beside, flows: block.kind === 'text' || (block.kind === 'table' && !!block.placement && !block.header), keepNext: hints.keepNext, breakBefore: hints.breakBefore || rows[0]?.breakBefore,
       rows: rows.map((row) => ({ top: top + row.top, bottom: top + row.bottom, breakBefore: row.breakBefore, join: row.join })),
       lead: block.kind === 'table' ? rows[0]?.top ?? 0 : 0,
     };

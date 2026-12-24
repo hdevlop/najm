@@ -32,6 +32,11 @@ export interface DocumentPage {
   margins?: PageMargins;
   /** One line running at the top, and at the foot, of the pages. */
   header?: string;
+  /** A structured running header. The plain text is the fallback for text-only hosts. */
+  headerTable?: TableBlock;
+  headerOffset?: number;
+  /** Distance from each edge in points. */
+  frame?: { inset: number; width: number; color: string; double?: true };
   footer?: string;
   /** « 1 / 3 », « 1 », or none. Absent: « 1 / 3 » in a document of several pages only. */
   numbers?: 'total' | 'number' | 'none';
@@ -158,6 +163,8 @@ export interface TableBlock {
   /** The first row is a header, repeated on each page. */
   header: boolean;
   /** Each column's share of the table, in per cent, together 100. None: equal. */
+  /** Physical left edge and width in percent of the writing area, cell padding in mm. */
+  placement?: { left: number; width: number; padding: number; color?: string; boxes?: 'round' | 'bubble'; middle?: true };
   widths?: number[];
   /** Each row's least height in millimetres; null: as its words need. */
   heights?: (number | null)[];
@@ -180,6 +187,8 @@ export interface ImageBlock {
   /** Width over height of the part shown. */
   ratio: number;
   align: 'left' | 'center' | 'right';
+  /** Imported horizontal offset in percent of the writing area and vertical offset in mm. */
+  inset?: { left: number; top: number };
   /** The text after it runs beside it, at its left or right side. */
   wrap?: true;
   /** Cut from each side, in per cent of the whole picture, which `src` keeps. */

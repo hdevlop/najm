@@ -96,6 +96,16 @@ function lowers(text: string, at: number, index: MathPart) {
   return base === 1 && !/\p{L}/u.test(text[index.end] ?? '');
 }
 
+/** Consecutive years on a line of their own or after a label are a date range.
+ * Parentheses still allow either operand to be an explicit mathematical group. */
+function yearRange(text: string, num: MathPart, den: MathPart) {
+  if (num.end - num.start !== 4 || den.end - den.start !== 4) return false;
+  const first = Number(text.slice(num.start, num.end));
+  const last = Number(text.slice(den.start, den.end));
+  return first >= 1900 && first <= 2100 && Math.abs(first - last) === 1 &&
+    /(?:^|[:：])\s*$/u.test(text.slice(0, num.start)) && !text.slice(den.end).trim();
+}
+
 function scan(text: string, from: number, to: number, groups: Groups): MathToken[] {
   const tokens: MathToken[] = [];
   let at = from;
@@ -106,7 +116,7 @@ function scan(text: string, from: number, to: number, groups: Groups): MathToken
     if (character === '(' || DIGIT.test(character)) {
       const num = operandAt(text, at, to, false, groups);
       const den = num && text[num.end] === '/' && startsFraction(text, num) ? operandAt(text, num.end + 1, to, false, groups) : null;
-      if (num && den && endsFraction(text, den)) token = { kind: 'fraction', start: at, end: den.end, num, den };
+      if (num && den && endsFraction(text, den) && !yearRange(text, num, den)) token = { kind: 'fraction', start: at, end: den.end, num, den };
       // A number is one: its last digits start nothing of their own.
       else if (num && !num.grouped) next = num.end;
     } else if (character === '^') {

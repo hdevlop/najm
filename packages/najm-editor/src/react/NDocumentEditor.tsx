@@ -5,6 +5,7 @@ import { checkDocument } from '../document/check';
 import { DEFAULT_LIMITS, sameJson, type EditorHost } from '../document/host';
 import { pageGeometry, paragraphIndents, type EditorDocument, type PageMargins, type ParagraphIndents, type TabKind, type TabStop, type TextStyle } from '../document/model';
 import { PX_MM } from '../page/sheet';
+import { useDrawing } from './useDrawing';
 import {
   caretAt, flowOf, isCellSelection, isGapSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, selectAll, stepSelection, type DocumentSelection, type RangeSelection,
 } from '../document/selection';
@@ -294,10 +295,13 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     generation.current = session.generation;
     updates.clear();
     setAsking(null);
+    shapes.stop();
   });
   useEffect(() => () => paster.cancel(), [paster]);
 
   const messages = useMemo(() => messagesFor(locale, own), [locale, own]);
+  const shown = problems.length ? null : session.state();
+  const shapes = useDrawing(session, sheet, locale, messages, readOnly || !shown, shown?.picture);
   // The gallery's styles, which Enter at the end of a paragraph in one of them goes on from.
   const offered = useMemo(() => [...BUILT_IN_STYLES(messages).filter((each) => !ownStyles?.some((mine) => mine.key === each.key)), ...(ownStyles ?? [])], [messages, ownStyles]);
   const messagesRef = useRef(messages);
@@ -721,7 +725,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     if (next) take(() => session.focus(session.inField(session.fields.get(next)!, range)));
   }
 
-  if (problems.length) {
+  if (!shown) {
     return (
       <div ref={root} className={className ? `najm-editor ${className}` : 'najm-editor'} style={style} lang={locale} dir={directionOf(locale)}>
         <p className="ne-invalid" role="alert">{messages.invalid} <code dir="ltr">{`${problems[0].path} ${problems[0].message}`.trim()}</code></p>
@@ -729,7 +733,6 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     );
   }
 
-  const shown = session.state();
   // The host's words have the tools for words; what is selected in the document, their block, keeps its own.
   const state: EditorState = hostWords && !readOnly ? { ...shown, text: { ...hostWords.text, paragraph: {} }, hosted: { ranged: hostWords.ranged } } : shown;
   const acting = state.hosted ? wordCommands : commands;
@@ -804,6 +807,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const onDeskDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
     const on = sheet.current;
     // Only the margins at the top and the foot are looked at: nothing is written there, a table going on included.
+    if (!readOnly && shapes.editShape && event.target instanceof Element && event.target.closest('.ne-frame, [data-picture]')) { shapes.editShape(); return; }
     if (readOnly || !pages || !on || !(event.target instanceof Element) || event.target.closest('input, button, .ne-handles, .ne-ruler')) return;
     const box = on.getBoundingClientRect();
     if (event.clientX < box.left || event.clientX > box.right) return;
@@ -816,7 +820,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   };
   const leave = () => { if (printing) ended(printing, false); if (!readOnly) session.focus(); };
   const bar = typeof toolbar === 'function' ? toolbar(state, acting) : !toolbar || readOnly ? null : ribbon
-    ? <Ribbon state={state} commands={acting} messages={messages} page={value.page} find={find} print={printable} own={ownTools} home={home} viewing={viewing} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end, below: ribbon.below, file: ribbon.file, checks: ribbon.checks } : {})} />
+    ? <Ribbon state={state} commands={acting} messages={messages} page={value.page} find={find} print={printable} own={ownTools} home={home} viewing={viewing} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} draw={shapes.draw} recent={shapes.recent} editShape={shapes.editShape} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end, below: ribbon.below, file: ribbon.file, checks: ribbon.checks } : {})} />
     : <Toolbar state={state} commands={acting} messages={messages} page={value.page} find={find} print={printable} own={Array.from(setup.byType.values()).flatMap(({ tools = [] }) => tools.filter((tool) => tool.tab !== 'selected').map(toolItem))} />;
   const { selected, table } = state;
   const taken = isCellSelection(selection) && table ? `${messages.cells} ${table.cells.rows} × ${table.cells.columns}` : selected && (['paragraphs', 'tables', 'pictures', 'others'] as const).flatMap((kind) => (selected[kind] ? [`${messages[kind]} ${selected[kind]}`] : [])).join(', ');
@@ -871,6 +875,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
         {paged && ready && <PageMeasure document={value} host={host} words={pictured} options={measuring} onLaid={onLaid} setup={setup} />}
       </div>
       </div>
+      {shapes.display}
       {hint && (
         <div className="ne-notice" role="status">
           <span>{hint}</span>

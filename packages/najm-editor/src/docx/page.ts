@@ -109,11 +109,19 @@ export function pageOf(sections: readonly XmlNode[], styles: Styles, part: (id: 
     return usual;
   };
   const [header, footer] = [line('header'), line('footer')];
+  const borders = child(first, 'w:pgBorders');
+  const top = child(borders, 'w:top');
+  const inset = Number(top?.attrs['w:space'] ?? 0);
+  const weight = Number(top?.attrs['w:sz'] ?? 8) / 8;
+  const color = top?.attrs['w:color']?.toLowerCase() ?? '';
+  const frame: DocumentPage['frame'] = borders?.attrs['w:offsetFrom'] === 'page' && ['top', 'right', 'bottom', 'left'].every(side => !['', 'nil', 'none'].includes(val(child(borders, 'w:' + side)) ?? ''))
+    && inset >= 0 && inset <= 96 && weight >= .125 && weight <= 12
+    ? { inset, width: weight, color: /^[a-f0-9]{6}$/u.test(color) ? color : '000000', ...(/double|thin|thickThin/iu.test(val(top) ?? '') ? { double: true } : {}) } : undefined;
   const numbered = footer.numbers ? footer : header;
   // The editor counts the pages of a document of several by itself; a file that has no number has none.
   const numbers = numbered.several ? undefined : numbered.numbers ?? 'none';
   return {
-    page: { ...sheetOfSection(first), ...(header.text ? { header: header.text } : {}), ...(footer.text ? { footer: footer.text } : {}), ...(numbers ? { numbers } : {}) }, notes,
+    page: { ...sheetOfSection(first), ...(frame ? { frame } : {}), ...(header.text ? { header: header.text } : {}), ...(footer.text ? { footer: footer.text } : {}), ...(numbers ? { numbers } : {}) }, notes,
   };
 }
 
