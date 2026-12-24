@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.1 - 2026-12-24
+
+- **A drawn shape is held as in Word.** Its frame is as large as the shape, not
+  as its line, with a grip on each side and corner: a side goes alone, Shift
+  keeps the proportions, and the side across from it stays. A grip over it
+  turns it, held at each quarter; a line has its two ends.
+- **It goes where it is put:** drawn where the pointer drew it, then carried by
+  itself to any place across the page, or down the blank under the last
+  words. Close to a side or to the middle it goes there. Between paragraphs, a
+  line shows where, as before. It is still in the flow, never over the words.
+- `ImageBlock.inset` is where a picture stands freely, its `top` up to 1000 mm
+  (10 before). `move` and `insertImage` take `inset`, `insertImage` a place
+  (`to`), and a picture's `replace` its `width` and `inset`, in one step.
+- An aligned or wrapped picture no longer keeps the place it had from Word, a
+  right-to-left document counts it from the left too, and Word files keep it.
+- A shape changed in its dialog keeps its scale when it is turned.
+- A picture selected is framed itself, its colours as they are.
+
 ## 0.5.0 - 2026-12-24
 
 - Word imports retain simple straight connectors as editable lines, a running
