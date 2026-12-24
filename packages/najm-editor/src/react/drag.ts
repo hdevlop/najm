@@ -4,7 +4,7 @@ import type { ImageBlock } from '../document/model';
 import { flowOf, isCellSelection, isPictureSelection, isTextSelection, type DocumentSelection } from '../document/selection';
 import { mergeAt, widthsOf } from '../text/grid';
 import { whole, type EditorSession } from './session';
-import { scaleOf } from './measure';
+import { SHEET_GAP, scaleOf } from './measure';
 import { blockOf, cellOn, rowsOf, scrollerOf, viewOf } from './sheet';
 
 /** How far the pointer goes before a press is a drag, and the edge of the view that scrolls it. */
@@ -74,7 +74,7 @@ export function followPointer(event: PointerEvent, sheet: HTMLElement, { begin, 
 }
 
 /** How large the page is drawn: one, unless something around it scales it. */
-function writingOf(sheet: HTMLElement) {
+export function writingOf(sheet: HTMLElement) {
   const box = sheet.getBoundingClientRect();
   const { paddingLeft, paddingRight } = getComputedStyle(sheet);
   const scale = scaleOf(sheet);
@@ -190,14 +190,14 @@ export function dragSize(session: EditorSession, sheet: HTMLElement, event: Poin
 type Spot = { y: number; to: BlockPlace; stays: boolean };
 
 /** Every place a thing can go to, down the page as it is drawn, from the sheet's top. */
-function spotsOf(session: EditorSession, sheet: HTMLElement, blockId: string): Spot[] {
+function spotsOf(session: EditorSession, sheet: HTMLElement, blockId: string | null): Spot[] {
   const flow = flowOf(session.document, session.options.host);
   const from = flow.blocks.findIndex((block) => block.id === blockId);
   const { top } = sheet.getBoundingClientRect();
   const spots: Spot[] = [];
   const add = (y: number, to: BlockPlace) => {
     const place = placeOf(flow, to);
-    if (place) spots.push({ y: y - top, to, stays: !place.offset && (place.index === from || place.index === from + 1) });
+    if (place) spots.push({ y: y - top, to, stays: from >= 0 && !place.offset && (place.index === from || place.index === from + 1) });
   };
   let last = 0;
   flow.blocks.forEach((block, index) => {
@@ -277,4 +277,72 @@ export function handledAt(session: EditorSession, sheet: HTMLElement, selection:
   const { row, column, rows, columns } = table.cells;
   const at = { row: row + rows - 1, column: column + columns - 1 };
   return { picture, table, cell: cellOn(sheet, table.blockId, mergeAt(block, at) ?? at) };
+}
+
+// ---- Where a shape is let go ------------------------------------------------
+
+/** How close to a side or to the middle a shape goes to it, in pixels of the screen; and the room under a page's writing it is kept from. */
+const SNAP_PX = 6;
+const FOOT_PX = 4;
+
+/** Where a shape would go: the places that may take it, nearest first, its left side on the screen, and the line between two blocks that shows it (null: none is needed). */
+export interface Landing { places: { to: BlockPlace; side: ImageBlock['align']; inset?: { left: number; top: number } }[]; left: number; y: number | null }
+
+/**
+ * Where a shape let go with that box on the screen stands: across the page
+ * where it is, at a side or in the middle when it is close to one; down the
+ * page between the paragraphs nearest to its top, or, under the last of them,
+ * exactly where it is. `blockId`: the shape itself; null for one just drawn.
+ */
+export function landingOf(session: EditorSession, sheet: HTMLElement, box: { left: number; top: number; width: number; height: number }, blockId: string | null): Landing {
+  const writing = writingOf(sheet);
+  const mm = MM_PX * scaleOf(sheet);
+  const room = Math.max(0, writing.width - box.width);
+  const free = Math.max(0, Math.min(room, box.left - writing.left));
+  const held = ([['left', 0], ['center', room / 2], ['right', room]] as const).find(([, at]) => Math.abs(box.left - writing.left - at) <= SNAP_PX);
+  const across = held ? held[1] : free;
+  const middle = room ? free / room : 0.5;
+  const side = held ? held[0] : middle < 1 / 3 ? 'left' : middle > 2 / 3 ? 'right' : 'center';
+  const at = (top: number) => ({ side, ...(held && top < 0.5 ? {} : { inset: { left: (across * 100) / writing.width, top: Math.max(0, top) } }) });
+
+  const { blocks } = session.document;
+  const from = blocks.findIndex((block) => block.id === blockId);
+  const own = from < 0 ? null : blockOf(sheet, blockId!)?.getBoundingClientRect() ?? null;
+  const gapUnder = (id: string) => { const element = blockOf(sheet, id); return element ? parseFloat(getComputedStyle(element).marginBottom) * scaleOf(sheet) || 0 : 0; };
+  /** What goes up by the shape's room once it is taken from there. */
+  const taken = own ? own.height + gapUnder(blockId!) : 0;
+
+  // Where the document ends without it, and the blank under it.
+  const others = blocks.filter((block) => block.id !== blockId);
+  const last = others.at(-1);
+  const shown = last && blockOf(sheet, last.id)?.getBoundingClientRect();
+  const style = getComputedStyle(sheet);
+  const said = (name: string) => parseFloat(style.getPropertyValue(name)) * mm || 0;
+  const whole = sheet.getBoundingClientRect();
+  const paged = sheet.dataset.view === 'pages';
+  const first = whole.top + parseFloat(style.paddingTop) * scaleOf(sheet);
+  const end = shown ? shown.bottom + gapUnder(last!.id) - (from >= 0 && from < blocks.length - 1 ? taken : 0) : first;
+  if (!last || box.top >= end - SNAP_PX) {
+    const pitch = paged ? said('--ne-page-height') + SHEET_GAP * scaleOf(sheet) : Infinity;
+    const pageOf = (y: number) => (paged ? Math.max(0, Math.floor((y - whole.top) / pitch)) : 0);
+    const foot = (page: number) => (paged ? whole.top + page * pitch + said('--ne-page-height') - said('--ne-page-bottom') : whole.top + said('--ne-page-height')) - FOOT_PX;
+    const [page, ends] = [pageOf(box.top), pageOf(end)];
+    const under = whole.top + page * pitch + said('--ne-page-top');
+    // On a page after the words' own only when it has no room left on theirs: a page is not left blank for it.
+    const over = page > ends && box.top - under + box.height > foot(ends) - end
+      ? Math.min(box.top, foot(page) - box.height) - under : Math.min(box.top, foot(ends) - box.height) - end;
+    return { places: [{ to: { before: null }, ...at(over / mm) }], left: writing.left + across, y: null };
+  }
+  const block = blocks[from];
+  const kept = block?.kind === 'image' ? block.inset?.top ?? 0 : 0;
+  const spots = spotsOf(session, sheet, blockId).map((spot) => {
+    const y = whole.top + spot.y;
+    // Its own place is where its picture begins; those after it, where they are once it has gone.
+    return { ...spot, line: y, y: spot.stays && own ? own.top + kept * mm : own && y > own.top ? y - taken : y };
+  });
+  const sorted = spots.sort((a, b) => Math.abs(a.y - box.top) - Math.abs(b.y - box.top));
+  return {
+    places: sorted.map((spot) => ({ to: spot.to, ...at(spot.stays ? kept : 0) })), left: writing.left + across,
+    y: sorted[0] && !sorted[0].stays ? sorted[0].line : null,
+  };
 }

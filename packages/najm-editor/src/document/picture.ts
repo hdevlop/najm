@@ -61,6 +61,16 @@ export function wrapPicture<T extends Placed>(picture: T, on: boolean, side: 'le
   const next: T = { ...picture, wrap: true, align: picture.align === 'center' ? side : picture.align };
   return { ...next, width: Math.min(picture.width, pictureMost(next, room)) };
 }
+/** The lowest a picture stands under what is before it, in millimetres, whatever the page. */
+export const INSET_MOST = 1000;
+/** Where a picture stands freely, kept on the page: from the writing's left side in per cent of its width, and under what is before it in millimetres. */
+export function insetPicture<T extends Placed & Pick<ImageBlock, 'inset'>>(picture: T, { left, top }: NonNullable<ImageBlock['inset']>, { textWidth, textHeight }: PictureRoom): T {
+  const { wrap: _wrap, ...rest } = picture;
+  const height = ((picture.width / 100) * textWidth) / picture.ratio;
+  const kept = (value: number, most: number) => hundredth(Math.max(0, Math.min(most, Number.isFinite(value) ? value : 0)));
+  // A little less than the page: what is drawn is never to the hair.
+  return { ...rest, inset: { left: kept(left, 100 - picture.width), top: Math.floor(kept(top, Math.min(INSET_MOST, textHeight - height - 2)) * 10) / 10 } } as T;
+}
 /** To a side, or the middle: words run beside a picture at a side, never around one in the middle. */
 export const alignPicture = <T extends Placed>(picture: T, align: ImageBlock['align'], room: PictureRoom): T => ({ ...(align === 'center' && picture.wrap ? alone(picture, room) : picture), align });
 /** A step larger or smaller. A cropped picture grows as the whole one would, by the share it shows. */

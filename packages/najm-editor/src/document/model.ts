@@ -187,7 +187,7 @@ export interface ImageBlock {
   /** Width over height of the part shown. */
   ratio: number;
   align: 'left' | 'center' | 'right';
-  /** Imported horizontal offset in percent of the writing area and vertical offset in mm. */
+  /** Where it stands freely, over what `align` says: from the writing's left side in per cent of its width, and under the block before it in millimetres. */
   inset?: { left: number; top: number };
   /** The text after it runs beside it, at its left or right side. */
   wrap?: true;

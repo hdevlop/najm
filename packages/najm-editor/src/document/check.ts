@@ -1,4 +1,5 @@
 import { DEFAULT_LIMITS, defined, lockedBlocks, resolveAsset, sameJson, type DocumentLimits, type EditorHost, type PayloadProblem } from './host';
+import { INSET_MOST } from './picture';
 import { HIGHLIGHTS, INDENT_MOST_PT, MOST_TABS, SCHEMA_VERSION, TAB_KINDS, TAB_LEADERS, TEXT_SIZES, pageGeometry, type Block, type DocumentPage, type EditorDocument, type Json, type TableBlock } from './model';
 
 export type ProblemCode =
@@ -288,7 +289,7 @@ class Check {
     const cut = this.number(0, 95);
     if (!this.object(value, path, { ...own, src: this.asset, width: this.number(0.1, 100), ratio: this.number(0.05, 20), align: this.side }, {
       wrap: this.on,
-      inset: (position, at) => { this.object(position, at, { left: this.number(0, 100), top: this.number(0, 10) }); },
+      inset: (position, at) => { this.object(position, at, { left: this.number(0, 100), top: this.number(0, INSET_MOST) }); },
       crop: (crop, at) => {
         if (!this.object(crop, at, { left: cut, top: cut, right: cut, bottom: cut })) return;
         const { left, top, right, bottom } = crop as Record<string, number>;

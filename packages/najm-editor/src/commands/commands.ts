@@ -12,8 +12,8 @@ import { breakInto, breakPage, formatText, nextStyle, isCharacterCommand, paragr
 import type { FindOptions } from '../text/find';
 import { copyPieces, putBlocks, putWords, removeRange, wordsOf, type Changed, type DocumentContent } from './content';
 import { findInDocument, replaceMatches, sameMatch, type FindMatch } from './find';
-import type { BlockPlace } from './move';
-import { changePicture, changeTable, frame, inCell, isInCell, move, newPicture, overCells, putInCells, putPicture, type Outcome, type PictureChange, type TableChange } from './objects';
+import { placeBlock, placeOf, type BlockPlace } from './move';
+import { changePicture, changeTable, frame, inCell, isInCell, move, newPicture, overCells, placedPicture, putInCells, putPicture, type Outcome, type PictureChange, type TableChange } from './objects';
 
 export type EditorCommand =
   /**
@@ -36,8 +36,8 @@ export type EditorCommand =
   | { type: 'replace'; query: string; options?: FindOptions; text: string; only?: FindMatch }
   /** An empty table after what is selected, the caret in its first cell. */
   | { type: 'insertTable'; rows: number; columns: number; header?: boolean }
-  /** A picture after what is selected, or in the cell. `ratio`: its width over its height; `width`: in millimetres, the page's at most. */
-  | { type: 'insertImage'; src: string; ratio: number; width?: number; align?: ImageBlock['align'] }
+  /** A picture after what is selected, or in the cell. `ratio`: its width over its height; `width`: in millimetres, the page's at most. `to`: at that place of the page instead, `inset` exactly where it stands there. */
+  | { type: 'insertImage'; src: string; ratio: number; width?: number; align?: ImageBlock['align']; to?: BlockPlace; inset?: { left: number; top: number } }
   /** `blockId`: that table, wherever the selection is. */
   | { type: 'table'; change: TableChange; blockId?: string }
   | { type: 'picture'; change: PictureChange }
@@ -50,9 +50,9 @@ export type EditorCommand =
   /**
    * The thing selected, or `blockId`, a paragraph or a thing up (-1) or down
    * (1), or to a place; with words selected, their paragraphs up or down.
-   * `side`: where a picture goes across the page.
+   * `side`: where a picture goes across the page; `inset`: exactly where it stands there.
    */
-  | { type: 'move'; to: 1 | -1 | BlockPlace; blockId?: string; side?: ImageBlock['align'] }
+  | { type: 'move'; to: 1 | -1 | BlockPlace; blockId?: string; side?: ImageBlock['align']; inset?: { left: number; top: number } }
   /** The sheet's size, sides, running lines and numbers: what is said of them, the rest as it was. `undefined`: the usual. */
   | { type: 'page'; page: Partial<DocumentPage> }
   /** Another document in the place of this one, its page and language with it, the caret at its start: one change, undone as any other. Refused when it would drop a block that must stay. */
@@ -227,6 +227,13 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
     case 'frame': return become(frame(context, selection, command));
     case 'move': return become(move(context, selection, command));
     case 'insertTable': case 'insertImage': {
+      if (command.type === 'insertImage' && command.to) {
+        const place = placeOf(flow, command.to);
+        if (!place) return refused('place');
+        const image = placedPicture(newPicture(document, newId(), command), { side: command.align, inset: command.inset }, pageGeometry(document.page));
+        const next = [...blocks, image];
+        return done(placeBlock({ ...flow, blocks: next }, blocks.length, place, newId) ?? next, chosen(image), 'insert');
+      }
       const inTable = isInCell(selection) || isCellSelection(selection);
       if (command.type === 'insertImage' && inTable) return become(putPicture(context, selection, command));
       if (inTable) return refused('place');

@@ -807,7 +807,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const onDeskDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
     const on = sheet.current;
     // Only the margins at the top and the foot are looked at: nothing is written there, a table going on included.
-    if (!readOnly && shapes.editShape && event.target instanceof Element && event.target.closest('.ne-frame, [data-picture]')) { shapes.editShape(); return; }
+    if (!readOnly && shapes.editShape && event.target instanceof Element && event.target.closest('.ne-frame, .ne-shape-box, [data-picture]')) { shapes.editShape(); return; }
     if (readOnly || !pages || !on || !(event.target instanceof Element) || event.target.closest('input, button, .ne-handles, .ne-ruler')) return;
     const box = on.getBoundingClientRect();
     if (event.clientX < box.left || event.clientX > box.right) return;

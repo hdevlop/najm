@@ -288,6 +288,10 @@
 .najm-editor :is(td,th):is([data-selected],[data-found]){outline-offset:-2px}
 .najm-editor [data-selected]{background-color:color-mix(in srgb,var(--ne-accent,#2563eb) 18%,transparent)}
 .najm-editor [data-selected] img{opacity:.75}
+/* A picture's frame is its own, not its whole line's. */
+.najm-editor .ne-image[data-selected]{outline:none;background:none}
+.najm-editor .ne-image[data-selected] .ne-frame{outline:2px solid var(--ne-accent,#2563eb);outline-offset:1px}
+.najm-editor .ne-image[data-selected] img{opacity:1}
 .najm-editor .ne-sheet[data-selecting] ::selection{background:transparent}
 .najm-editor .ne-sheet:focus{outline:none}
 /* Where the keyboard is then, and what is said of it: not seen. */
@@ -387,6 +391,23 @@
 .najm-editor .ne-handle-column{width:7px;height:18px;cursor:col-resize}
 .najm-editor .ne-handle-row{width:18px;height:7px;cursor:row-resize}
 @media (pointer:coarse){.najm-editor .ne-handle::before{inset:-14px}}
+/* A drawn shape in hand: its frame turns with it, and the shape is seen as it becomes. */
+.najm-editor :is(.ne-shape-box,.ne-shape-live,.ne-shape-box>span)[hidden]{display:none}
+.najm-editor .ne-shape-live{position:absolute;z-index:1;pointer-events:none;transform:translate(-50%,-50%);opacity:.85}
+.najm-editor .ne-shape-box{position:absolute;z-index:1;box-sizing:border-box;outline:1px solid var(--ne-accent,#2563eb);cursor:move;touch-action:none}
+.najm-editor .ne-shape-box[data-line=true]{outline:none}
+.najm-editor .ne-desk:has(>.ne-shape-box:not([hidden])) .ne-image[data-selected] .ne-frame,.najm-editor .ne-desk:has(>.ne-shape-box:not([hidden])) img[data-selected]{outline:none}
+.najm-editor .ne-shape-box>span{position:absolute;left:50%;top:50%;width:11px;height:11px;box-sizing:border-box;margin:-5.5px;border:1.5px solid var(--ne-accent,#2563eb);border-radius:50%;background:var(--ne-paper,#fff);touch-action:none}
+.najm-editor .ne-shape-box>span::before{content:"";position:absolute;inset:-4px;border-radius:50%}
+.najm-editor .ne-shape-box>span:is(:hover,:active){background:var(--ne-accent,#2563eb)}
+.najm-editor .ne-shape-box>:is([data-grip=nw],[data-grip=w],[data-grip=sw],[data-grip=start]){left:0}
+.najm-editor .ne-shape-box>:is([data-grip=ne],[data-grip=e],[data-grip=se],[data-grip=end]){left:100%}
+.najm-editor .ne-shape-box>:is([data-grip=nw],[data-grip=n],[data-grip=ne]){top:0}
+.najm-editor .ne-shape-box>:is([data-grip=sw],[data-grip=s],[data-grip=se]){top:100%}
+.najm-editor .ne-shape-box>:is([data-grip=start],[data-grip=end]){cursor:crosshair}
+.najm-editor .ne-shape-box>[data-grip=turn]{top:-24px;cursor:grab;background:var(--ne-accent,#2563eb)}
+.najm-editor .ne-shape-box>[data-grip=turn]::after{content:"";position:absolute;left:50%;top:100%;height:14px;border-left:1px solid var(--ne-accent,#2563eb);pointer-events:none}
+@media (pointer:coarse){.najm-editor .ne-shape-box>span{width:16px;height:16px;margin:-8px}.najm-editor .ne-shape-box>span::before{inset:-10px}}
 .najm-editor .ne-drop{position:absolute;z-index:1;height:3px;border-radius:2px;background:var(--ne-accent,#2563eb);pointer-events:none;transform:translateY(-50%)}
 .najm-editor .ne-drop[data-side]::before{content:"";position:absolute;bottom:0;width:30%;height:10px;border-radius:2px 2px 0 0;background:inherit}
 .najm-editor .ne-drop[data-side=left]::before{left:0}
@@ -436,7 +457,7 @@
 .najm-editor .ne-invalid{margin:0;padding:16px;border:1px solid #b91c1c;border-radius:6px;color:#b91c1c}
 
 @media print{
-.najm-editor :is(.ne-toolbar,.ne-ribbon,.ne-find,.ne-notice,.ne-gap,.ne-holder,.ne-handle,.ne-drop){display:none}
+.najm-editor :is(.ne-toolbar,.ne-ribbon,.ne-find,.ne-notice,.ne-gap,.ne-holder,.ne-handle,.ne-drop,.ne-shape-box,.ne-shape-live){display:none}
 .najm-editor .ne-desk{padding:0;background:none}
 /* Each sheet a page of paper, and what is taller than one goes on to the next instead of being cut. */
 .najm-editor .ne-pages{display:block}

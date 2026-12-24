@@ -25,8 +25,8 @@ export const ImageView = memo(function ImageView({ block: { id, src, width, rati
   const [across, down] = [100 - left - right, 100 - top - bottom];
   const wide = `min(${width}%, var(--ne-picture-height, 9999in) * ${ratio})`;
   return (
-    <div className="ne-image" data-block={id} data-wrap={wrap && align} style={{ ...(wrap ? { width: wide } : inset !== undefined ? { textAlign: 'left', textIndent: `${Math.min(100 - width, inset.left)}%`, paddingTop: `${inset.top}mm` } : { textAlign: align }), marginTop: shift?.push }}>
-      <span className="ne-frame" style={{ width: wrap ? '100%' : wide, aspectRatio: ratio }}>
+    <div className="ne-image" data-block={id} data-wrap={wrap && align} style={{ ...(wrap ? { width: wide } : inset !== undefined ? { textAlign: 'left', paddingTop: `${inset.top}mm` } : { textAlign: align }), marginTop: shift?.push }}>
+      <span className="ne-frame" style={{ width: wrap ? '100%' : wide, aspectRatio: ratio, ...(inset && !wrap ? { marginLeft: `${Math.max(0, Math.min(100 - width, inset.left))}%` } : {}) }}>
         <Picture src={src} host={host} words={words} style={{ width: `${10_000 / across}%`, height: `${10_000 / down}%`, left: `${(-100 * left) / across}%`, top: `${(-100 * top) / down}%` }} />
       </span>
     </div>

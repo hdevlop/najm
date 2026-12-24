@@ -384,8 +384,8 @@ export function pictureTools({ picture }: EditorState, commands: EditorCommands,
   if (!picture) return null;
   const button = (label: string, icon: ReactNode, run: () => void, { pressed, enabled = true }: { pressed?: boolean; enabled?: boolean } = {}): ToolItem => ({ kind: 'button', label, icon, run, pressed, enabled });
   const turn = (change: PictureChange) => () => { commands.run({ type: 'picture', change }); };
-  const { align, cell, wrap, canWrap, below } = picture;
-  const side = (value: typeof align, label: string) => button(label, ICONS[value], turn({ align: value }), { pressed: align === value });
+  const { align, cell, wrap, canWrap, below, free } = picture;
+  const side = (value: typeof align, label: string) => button(label, ICONS[value], turn({ align: value }), { pressed: !free && align === value });
   return {
     smaller: button(m.pictureSmaller, '−', turn({ step: -1 })),
     width: { kind: 'output', label: m.picture, text: cell ? `${picture.width} mm` : `${Math.round(picture.width)} %` } satisfies ToolItem as ToolItem,

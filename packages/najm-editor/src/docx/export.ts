@@ -120,7 +120,11 @@ class DocumentWriter {
       const next = blocks[index + 1];
       const beside = block.wrap && next?.kind === 'text' && !next.layout?.some((layout) => layout.index === 0 && layout.pageBreak) ? next : undefined;
       const picture = this.picture(block);
-      if (beside && picture) { this.text(beside, starts[++index], picture); this.notes.push({ kind: 'wrappedPicture', near: beside.paragraphs.join(' '), blockId: block.id }); } else if (picture) this.writer.paragraph({ runs: [picture], rtl: false, align: block.align, line: 'single', after: CELL_MM / POINT_MM });
+      if (beside && picture) { this.text(beside, starts[++index], picture); this.notes.push({ kind: 'wrappedPicture', near: beside.paragraphs.join(' '), blockId: block.id }); } else if (picture) this.writer.paragraph({
+        runs: [picture], rtl: false, align: block.inset ? 'left' : block.align, line: 'single', after: CELL_MM / POINT_MM,
+        // Where it stands freely: Word's indent, in its twips, and the room over it.
+        ...(block.inset ? { indent: Math.round((block.inset.left / 100) * this.room.textWidth * (1440 / 25.4)), before: block.inset.top / POINT_MM } : {}),
+      });
     }
     return index;
   }

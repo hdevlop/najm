@@ -2096,6 +2096,116 @@ await check('shape gallery: draw, format, undo, reopen and exchange a drawing wi
   await page.keyboard.press('Escape');
 });
 
+await check('a drawn shape is framed as large as it is, pulled, turned and put where it is let go', async () => {
+  const { drawingOf } = await import('../../src/document/drawing');
+  const near = (a: number, b: number, by: number, said: string) => assert.ok(Math.abs(a - b) <= by, `${said}: ${a}, ${b}`);
+  for (const [language, locale] of [['fr', 'en'], ['ar', 'ar']] as const) {
+    const before = doc([text('p', [language === 'ar' ? 'الرياضيات' : 'Exercice 1'])], { language });
+    await show({ a: { value: before, locale, ribbon: true, ruler: true, view: 'pages', layout: 'fill', height: 980 } });
+    await focus('p', 2);
+    const draw = async (kind: string, from: [number, number], to: [number, number]) => {
+      await ribbon().getByRole('tab').nth(1).click();
+      await page.locator('#a .ne-panel .ne-shape-picker>button').first().click();
+      await page.locator(`#a .ne-gallery [data-kind=${kind}]`).last().click();
+      const sheet = (await page.locator('#a .ne-sheet').boundingBox())!;
+      await carry({ x: sheet.x + from[0], y: sheet.y + from[1] }, { x: sheet.x + to[0], y: sheet.y + to[1] });
+      await settled();
+      return sheet;
+    };
+    const shown = async () => { await settled(); return (await page.locator('#a .ne-sheet .ne-frame').last().boundingBox())!; };
+    const shape = async () => (await valueOf()).blocks.findLast((item) => item.kind === 'image') as ImageBlock;
+    const grip = async (name: string) => (await centre(`.ne-shape-box>[data-grip=${name}]`));
+
+    // Where it was drawn, on the blank under the words.
+    const sheet = await draw('down', [250, 300], [400, 420]);
+    let box = await shown();
+    near(box.x - sheet.x, 250, 4, 'its left'); near(box.y - sheet.y, 300, 4, 'its top'); near(box.width, 150, 6, 'its width');
+    const frame = (await centre('.ne-shape-box')).box;
+    near(frame.x, box.x, 1.5, 'the frame begins with it'); near(frame.width, box.width, 1.5, 'and is as wide');
+    assert.deepEqual([await page.locator('#a .ne-handle-size').isVisible(), await page.locator('#a .ne-handle-move').isVisible()], [false, false]);
+    if (process.env.SHAPE_SHOTS) await page.screenshot({ path: `${process.env.SHAPE_SHOTS}/frame-${language}.png` });
+
+    // One side alone, the one across from it held; then a corner, the proportions kept with Shift.
+    const east = await grip('e');
+    await carry(east, { x: east.x + 80, y: east.y });
+    let next = await shown();
+    near(next.width, box.width + 80, 6, 'wider'); near(next.height, box.height, 4, 'as tall'); near(next.x, box.x, 2, 'its left held');
+    const west = await grip('w');
+    await carry(west, { x: west.x - 40, y: west.y });
+    near((await shown()).x + (await shown()).width, next.x + next.width, 2, 'its right held');
+    next = await shown();
+    const north = await grip('n');
+    await carry(north, { x: north.x, y: north.y - 50 });
+    near((await shown()).y, next.y - 50, 4, 'its top goes up'); near((await shown()).y + (await shown()).height, next.y + next.height, 5, 'its foot held');
+    next = await shown();
+    const corner = await grip('se');
+    await page.keyboard.down('Shift');
+    await carry(corner, { x: corner.x + 60, y: corner.y + 5 });
+    await page.keyboard.up('Shift');
+    near((await shown()).width / (await shown()).height, next.width / next.height, 0.04, 'the same proportions');
+
+    // Carried by itself to anywhere on the blank, and to the middle when it is close.
+    next = await shown();
+    const middle = { x: next.x + next.width / 2, y: next.y + next.height / 2 };
+    await carry(middle, { x: middle.x - 60, y: middle.y + 200 });
+    near((await shown()).x, next.x - 60, 3, 'goes across'); near((await shown()).y, next.y + 200, 4, 'and down');
+    assert.equal((await placeOf()).operations.at(-1), 'move');
+    await page.keyboard.press('Control+z');
+    near((await shown()).y, next.y, 1.5, 'one step to undo');
+    await page.keyboard.press('Control+y');
+
+    const turn = await grip('turn');
+    const about = await shown();
+    await carry(turn, { x: about.x + about.width / 2 + 200, y: about.y + about.height / 2 + 2 });
+    assert.equal(drawingOf((await shape()).src)!.angle, 90);
+    near((await shown()).width, about.height, 8, 'turned, at the same scale');
+    near((await shown()).x + (await shown()).width / 2, about.x + about.width / 2, 5, 'about its middle');
+
+    // Over the words: between them, a line showing where; Escape gives it up.
+    const was = await valueOf();
+    const from = await shown();
+    const words = (await field('p').boundingBox())!;
+    const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+    const over = { x: start.x, y: words.y - 4 + from.height / 2 };
+    await carry(start, over, 'held');
+    assert.equal(await page.locator('#a .ne-drop').isVisible(), true);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.deepEqual(await valueOf(), was);
+    await carry(start, over);
+    assert.deepEqual((await valueOf()).blocks.map((item) => item.kind), ['image', 'text']);
+    assert.equal((await shape()).inset?.top ?? 0, 0);
+    await page.keyboard.press('Delete');
+    assert.deepEqual((await valueOf()).blocks, before.blocks);
+  }
+});
+
+await check('a drawn line is pulled by its two ends, and a shape in a cell by its frame', async () => {
+  const { drawingOf } = await import('../../src/document/drawing');
+  await show({ a: { value: doc([text('p', ['Un'])]), ribbon: true, view: 'pages', layout: 'fill', height: 980 } });
+  await focus('p', 2);
+  await ribbon().getByRole('tab', { name: 'Insert' }).click();
+  await tool('Shapes').click();
+  await page.locator('#a .ne-gallery [data-kind=arrow]').click();
+  const sheet = (await page.locator('#a .ne-sheet').boundingBox())!;
+  await carry({ x: sheet.x + 200, y: sheet.y + 300 }, { x: sheet.x + 400, y: sheet.y + 300 });
+  assert.equal(await page.locator('#a .ne-shape-box>span:visible').count(), 2);
+  const [start, end] = [await centre('.ne-shape-box>[data-grip=start]'), await centre('.ne-shape-box>[data-grip=end]')];
+  await carry(end, { x: start.x + 150, y: start.y + 150 });
+  const image = (await valueOf()).blocks.find((item) => item.kind === 'image') as ImageBlock;
+  const line = drawingOf(image.src)!;
+  assert.ok(Math.abs(line.angle - 45) <= 2 && Math.abs(line.width - 212) < 12, JSON.stringify(line));
+  const held = await centre('.ne-shape-box>[data-grip=start]');
+  assert.ok(Math.abs(held.x - start.x) < 6 && Math.abs(held.y - start.y) < 6, JSON.stringify([start, held]));
+
+  await show({ a: { value: doc([{ ...table, rows: [['a', 'b'], ['c', 'd']], pictures: [{ row: 0, column: 0, src: image.src, ratio: image.ratio, width: 30 }] } as Block, text('p', ['Un'])]), ribbon: true } });
+  await page.locator('#a .ne-sheet [data-cell="0:0"] img').click();
+  const last = await centre('.ne-shape-box>[data-grip=end]');
+  await carry(last, { x: last.x - 30, y: last.y - 30 });
+  const { pictures } = await grid();
+  assert.ok(pictures![0].width < 28, `${pictures![0].width}`);
+});
+
 await check('shape gallery: keyboard, recent shapes, locked drawing and cancelling a text box', async () => {
   const before = doc([text('p', ['Type here'])]);
   await show({ a: { value: before, ribbon: true } });

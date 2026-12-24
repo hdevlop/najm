@@ -3,6 +3,8 @@ import type { PictureState } from '../commands/objects';
 import { drawing, drawingOf, type Drawing, type Kind } from '../document/drawing';
 import { caretAt, flowOf, type DocumentSelection } from '../document/selection';
 import { PX_MM } from '../page/sheet';
+import { landingOf, type Landing } from './drag';
+import { widthAfter } from './shapeGrips';
 import { pointAt } from './sheet';
 import type { EditorSession } from './session';
 import type { EditorMessages } from './messages';
@@ -10,9 +12,10 @@ import { ShapeDialog, shapeWords, type DrawAction } from './ShapeTools';
 import { bounds, openLine, paths, shapeImage, straight } from './shapePaths';
 
 type Mode = { kind: Kind; locked: boolean };
-type Placement = { at: DocumentSelection; align: 'left' | 'center' | 'right' };
+/** At the caret, or where it was drawn on the page. */
+type Placement = { at: DocumentSelection; align: 'left' | 'center' | 'right'; landing?: Landing };
 type Edit = { shape: Drawing; place?: Placement; at: DocumentSelection };
-type Drag = { id: number; x: number; y: number; at: DocumentSelection };
+type Drag = { id: number; x: number; y: number; at: DocumentSelection; cell: boolean };
 
 export function useDrawing(session: EditorSession, sheet: RefObject<HTMLElement | null>, locale: string, m: EditorMessages, readOnly: boolean, picture?: PictureState | null) {
   const [mode, arm] = useState<Mode | null>(null);
@@ -29,8 +32,10 @@ export function useDrawing(session: EditorSession, sheet: RefObject<HTMLElement 
   };
   const cancel = () => { stop(); session.focus(); };
   const place = (s: Drawing, where: Placement) => {
-    const image = shapeImage(s);
-    const done = session.run({ type: 'insertImage', ...image, width: bounds(s).width / PX_MM, align: where.align }, where.at);
+    const image = { type: 'insertImage' as const, ...shapeImage(s), width: bounds(s).width / PX_MM };
+    // Where it was drawn; where a host keeps that place for its own, the next nearest one.
+    const drawn = where.landing?.places.map(({ side, ...place }) => ({ ...image, align: side, ...place })).find((command) => session.result(command, where.at).status === 'done');
+    const done = session.run(drawn ?? { ...image, align: where.align }, where.at);
     if (done) remember((was) => [s.kind, ...was.filter((kind) => kind !== s.kind)].slice(0, 9));
     return done;
   };
@@ -51,7 +56,9 @@ export function useDrawing(session: EditorSession, sheet: RefObject<HTMLElement 
   const save = (shape: Drawing) => {
     if (!editing) return;
     if (!editing.place && existing && JSON.stringify(existing) === JSON.stringify(shape)) { cancel(); return; }
-    const ok = editing.place ? place(shape, editing.place) : session.run({ type: 'picture', change: { replace: shapeImage(shape) } }, editing.at);
+    const block = session.document.blocks.find((item) => item.id === picture?.blockId);
+    const stood = block?.kind === 'image' ? block.inset : undefined;
+    const ok = editing.place ? place(shape, editing.place) : session.run({ type: 'picture', change: { replace: { ...shapeImage(shape), ...(existing && picture ? { width: widthAfter(picture.width, existing, shape) } : {}), ...(stood ? { inset: stood } : {}) } } }, editing.at);
     if (ok) { edit(null); session.focus(); }
   };
   useEffect(() => {
@@ -69,10 +76,11 @@ export function useDrawing(session: EditorSession, sheet: RefObject<HTMLElement 
       e.preventDefault();
       e.stopPropagation();
       const flow = flowOf(session.document, session.options.host);
-      const hit = pointAt(on, flow, e.clientX, e.clientY)?.point;
+      const found = pointAt(on, flow, e.clientX, e.clientY);
+      const hit = found?.point;
       const index = hit ? flow.blocks.findIndex((b) => b.id === hit.blockId) : -1;
       const at = index >= 0 && hit ? caretAt(flow, { index, offset: hit.offset ?? 1 }) : session.selection ?? { before: null };
-      drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at };
+      drag.current = { id: e.pointerId, x: e.clientX, y: e.clientY, at, cell: Boolean(found?.cell) };
       on.setPointerCapture(e.pointerId);
     };
     const move = (e: PointerEvent) => {
@@ -103,8 +111,6 @@ export function useDrawing(session: EditorSession, sheet: RefObject<HTMLElement 
       };
       win.addEventListener('click', swallow, { capture: true, once: true });
       win.setTimeout(() => win.removeEventListener('click', swallow, true), 0);
-      const box = on.getBoundingClientRect();
-      const center = ((start.x + e.clientX) / 2 - box.left) / box.width;
       const shape = drawing(mode.kind);
       const dx = Math.abs(start.x - e.clientX), dy = Math.abs(start.y - e.clientY);
       if (Math.max(dx, dy) > 4) {
@@ -122,7 +128,13 @@ export function useDrawing(session: EditorSession, sheet: RefObject<HTMLElement 
           shape.height = Math.max(shape.height, Math.ceil(shape.width / 20));
         }
       }
-      insert(shape, { at: start.at, align: center < .35 ? 'left' : center > .65 ? 'right' : 'center' }, mode.locked);
+      const seen = bounds(shape);
+      const [width, height] = [seen.width * scale(), seen.height * scale()];
+      // Drawn: where it was drawn. Only clicked: from there, as in Word.
+      const [left, top] = Math.max(dx, dy) > 4
+        ? [(start.x + e.clientX - width) / 2, straight(shape.kind) ? (start.y + e.clientY - height) / 2 : Math.min(start.y, e.clientY)] : [start.x, start.y];
+      const landing = landingOf(session, on, { left, top, width, height }, null);
+      insert(shape, { at: start.at, align: landing.places[0]?.side ?? 'center', ...(start.cell ? {} : { landing }) }, mode.locked);
     };
     const escape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); cancel(); }
