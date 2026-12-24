@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.1 - 2026-12-24
 
 Documents are as in 0.4: nothing new to keep, and what a host passed before
 works as it did.
