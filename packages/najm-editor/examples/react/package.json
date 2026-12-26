@@ -3,6 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": { "build": "bun build.ts", "serve": "bun serve.ts", "types": "tsc -p tsconfig.json" },
-  "dependencies": { "najm-editor": "0.5.2", "react": "19.2.4", "react-dom": "19.2.4" },
+  "dependencies": { "najm-editor": "0.5.3", "react": "19.2.4", "react-dom": "19.2.4" },
   "devDependencies": { "@types/react": "19.2.14", "@types/react-dom": "19.2.3", "typescript": "5.9.3" }
 }

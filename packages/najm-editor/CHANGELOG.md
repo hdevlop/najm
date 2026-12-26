@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.3 - 2026-12-26
 
 - **A list's number or bullet is as large as the first words of its item,** and
   in their font, on the page, in print and in the Word file. It stayed at the
