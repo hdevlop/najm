@@ -17,4 +17,4 @@ export { redrawPicture } from './clipboard/pictures';
 export { useAutosave } from './autosave';
 export type { Autosave, SaveStatus } from './autosave';
 export { ExtensionSetupError, checkExtensions } from './extensions';
-export type { EditorExtension, ExtensionTool, ExtensionViewProps } from './extensions';
+export type { EditorExtension, ExtensionTool, ExtensionViewProps, ToolNumber } from './extensions';

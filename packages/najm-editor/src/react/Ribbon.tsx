@@ -12,10 +12,12 @@ import type { EditorState } from './session';
 import type { EditorCommands } from './Toolbar';
 
 /** A group of the ribbon: two rows of tools over its name. `fold`: put away in a menu of its own when there is no room, the first at 1. */
-export type RibbonGroup = { key: string; label: string; rows: readonly [readonly (ToolItem | null | false)[], readonly (ToolItem | null | false)[]]; fold?: number };
+export type RibbonGroup = { key: string; label: string; rows: readonly [readonly (ToolItem | null | false)[], readonly (ToolItem | null | false)[]]; fold?: number;
+  /** Two tools to a column, one over the other, the columns one under the other in both rows. */
+  columns?: true };
 type Tab = { key: string; label: string; contextual?: boolean; groups: RibbonGroup[] };
 /** The host's blocks' tools: for each regular tab, and those of the block selected. */
-export interface OwnTools { tabs: (tab: 'home' | 'insert' | 'layout' | 'review') => RibbonGroup[]; selected: { type: string; label: string; items: ToolItem[] } | null }
+export interface OwnTools { tabs: (tab: 'home' | 'insert' | 'layout' | 'review') => RibbonGroup[]; selected: { type: string; label: string; items: ToolItem[]; groups: RibbonGroup[] } | null }
 export interface RibbonHandle { fold: () => void; focusTab: () => void }
 /**
  * What the host puts on the line of the tabs, so that one line holds them all:
@@ -34,6 +36,19 @@ export interface RibbonSlots {
 const COMPACT_PX = 600;
 const wide = (item: ToolItem): ToolItem => (item.kind === 'button' ? { ...item, wide: true } : item);
 export const halves = (items: readonly ToolItem[]): RibbonGroup['rows'] => [items.slice(0, Math.ceil(items.length / 2)), items.slice(Math.ceil(items.length / 2))];
+/** A host's tools in the groups they name, in the order these are first named, two to a column; those that name none in the extension's own. */
+export function ownGroups(key: string, label: string, tools: readonly { group?: string; item: ToolItem }[]): RibbonGroup[] {
+  const named = new Map<string | undefined, ToolItem[]>();
+  for (const { group, item } of tools) named.set(group, [...(named.get(group) ?? []), item]);
+  return Array.from(named, ([group, items]): RibbonGroup => (group === undefined ? { key, label, rows: halves(items) }
+    : { key: `${key}:${group}`, label: group, columns: true, rows: [items.filter((_, index) => index % 2 === 0), items.filter((_, index) => index % 2 === 1)] }));
+}
+/** With no room for them all, the last of these is put away first; the first, and one of a single tool, never. */
+export function foldLastFirst(groups: readonly RibbonGroup[]): RibbonGroup[] {
+  const folds = (group: RibbonGroup, index: number) => index > 0 && present([...group.rows[0], ...group.rows[1]]).length > 1;
+  let fold = groups.filter(folds).length;
+  return groups.map((group, index) => (folds(group, index) ? { ...group, fold: fold-- } : group));
+}
 /** A host's action as a tool of the ribbon. */
 const actionItem = ({ label, run, enabled, icon, keys }: RibbonAction): ToolItem => ({ kind: 'button', label, run, enabled, icon, keys, wide: true });
 const present = (items: readonly (ToolItem | null | false)[]) => items.filter((item): item is ToolItem => Boolean(item));
@@ -76,7 +91,8 @@ function useFit(key: string, steps: number) {
 const usedTool = (target: Element) => {
   if (target.closest('[role=option]')) return true;
   const pressed = target.closest('button');
-  return Boolean(pressed && !pressed.hasAttribute('aria-haspopup') && !pressed.closest('.ne-combo'));
+  // A number's steps are pressed several times.
+  return Boolean(pressed && !pressed.hasAttribute('aria-haspopup') && !pressed.closest('.ne-combo, .ne-number'));
 };
 
 /** A group put away: a button, and its two rows under it until a tool is used, Escape, or a press elsewhere. */
@@ -214,7 +230,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
     ],
   } : own.selected?.items.length ? {
     key: `own:${own.selected.type}`, label: own.selected.label, contextual: true,
-    groups: [history, { key: 'own', label: own.selected.label, rows: halves(own.selected.items.map(wide)) }],
+    groups: [history, ...foldLastFirst(own.selected.groups)],
   } : null;
   if (v) {
     regular.push({
@@ -243,10 +259,21 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
 
   const [folded, setFolded] = useState(startFolded);
   const [peek, setPeek] = useState(false);
-  const fits = useFit(`${tab.key}|${m.home}|${folded}|${peek}`, Math.max(0, ...tab.groups.map((group) => group.fold ?? 0)));
+  // The block selected may have other tools than the last one, on the same tab.
+  const held = tab.contextual ? tab.groups.map((group) => `${group.key}:${present([...group.rows[0], ...group.rows[1]]).map((item) => item.label).join()}`).join() : '';
+  const fits = useFit(`${tab.key}|${m.home}|${folded}|${peek}|${held}`, Math.max(0, ...tab.groups.map((group) => group.fold ?? 0)));
   const { ref: measure } = fits;
   const setRoot = useCallback((element: HTMLDivElement | null) => { root.current = element; measure(element); }, [measure]);
   const compact = fits.width > 0 && fits.width < COMPACT_PX;
+  // With no room for every tab, the one chosen is in sight: a block's own comes last.
+  useLayoutEffect(() => {
+    const list = strip.current?.querySelector<HTMLElement>('[role=tablist]');
+    const own = list?.querySelector('[aria-selected=true]')?.getBoundingClientRect();
+    if (!list || !own || list.scrollWidth <= list.clientWidth) return;
+    const room = list.getBoundingClientRect();
+    if (own.right > room.right) list.scrollLeft += own.right - room.right;
+    else if (own.left < room.left) list.scrollLeft -= room.left - own.left;
+  }, [tab.key, fits.width, compact]);
   const shown = compact || !folded || peek;
   useImperativeHandle(handle, () => ({
     fold: () => { setFolded((now) => !now); setPeek(false); },
@@ -291,7 +318,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
   // A group of one thing as tall as both rows, as the styles' tiles: drawn across them.
   const rows = (group: RibbonGroup) => group.key === 'illustrations' ? <div className="ne-illustrations">{row(group.rows[0])}</div> : (!present(group.rows[1]).length && present(group.rows[0]).length === 1 && present(group.rows[0])[0].kind === 'tiles'
     ? <div className="ne-rows ne-span">{row(group.rows[0])}</div>
-    : <div className="ne-rows"><div>{row(group.rows[0])}</div><div>{row(group.rows[1])}</div></div>);
+    : <div className={group.columns ? 'ne-rows ne-columns' : 'ne-rows'}><div>{row(group.rows[0])}</div><div>{row(group.rows[1])}</div></div>);
   // On a phone a table's size is typed: no pointer moves over a grid.
   const forPhone = (each: Tab): Tab => ({ ...each, groups: each.groups.map((group) => ({ ...group, rows: [group.rows[0].map(phoneTool), group.rows[1].map(phoneTool)] })) });
   const phoneTool = (item: ToolItem | null | false) => (item && item.kind === 'grid' ? wide(t.tableDialog) : item);

@@ -71,6 +71,22 @@
 .najm-editor .ne-ribbon .ne-panel:not([data-compact]) button{min-width:30px;height:30px}
 .najm-editor .ne-ribbon .ne-panel:not([data-compact]) select{height:28px}
 @media (pointer:coarse){.najm-editor .ne-ribbon .ne-panel:not([data-compact]) :is(button,select){min-width:44px;height:44px}}
+/* A host's group: two tools to a column, each as wide as its column, so that they stand in line. Auto-placed by row: each next in its row. */
+.najm-editor .ne-columns{display:grid;grid-template-rows:repeat(2,minmax(30px,auto));align-items:center;gap:2px 4px}
+.najm-editor .ne-columns>div{display:contents}
+.najm-editor .ne-columns>div:first-child>*{grid-row:1}
+.najm-editor .ne-columns>div:last-child>*{grid-row:2}
+.najm-editor .ne-columns button[data-wide]{justify-content:flex-start;width:100%}
+/* A number: its name, then a step less, itself and a step more in one box. */
+.najm-editor .ne-number{display:inline-flex;flex:none;align-items:center;gap:6px;padding-inline:6px 2px;font-size:13px;white-space:nowrap}
+.najm-editor .ne-columns .ne-number{display:flex}
+.najm-editor .ne-number[data-off]>:not(.ne-number-box){opacity:.4}
+.najm-editor .ne-number-box{display:inline-flex;flex:none;align-items:stretch;margin-inline-start:auto;overflow:hidden;border:1px solid var(--ne-border,#d1d5db);border-radius:6px;background:var(--ne-field,var(--ne-paper,#fff))}
+.najm-editor .ne-number-box:focus-within{outline:2px solid var(--ne-accent,#2563eb);outline-offset:1px}
+.najm-editor .ne-number input{width:36px;margin:0;padding:0 2px;border:0;border-inline:1px solid var(--ne-border,#d1d5db);border-radius:0;background:transparent;color:inherit;font:inherit;font-variant-numeric:tabular-nums;text-align:center;outline:none}
+.najm-editor .ne-ribbon .ne-number .ne-number-box button{border:0;border-radius:0;font-size:15px;line-height:1}
+.najm-editor .ne-ribbon .ne-number .ne-number-box button:hover:enabled{background:color-mix(in srgb,currentColor 11%,transparent)}
+@media (pointer:fine){.najm-editor .ne-ribbon .ne-panel:not([data-compact]) .ne-number .ne-number-box button{min-width:24px;height:24px;padding:0}}
 .najm-editor .ne-group-name{color:var(--ne-muted,#6b7280);font-size:11px;line-height:15px;white-space:nowrap}
 /* Full-height Insert commands and their gallery. */
 .najm-editor .ne-illustrations{display:flex;align-items:stretch;gap:2px;min-height:62px}

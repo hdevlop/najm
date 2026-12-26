@@ -41,7 +41,8 @@ export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissi
   /** The bar is the host's own: one button, and a field of its own. */
   ownBar?: boolean;
   /** The host draws its boxes, and adds their tools. */
-  extended?: boolean;
+  /** The host's boxes; `grouped`: their tools in groups, a number among them. */
+  extended?: boolean | 'grouped';
   /** The words typed in a box's field are the host's, given to the ribbon (`words`): each command run on them is in `ran`. */
   hosted?: boolean;
   /** A File menu of the host's: its actions, and its recent documents and templates when said. Each one run is in `ran`. */
@@ -85,6 +86,23 @@ const BOXES: readonly EditorExtension[] = [{
     },
   ],
 }];
+
+/** The same boxes, their tools in the groups they name: `total` is a number, kept as the box's label. */
+const GROUPED: readonly EditorExtension[] = BOXES.map((box) => {
+  const size = (state: { extension: { data: unknown } | null }) => (state.extension ? Number((state.extension.data as Box).label) : null);
+  const plain = (id: string, group: string, caption?: string | null) => ({ id, label: `${id} the box`, caption, icon: <i>{id.slice(0, 1)}</i>, group, tab: 'selected' as const, run: () => { places.a.ran.push(id); } });
+  return {
+    ...box, tools: [
+      plain('Fill', 'Content'), plain('Empty', 'Content'), plain('Colour', 'Content', null),
+      {
+        id: 'size', label: 'Size of the box', caption: 'Size', group: 'Settings', tab: 'selected',
+        number: (state) => { const value = size(state); return value === null ? null : { value, min: 0, max: 20, step: 0.5, less: 'Smaller box', more: 'Larger box' }; },
+        run: (editor, { extension }, asked) => { if (extension && asked) { places.a.ran.push(asked.typed ? 'typed' : 'stepped'); editor.run({ type: 'extension', blockId: extension.blockId, data: { label: String(asked.value) } }); } },
+      },
+      plain('Options', 'Settings'), plain('Copy', 'Arrange'), plain('Move', 'Arrange'), plain('Store', 'Arrange', 'Keep'), plain('Remove', 'Box'),
+    ],
+  };
+});
 
 function Editor({ name, shown: { value: first, documentId: firstId, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, noted, extended, remount, height, fileMenu, checks, hosted, ...props } }: { name: string; shown: Shown }) {
   const [value, setValue] = useState(first);
@@ -132,7 +150,7 @@ function Editor({ name, shown: { value: first, documentId: firstId, answer = 'ke
     <section id={name} style={height ? { height } : undefined}
       onSelect={({ target }) => { if (hosted && target instanceof HTMLInputElement && target.ariaLabel === 'Box label') { field.current = target; setTyping({ ranged: target.selectionStart !== target.selectionEnd }); } }}
       onBlur={({ target, relatedTarget }) => { if (target === field.current && !inBar(relatedTarget)) setTyping(null); }}>
-      <NDocumentEditor key={remount ? documentId : undefined} {...props} ribbon={ribbon} view={view} documentId={documentId} host={host} value={value} extensions={extended ? BOXES : undefined} words={words}
+      <NDocumentEditor key={remount ? documentId : undefined} {...props} ribbon={ribbon} view={view} documentId={documentId} host={host} value={value} extensions={extended === 'grouped' ? GROUPED : extended ? BOXES : undefined} words={words}
         history={ownSteps ? {
           canUndo: steps.past.length > 0, canRedo: steps.future.length > 0,
           undo: () => { setSteps({ past: steps.past.slice(0, -1), future: [value, ...steps.future] }); setValue(steps.past.at(-1)!); },

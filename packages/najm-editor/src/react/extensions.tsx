@@ -21,20 +21,42 @@ export interface ExtensionViewProps {
   language: string;
 }
 
+/** A number a tool sets: its two buttons go a step less and a step more, and it is typed between them. */
+export interface ToolNumber {
+  value: number;
+  min: number;
+  max: number;
+  /** 1 unless said. */
+  step?: number;
+  /** What its two buttons are called, in the language of the editor's own words. */
+  less: string;
+  more: string;
+}
+
 /** A command a block of the host's adds to the editor. */
 export interface ExtensionTool {
   /** Unique in its extension. */
   id: string;
   /** Its name, in the language of the editor's own words: it is said and shown. */
   label: string;
+  /** What is written beside its icon where its name is long: the name is still said, and in its tooltip. `null`: its icon alone. */
+  caption?: string | null;
   icon?: ReactNode;
+  /**
+   * The group of its tab it stands in, by its name: groups come in the order
+   * they are first named, each in columns of two tools. None: the extension's own.
+   */
+  group?: string;
+  /** A number in place of a button. `null`: none to set now. `run` is told the one asked for. */
+  number?: (state: EditorState) => ToolNumber | null;
   /** The ribbon's tab it is on, `insert` unless said; `review`: a check of the document; `selected`: shown while its block is selected alone. */
   tab?: 'home' | 'insert' | 'layout' | 'review' | 'selected';
   /** Its keys, as `Ctrl+Shift+T` or `Alt+Shift+I`. Ctrl (⌘ on a Mac) or Alt is needed: a plain key is for typing. */
   shortcut?: string;
   enabled?: (state: EditorState) => boolean;
   pressed?: (state: EditorState) => boolean;
-  run: (editor: EditorCommands, state: EditorState) => void;
+  /** `asked`: of a `number`, the one asked for, within its bounds; `typed`: as it is typed, so that a host may take the digits of one number as one step to undo. */
+  run: (editor: EditorCommands, state: EditorState, asked?: { value: number; typed: boolean }) => void;
 }
 
 /**

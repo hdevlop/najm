@@ -46,7 +46,7 @@ import { TextField } from './TextField';
 import { Toolbar, type EditorCommands, type PrintOptions } from './Toolbar';
 import { ExtensionView, pressed, setUpExtensions, type EditorExtension, type ExtensionTool, type ExtensionViewProps } from './extensions';
 import type { ToolItem } from './items';
-import { halves, Ribbon, type OwnTools, type RibbonHandle, type RibbonSlots } from './Ribbon';
+import { ownGroups, Ribbon, type OwnTools, type RibbonHandle, type RibbonSlots } from './Ribbon';
 import { BUILT_IN_STYLES, DEFAULT_FONTS, type HomeSetup, type NamedStyle, type ViewSetup } from './items';
 import { Tools } from './Tools';
 
@@ -769,22 +769,29 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     },
   };
   /** A tool of the host's, run on what is selected now, when it says it can. */
-  function runTool(tool: ExtensionTool) {
+  function runTool(tool: ExtensionTool, asked?: Parameters<ExtensionTool['run']>[2]) {
     look();
     const now = session.state();
     if (now.readOnly || (tool.enabled && !tool.enabled(now))) return;
-    tool.run(commands, now);
+    tool.run(commands, now, asked);
+    // A number has the keyboard until it is all typed, or its steps are all pressed.
+    if (asked && root.current?.ownerDocument.activeElement?.closest('.ne-number')) session.wantsFocus = false;
   }
-  const toolItem = (tool: ExtensionTool): ToolItem => ({
-    kind: 'button', label: tool.label, icon: tool.icon, wide: true, run: () => runTool(tool), enabled: !readOnly && (tool.enabled?.(state) ?? true), pressed: tool.pressed?.(state),
-  });
+  const toolItem = (tool: ExtensionTool): ToolItem => {
+    const { label, icon, caption } = tool;
+    const enabled = !readOnly && (tool.enabled?.(state) ?? true);
+    return tool.number
+      ? { kind: 'number', label, icon, caption, number: tool.number(state), enabled, locale, commit: (value, typed) => runTool(tool, { value, typed }), back: home.back }
+      : { kind: 'button', label, icon, caption: caption ?? undefined, wide: caption !== null, run: () => runTool(tool), enabled, pressed: tool.pressed?.(state) };
+  };
+  const grouped = (tools: readonly ExtensionTool[]) => tools.map((tool) => ({ group: tool.group, item: toolItem(tool) }));
   const chosen = state.extension && setup.byType.get(state.extension.type);
+  const chosenTools = chosen && grouped((chosen.tools ?? []).filter((tool) => tool.tab === 'selected'));
   const ownTools: OwnTools = {
     tabs: (tab) => Array.from(setup.byType.values()).flatMap(({ type, label, tools = [] }) => {
-      const items = tools.filter((tool) => (tool.tab ?? 'insert') === tab).map(toolItem);
-      return items.length ? [{ key: `own:${type}`, label, rows: halves(items) }] : [];
+      return ownGroups(`own:${type}`, label, grouped(tools.filter((tool) => (tool.tab ?? 'insert') === tab)));
     }),
-    selected: chosen ? { type: chosen.type, label: chosen.label, items: (chosen.tools ?? []).filter((tool) => tool.tab === 'selected').map(toolItem) } : null,
+    selected: chosenTools && chosen ? { type: chosen.type, label: chosen.label, items: chosenTools.map(({ item }) => item), groups: ownGroups('own', chosen.label, chosenTools) } : null,
   };
   const size: CSSProperties = { ...typeOf(value, fonts), ...sheetSizes(value.page, pages?.room), ...(pages ? { minHeight: pages.height } : {}) };
   const copying = permissions?.copy === false ? { onCopyCapture: refuse, onCutCapture: refuse, onDragStartCapture: refuse } : {};

@@ -492,6 +492,13 @@ In the repository, `apps/playground` shows an invoice at `/editor/invoice`.
   is selected. With the small bar they
   are at its end, and those of `selected` at the bottom. `enabled` and `pressed`
   read the editor's state; `state.extension` is the block selected, if any.
+  Several stand in named groups when each says its `group`: the groups come in
+  the order they are first named, two tools to a column, and the last ones are
+  put away first where there is no room. `caption` writes a shorter name beside
+  the icon (`null`: the icon alone); the whole one is still said, in the tooltip,
+  and written in a phone's sheet. `number(state)` gives a number to set in place
+  of a button, `{ value, min, max, step, less, more }`: `run` is then told the
+  one `asked` for, by a step or as it is `typed`.
 - **Keys** need Ctrl or Alt. A type given twice, a type with no definition in
   `host.extensions`, a tool given twice, and keys already the editor's or
   another tool's throw an `ExtensionSetupError` that lists them all, before

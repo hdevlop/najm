@@ -1,9 +1,29 @@
 import { describe, expect, it } from 'bun:test';
 import { ExtensionSetupError, checkExtensions, parseKeys, pressed, setUpExtensions, type EditorExtension } from '../src/react/extensions';
+import { foldLastFirst, ownGroups } from '../src/react/Ribbon';
+import type { ToolItem } from '../src/react/items';
 import { host } from './letter';
 
 const tool = (id: string, shortcut?: string) => ({ id, label: id, run: () => {}, ...(shortcut ? { shortcut } : {}) });
 const total = (tools: EditorExtension['tools']): EditorExtension => ({ type: 'invoice.total', label: 'Total', tools });
+
+describe('the groups of a host’s tools', () => {
+  const item = (label: string): ToolItem => ({ kind: 'button', label, run: () => {} });
+  const names = (groups: ReturnType<typeof ownGroups>) => groups.map(({ label, rows }) => [label, ...rows.map((row) => row.map((each) => each && each.label).join())]);
+
+  it('are in the order first named, down each column; tools that name none are the extension’s', () => {
+    expect(names(ownGroups('own', 'Total', ['a', 'b', 'c'].map((label) => ({ item: item(label) }))))).toEqual([['Total', 'a,b', 'c']]);
+    const groups = ownGroups('own', 'Total', [{ group: 'Add', item: item('a') }, { item: item('b') }, { group: 'Add', item: item('c') }, { group: 'Add', item: item('d') }]);
+    expect(names(groups)).toEqual([['Add', 'a,d', 'c'], ['Total', 'b', '']]);
+    expect(new Set(groups.map(({ key }) => key)).size).toBe(2);
+    expect(ownGroups('own', 'Total', [])).toEqual([]);
+  });
+
+  it('are put away from the last, never the first or one of a single tool', () => {
+    const of = (name: string, count: number) => Array.from({ length: count }, (_, index) => ({ group: name, item: item(`${name}${index}`) }));
+    expect(foldLastFirst(ownGroups('own', 'Total', [...of('one', 3), ...of('two', 2), ...of('three', 1), ...of('four', 2)])).map(({ fold }) => fold)).toEqual([undefined, 2, undefined, 1]);
+  });
+});
 
 describe('the extensions an editor is given', () => {
   it('reads keys as an event says them', () => {

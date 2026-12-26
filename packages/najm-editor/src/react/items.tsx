@@ -6,7 +6,7 @@ import { isGapSelection, isTextSelection } from '../document/selection';
 import { DEFAULT_MARGINS, HIGHLIGHTS, paragraphIndents, type EditorDocument, type DocumentPage, type LineSpacing, type PageMargins, type ParagraphLayout } from '../document/model';
 import { SIZES, sameSize } from './PageDialog';
 import { heldStyle, PT_STEPS, toggledOn, type ParagraphStyle, type Toggle } from '../text/edit';
-import { ChoiceButton, ComboField, GridButton, MenuButton, PaletteButton, type ChoiceProps, type ComboProps, type GridProps, type MenuProps, type PaletteProps } from './controls';
+import { ChoiceButton, ComboField, GridButton, MenuButton, NumberField, PaletteButton, type ChoiceProps, type ComboProps, type GridProps, type MenuProps, type NumberProps, type PaletteProps } from './controls';
 import { ICONS } from './icons';
 import { SHADES, TEXT_COLORS, type EditorMessages } from './messages';
 import { fontFamily, type FontStacks } from './TextContent';
@@ -20,6 +20,7 @@ export type ToolItem =
   | { kind: 'button'; label: string; caption?: string; icon?: ReactNode; run: () => void; pressed?: boolean; enabled?: boolean; wide?: boolean; keys?: string; why?: string; mirror?: boolean }
   | ({ kind: 'combo' } & ComboProps)
   | ({ kind: 'palette' } & PaletteProps)
+  | ({ kind: 'number' } & NumberProps)
   | ({ kind: 'menu' } & MenuProps)
   /** A table's size, chosen on a grid. */
   | ({ kind: 'grid' } & GridProps)
@@ -36,6 +37,7 @@ export function ToolControl({ item }: { item: ToolItem }) {
   if (item.kind === 'output') return <output aria-label={item.label}>{item.text}</output>;
   if (item.kind === 'combo') return <ComboField {...item} />;
   if (item.kind === 'palette') return <PaletteButton {...item} />;
+  if (item.kind === 'number') return <NumberField {...item} />;
   if (item.kind === 'menu') return <MenuButton {...item} />;
   if (item.kind === 'grid') return <GridButton {...item} />;
   if (item.kind === 'choices') return <ChoiceButton {...item} />;

@@ -4168,6 +4168,73 @@ await check('a block of the host’s: drawn by it, changed as one step, with its
   assert.equal(new Set(blocks.map((item) => item.id)).size, blocks.length);
 });
 
+await check('the host’s tools stand in the groups they name, two to a column, a number set by steps or as it is typed', async () => {
+  const labelOf = async () => ((await block('box')) as unknown as { data: Box }).data.label;
+  const ran = () => page.evaluate(() => window.page.places.a.ran.splice(0));
+  await show({ a: { value: boxes('2'), ribbon: true, extended: 'grouped', locale: 'fr' } });
+  await page.locator('#a .ne-sheet .box-view').click({ position: { x: 2, y: 2 } });
+  await ribbon().getByRole('tab', { name: 'Box', selected: true, exact: true }).waitFor();
+  assert.deepEqual(await ribbon().locator('.ne-group-name').allInnerTexts(), ['Historique', 'Content', 'Settings', 'Arrange', 'Box']);
+  // In line: the tools of a column start at one place, those of a row at one height.
+  const places = await ribbon().locator('.ne-group[aria-label=Content] button, .ne-group[aria-label=Arrange] button').evaluateAll((all) => Object.fromEntries(all.map((item) => { const box = item.getBoundingClientRect(); return [item.getAttribute('aria-label')!.split(' ')[0], [Math.round(box.left), Math.round(box.top), Math.round(box.width)]]; })));
+  for (const [upper, lower] of [['Fill', 'Empty'], ['Copy', 'Move']]) assert.deepEqual([places[upper][0], places[upper][2]], [places[lower][0], places[lower][2]], `${upper} over ${lower}`);
+  assert.ok(places.Fill[1] < places.Empty[1] && places.Colour[1] === places.Fill[1] && places.Colour[0] > places.Fill[0] && places.Store[1] === places.Copy[1]);
+  // The short name is written, the whole one said and in the tooltip; an icon alone says it too.
+  const store = tool('Store the box');
+  assert.deepEqual([await store.innerText(), await store.getAttribute('title'), await tool('Colour the box').innerText()], ['S\nKeep', 'Store the box', 'C']);
+  // A step each, to its bounds; the buttons keep the box selected.
+  const size = ribbon().getByRole('spinbutton', { name: 'Size of the box', exact: true });
+  await tool('Larger box').click();
+  assert.deepEqual([await labelOf(), await size.inputValue(), await ran()], ['2.5', '2,5', ['stepped']]);
+  // Typed, it is set at once, with a comma or a point, within its bounds; what is no number changes nothing.
+  await size.fill('7,5');
+  assert.deepEqual([await labelOf(), await ran()], ['7.5', ['typed']]);
+  await size.fill('');
+  await size.pressSequentially('x');
+  assert.equal(await labelOf(), '7.5');
+  await size.fill('99');
+  assert.equal(await labelOf(), '20');
+  assert.ok(await tool('Larger box').isDisabled());
+  // The keyboard stays in it while its digits are typed.
+  await size.fill('');
+  await page.keyboard.type('12');
+  assert.deepEqual([await labelOf(), await active()], ['12', 'Size of the box']);
+  // Escape: as it was before it was typed, and the keyboard goes back to the page.
+  await size.press('Escape');
+  assert.deepEqual([await labelOf(), await size.inputValue(), await page.evaluate(() => Boolean(document.activeElement!.closest('.ne-toolbar')))], ['2.5', '2,5', false]);
+  await size.focus();
+  await size.press('ArrowDown');
+  assert.equal(await labelOf(), '2');
+  // Typed, then a click elsewhere on the page: it stays with the box it was typed for.
+  await size.fill('4');
+  await field('p').click();
+  assert.equal(await labelOf(), '4');
+  // Narrower, the last groups are put away first, never the first one or one of a single tool.
+  await page.locator('#a .ne-sheet .box-view').click({ position: { x: 2, y: 2 } });
+  await ribbon().getByRole('tab', { name: 'Box', selected: true, exact: true }).waitFor();
+  await page.setViewportSize({ width: 680, height: 900 });
+  await page.waitForFunction(() => document.querySelectorAll('#a .ne-group[data-folded]').length > 0);
+  const folded = ribbon().locator('.ne-group[data-folded] > button');
+  assert.equal((await folded.last().innerText()).trim(), 'Arrange');
+  assert.ok(!(await folded.allInnerTexts()).some((name) => ['Content', 'Box'].includes(name.trim())));
+  // Its tab, the last one, is in sight where the tabs have no room for all their names.
+  const seen = await ribbon().locator('[role=tablist]').evaluate((list) => { list.style.maxWidth = '200px'; window.dispatchEvent(new Event('resize')); return list.scrollWidth > list.clientWidth; });
+  assert.ok(seen);
+  await ribbon().getByRole('tab', { name: 'Accueil', exact: true }).click();
+  await ribbon().getByRole('tab', { name: 'Box', exact: true }).click();
+  assert.ok(await ribbon().locator('[role=tablist]').evaluate((list) => list.querySelector('[aria-selected=true]')!.getBoundingClientRect().right <= list.getBoundingClientRect().right + 1), 'the tab chosen is in sight');
+  // On a phone they are at the foot in the same order, and by their whole names in the sheet.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const dock = page.locator('#a .ne-dock');
+  await dock.waitFor();
+  assert.equal(await dock.locator('.ne-dock-tools button').first().getAttribute('aria-label'), 'Fill the box');
+  assert.ok(await dock.locator('.ne-dock-tools').evaluate((row) => row.scrollWidth <= row.clientWidth + 1), 'the row fits');
+  await dock.locator('.ne-more').click();
+  assert.deepEqual([await dock.locator('h3').allInnerTexts(), (await dock.locator('.ne-drawer').getByRole('button', { name: 'Store the box', exact: true }).innerText()).endsWith('Store the box')], [['Content', 'Settings', 'Arrange', 'Box'], true]);
+  await dock.locator('.ne-drawer').getByRole('button', { name: 'Larger box', exact: true }).click();
+  assert.equal(await labelOf(), '4.5');
+});
+
 type Box = { label: string };
 await check('a block of the host’s is read, printed and previewed as drawn, and kept when it cannot be', async () => {
   await show({ a: { value: boxes(), extended: true, readOnly: true }, b: { value: boxes(), extended: true } });

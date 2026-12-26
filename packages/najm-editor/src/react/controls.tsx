@@ -1,4 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
+import { languageOf } from '../document/direction';
+import type { ToolNumber } from './extensions';
 import { ICONS } from './icons';
 
 /**
@@ -153,6 +155,74 @@ export function ComboField({ label, value, state, hint, options, filter = false,
           </div>
         </Floating>
       )}
+    </span>
+  );
+}
+
+export interface NumberProps {
+  label: string;
+  /** Written before it in place of its name; `null`: nothing. */
+  caption?: string | null;
+  icon?: ReactNode;
+  /** Null: none to set now. */
+  number: ToolNumber | null;
+  /** A number within its bounds. `typed`: as it is typed, its digits one after the other. */
+  commit: (value: number, typed: boolean) => void;
+  /** The words have the keyboard again. */
+  back: () => void;
+  locale: string;
+  enabled?: boolean;
+}
+
+/**
+ * A number between a step less and a step more. It is set as it is typed, 2,5
+ * and 2.5 alike: what is chosen next on the page takes nothing from it. Enter
+ * gives the words the keyboard again; so does Escape, the number as it was
+ * before it was typed.
+ */
+export function NumberField({ label, caption, icon, number, commit, back, locale, enabled = true }: NumberProps) {
+  const id = useId();
+  const [draft, setDraft] = useState<string | null>(null);
+  const before = useRef<number | null>(null);
+  const on = enabled && number !== null;
+  const { value, min, max, step = 1, less, more } = number ?? { value: 0, min: 0, max: 0, less: label, more: label };
+  const shown = number ? new Intl.NumberFormat(`${languageOf(locale)}-u-nu-latn`, { maximumFractionDigits: 2, useGrouping: false }).format(value) : '';
+  const ask = (next: number, typed: boolean) => {
+    const within = Math.min(max, Math.max(min, Math.round(next * 100) / 100));
+    if (within !== value) commit(within, typed);
+  };
+  const go = (by: 1 | -1) => { setDraft(null); before.current = null; ask(value + by * step, false); };
+  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      go(event.key === 'ArrowUp' ? 1 : -1);
+    } else if (event.key === 'Enter' || event.key === 'Escape') {
+      event.preventDefault();
+      if (event.key === 'Escape' && before.current !== null) ask(before.current, true);
+      setDraft(null);
+      back();
+    }
+  };
+  const stepper = (name: string, sign: string, by: 1 | -1, can: boolean) => (
+    <button type="button" aria-label={name} title={name} disabled={!on || !can} onMouseDown={(event) => event.preventDefault()} onClick={() => go(by)}><span aria-hidden="true">{sign}</span></button>
+  );
+  return (
+    <span className="ne-number" role="group" aria-label={label} title={caption === undefined ? undefined : label} data-off={on ? undefined : ''}>
+      {icon}
+      {caption !== null && <label htmlFor={id}>{caption ?? label}</label>}
+      <span className="ne-number-box">
+        {stepper(less, '−', -1, value > min)}
+        <input id={id} type="text" inputMode="decimal" role="spinbutton" aria-label={label} aria-valuenow={number ? value : undefined} aria-valuemin={min} aria-valuemax={max} disabled={!on}
+          autoComplete="off" dir="ltr" value={draft ?? shown}
+          onFocus={({ currentTarget }) => { before.current = value; currentTarget.select(); }} onBlur={() => { setDraft(null); before.current = null; }} onKeyDown={onKeyDown}
+          onChange={({ target }) => {
+            setDraft(target.value);
+            const typed = target.value.trim().replace(/[,\u066b]/u, '.');
+            if (/^\d+(?:\.\d*)?$/u.test(typed)) ask(Number(typed), true);
+          }} />
+        {stepper(more, '+', 1, value < max)}
+      </span>
     </span>
   );
 }

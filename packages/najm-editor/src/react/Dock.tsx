@@ -6,11 +6,15 @@ import type { EditorMessages } from './messages';
 import type { EditorState } from './session';
 
 type Item = ToolItem | null | false;
-type Group = { key: string; label: string; rows: readonly [readonly Item[], readonly Item[]] };
+type Group = { key: string; label: string; rows: readonly [readonly Item[], readonly Item[]]; columns?: true };
 export type DockTab = { key: string; label: string; groups: readonly Group[] };
 type Sheet = { kind: 'more'; section: 'text' | 'paragraph' | 'page' } | { kind: 'insert' };
 
 const present = (items: readonly Item[]) => items.filter((item): item is ToolItem => Boolean(item));
+/** A group's tools in their order: down each column where it has some, else along its rows. */
+const inOrder = ({ rows: [upper, lower], columns }: Group) => present(columns ? upper.flatMap((item, index) => [item, lower[index] ?? null]) : [...upper, ...lower]);
+/** In the sheet, where nothing shows a tooltip, a host's tool is written by its whole name. */
+const named = (item: ToolItem): ToolItem => (item.kind === 'button' ? { ...item, wide: true, caption: undefined } : item);
 /** A finger's width: what each tool of the bar takes, with its gap. */
 const TOUCH = 48;
 
@@ -94,14 +98,18 @@ export function Dock({ id, tabs, tab, choose, t, m, state, insert }: {
   const aligns = [t.alignLeft, t.alignCenter, t.alignRight, t.justify];
   const lists = [t.bullets, t.numbers];
   // Each takes a finger's width at least; what has no room goes to More, the least used first.
-  const fitting = `${width}|${tab.key}`;
+  // Measured again when a host's block has other tools than the last one, on the same tab.
+  const own = home ? [] : tab.groups.filter((group) => group.key !== 'history').flatMap(inOrder);
+  const fitting = `${width}|${tab.key}|${own.map((item) => item.label).join()}`;
   const less = dropped.for === fitting ? dropped.count : 0;
-  const room = Math.max(3, Math.floor((width - 16) / TOUCH) - 1 - less);
+  // A host's own may be wide, its words or a number in it: fewer then.
+  const least = home ? 3 : 1;
+  const room = Math.max(least, Math.floor((width - 16) / TOUCH) - 1 - less);
   useLayoutEffect(() => {
     const row = tools.current;
     // The row may fit while a word in one of its buttons does not: that one goes to More too.
     const cut = row && Array.from(row.querySelectorAll('button'), (button) => button.scrollWidth > button.clientWidth + 1).some(Boolean);
-    if (row && width && room > 3 && (row.scrollWidth > row.clientWidth + 1 || cut)) setDropped({ for: fitting, count: less + 1 });
+    if (row && width && room > least && (row.scrollWidth > row.clientWidth + 1 || cut)) setDropped({ for: fitting, count: less + 1 });
   });
   const first: ReactNode[] = home
     ? [
@@ -110,8 +118,7 @@ export function Dock({ id, tabs, tab, choose, t, m, state, insert }: {
       <Choice key="align" label={m.alignment} items={aligns} shown={pressed(aligns)} />,
       <Choice key="lists" label={m.lists} items={lists} shown={pressed(lists)} />,
     ].filter(Boolean).slice(0, room)
-    : tab.groups.filter((group) => group.key !== 'history').flatMap((group) => [...present(group.rows[0]), ...present(group.rows[1])])
-      .slice(0, room).map((item, index) => <ToolControl key={index} item={item} />);
+    : own.slice(0, room).map((item, index) => <ToolControl key={index} item={item} />);
 
   const words = state.hosted ? !state.hosted.ranged : isTextSelection(state.selection) && state.selection.start === state.selection.end;
   const section = (key: 'text' | 'paragraph' | 'page', label: string) => (
@@ -120,7 +127,7 @@ export function Dock({ id, tabs, tab, choose, t, m, state, insert }: {
   const lines = (rows: readonly (readonly Item[])[]) => rows.map((row, index) => (present(row).length ? <div key={index} className="ne-line">{present(row).map((item, at) => <ToolControl key={at} item={item} />)}</div> : null));
   // Under a heading each, unless one alone, named already by the sheet.
   const groups = (of: DockTab) => of.groups.filter((group) => group.key !== 'history').map((group, _, all) => (
-    <section key={group.key} aria-label={group.label}>{all.length > 1 && <h3>{group.label}</h3>}{lines([group.rows[0], group.rows[1]])}</section>
+    <section key={group.key} aria-label={group.label}>{all.length > 1 && <h3>{group.label}</h3>}{lines(group.columns ? [inOrder(group).map(named)] : group.rows)}</section>
   ));
   let body: ReactNode = null;
   let scope: string | null = null;
@@ -138,16 +145,16 @@ export function Dock({ id, tabs, tab, choose, t, m, state, insert }: {
       body = lines([[t.pageSetup], [t.portrait, t.landscape], [t.pageBreak]]);
     }
   }
-  const named = sheet?.kind === 'insert' ? m.insert : home ? m.more : `${m.more} · ${tab.label}`;
+  const title = sheet?.kind === 'insert' ? m.insert : home ? m.more : `${m.more} · ${tab.label}`;
 
   return (
     <div ref={root} className="ne-dock">
       {sheet && (
-        <div className="ne-drawer ne-toolbar" role="dialog" aria-label={named}>
+        <div className="ne-drawer ne-toolbar" role="dialog" aria-label={title}>
           <div className="ne-drawer-head">
             {sheet.kind === 'more' && home
               ? <div role="tablist" aria-label={m.more}>{section('text', m.textSection)}{section('paragraph', m.paragraphSection)}{section('page', m.pageSection)}</div>
-              : <strong>{named}</strong>}
+              : <strong>{title}</strong>}
             <button type="button" className="ne-close" aria-label={m.close} title={m.close} onMouseDown={(event) => event.preventDefault()} onClick={() => setSheet(null)}>{ICONS.close}</button>
           </div>
           {scope && <p className="ne-scope" data-whole={sheet.kind === 'more' && sheet.section === 'page' ? '' : undefined}>{scope}</p>}
