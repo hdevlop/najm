@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.5.2 - 2026-12-26
+
+- **A host's tools in named groups.** An `ExtensionTool` may say its `group`:
+  the tab of a block of the host's was one group of all its tools, cut in two
+  rows wherever the half fell. Its groups now come in the order they are named,
+  two tools to a column, in line, and fold from the last where there is no room.
+- **Shorter names:** `caption` is what is written beside a tool's icon, `null`
+  for the icon alone. The whole name is still said, and in the tooltip.
+- **A number to set:** `number` makes a tool a step less, the number, typed as
+  well, and a step more, in place of two buttons that do not say what it is.
+  `run` has a third argument, the one asked for. A host that gives none of
+  these three sees no change.
+- A tab with other tools for another block is measured again: its groups are put
+  away, or back, for the tools it has now, and a phone's row holds as many as fit.
+- Where the tabs have no room for all their names, the one chosen is in sight.
+
 ## 0.5.1 - 2026-12-24
 
 - **A drawn shape is held as in Word.** Its frame is as large as the shape, not
