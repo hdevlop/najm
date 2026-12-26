@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A list's number or bullet is as large as the first words of its item,** and
+  in their font, on the page, in print and in the Word file. It stayed at the
+  document's usual size beside words set larger. Its room is the same as before,
+  so no word and no page moves.
+
 ## 0.5.2 - 2026-12-26
 
 - **A host's tools in named groups.** An `ExtensionTool` may say its `group`:

@@ -4553,6 +4553,39 @@ await check('writing and the A4 pages: in one long block, the paragraph read sta
   }
 });
 
+await check('an item’s number is as large as its first words, in their font, in the same room: no word moves; in cells, in Arabic, in the preview and in print', async () => {
+  const words = ['Seize points', 'Usuel', 'عنصر بالعربية', 'Petit', 'Grand pas'];
+  const layout = words.map((_, index) => ({ index, list: index === 1 ? 'bullet' as const : 'number' as const }));
+  const at = (index: number) => { const start = words.slice(0, index).join('\n').length + (index ? 1 : 0); return { start, end: start + words[index].length }; };
+  const runs = [{ ...at(0), pt: 16, font: 'Courier New' }, { ...at(2), pt: 20 }, { ...at(3), pt: 7 }, { ...at(4), size: 'xlarge' as const }];
+  const grid: TableBlock = { id: 'g', kind: 'table', header: false, align: ['left'], rows: [['Case']], formats: [{ row: 0, column: 0, runs: [{ start: 0, end: 4, pt: 16 }], layout: [{ index: 0, list: 'number' }] }] };
+  const markers = (root: string) => page.evaluate((within) => Array.from(document.querySelectorAll<HTMLElement>(within + ' [data-marker]'), (item) => {
+    const [own, mark] = [getComputedStyle(item), getComputedStyle(item, '::before')];
+    return { size: parseFloat(mark.fontSize), font: mark.fontFamily.split(',')[0].replaceAll('"', ''), text: parseFloat(own.fontSize), width: parseFloat(mark.width), room: parseFloat(own.paddingInlineStart) };
+  }), root);
+  const sized = doc([text('p', words, { layout, runs }), grid]);
+  await show({ a: { value: sized } });
+  const drawn = await markers('#a .ne-sheet');
+  const px = (pt: number) => (pt * 4) / 3;
+  const near = (value: number, wanted: number, what: string) => assert.ok(Math.abs(value - wanted) < 0.1, `${what}: ${value} for ${wanted}`);
+  assert.equal(drawn.length, 6);
+  near(drawn[0].size, px(16), 'as its words');
+  assert.equal(drawn[0].font, 'Courier New');
+  near(drawn[1].size, drawn[1].text, 'the text’s own');
+  near(drawn[2].size, px(20), 'Arabic');
+  near(drawn[3].size, drawn[3].text, 'never less than the text');
+  assert.ok(drawn[4].size > drawn[4].text * 1.2, 'a step larger');
+  near(drawn[5].size, px(16), 'in a cell');
+  // The room it has is the text's, not its own: it ends before the words, whatever its size.
+  for (const [index, { width, text: own, room }] of drawn.entries()) { near(width, own * (index === 5 ? 1.4 : 2.25), 'its room'); near(room, own * (index === 5 ? 1.9 : 2.8), 'its words’ place'); }
+  // On its words' line: the same foot as a letter of theirs.
+  const shot = await page.locator('#a .ne-sheet [data-block=p]').first().screenshot();
+  if (process.env.MARK_SHOTS) await Bun.write(`${process.env.MARK_SHOTS}/marks.png`, shot);
+  await paged();
+  await showPages(sized);
+  assert.deepEqual(await markers('.ne-pages'), drawn);
+});
+
 await check('indent lengths: on the paragraph’s sides in either direction, the first line apart, a list’s marker moved, in cells; the same pages written, read and printed; one command one undo step; pasted from Word as said', async () => {
   const long = 'Une ligne de devoir assez longue pour aller à la ligne plusieurs fois sur la page, avec des mots et encore des mots. '.repeat(2).trim();
   const arabic = 'هذا سطر طويل من الواجب يمتد على عدة أسطر في الصفحة مع كلمات كثيرة وكلمات أخرى أيضا. '.repeat(2).trim();

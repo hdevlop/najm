@@ -287,11 +287,14 @@
 .najm-editor [data-paragraph]{position:relative;min-height:1lh}
 /* The first line's indent is the paragraph's: what is set inside its words (a fraction, a root) keeps none. */
 .najm-editor [data-paragraph] *{text-indent:0}
-.najm-editor [data-list]{padding-inline-start:2.8em}
-.najm-editor [data-marker]::before{content:attr(data-marker);position:absolute;inset-inline-start:var(--ne-first,0);width:2.25em;text-align:end;font-variant-numeric:tabular-nums;user-select:none}
+/* An item's number is as large as its first words, never less than the text (its line would drop below it). The room it has is
+   the paragraph's, whatever its size: `--ne-em` is measured there. A longer number goes out to the margin, not over the words. */
+@property --ne-em{syntax:'<length>';inherits:true;initial-value:0px}
+.najm-editor [data-list]{--ne-em:1em;padding-inline-start:2.8em}
+.najm-editor [data-marker]::before{content:attr(data-marker);position:absolute;inset-inline-start:var(--ne-first,0);width:calc(2.25*var(--ne-em));display:flex;justify-content:flex-end;white-space:nowrap;font-size:max(1em,var(--ne-mark-size,1em));font-family:var(--ne-mark-font,inherit);font-variant-numeric:tabular-nums;user-select:none}
 /* Set to the middle or the far side, a list's number goes with its words. */
 .najm-editor :is([data-list][data-align=center],[data-list][data-align=right]:dir(ltr),[data-list][data-align=left]:dir(rtl)){padding-inline-start:0}
-.najm-editor :is([data-list][data-align=center],[data-list][data-align=right]:dir(ltr),[data-list][data-align=left]:dir(rtl))::before{position:static;width:auto;margin-inline-end:.5em}
+.najm-editor :is([data-list][data-align=center],[data-list][data-align=right]:dir(ltr),[data-list][data-align=left]:dir(rtl))::before{position:static;display:inline;width:auto;margin-inline-end:.5em}
 .najm-editor [data-page-break]{clear:both}
 .najm-editor .ne-sheet[data-view=flow] [data-page-break]{margin-top:1.6em;border-top:1px dashed var(--ne-accent,#2563eb)}
 .najm-editor .ne-sheet[data-view=flow] [data-page-break]::after{content:attr(data-page-break);position:absolute;top:-1.5em;inset-inline-start:0;color:var(--ne-accent,#2563eb);font:11px/1.4 system-ui,sans-serif;user-select:none}
@@ -370,7 +373,7 @@
 .najm-editor .ne-cell[data-bare]{position:absolute;inset:auto 1.5mm 1.5mm}
 .najm-editor .ne-table th{background:#f1f5f9;font-weight:700}
 .najm-editor .ne-table [data-list]{padding-inline-start:1.9em}
-.najm-editor .ne-table [data-marker]::before{width:1.4em}
+.najm-editor .ne-table [data-marker]::before{width:calc(1.4*var(--ne-em))}
 .najm-editor .ne-table table[data-borders=outside]{border:1px solid #475569}
 .najm-editor .ne-table table:is([data-borders=outside],[data-borders=none]) :is(td,th){border:0}
 .najm-editor .ne-table table[data-borders=rows] :is(td,th){border-inline:0}

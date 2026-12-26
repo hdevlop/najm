@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { HIGHLIGHT_CSS, SIZE_SCALE, indentCss, lineHeightOf } from '../clipboard/look';
 import { wayOf } from '../document/direction';
 import type { Json, TextBlock, TextRun } from '../document/model';
@@ -101,6 +101,8 @@ export function TextContent({ content, part, turns, listFrom = 0, blockId, pageB
     const tabbed = paragraph.includes('\t');
     const bars = layout.tabs?.filter((stop) => stop.kind === 'bar') ?? [];
     const indentStart = paragraphIndents(layout).start;
+    // An item's number or bullet is as large as its first words, and in their font, as in Word.
+    const first = layout.list && begins && paragraph ? textPieces(content, { start, end: start + 1 })[0] : undefined;
     const mark = begins && blockId !== undefined && layout.annotations ? paragraphMark?.(layout.annotations, { blockId, index }) : undefined;
     return (
       <div key={index} ref={tabbed ? (element) => layTabsOf(element) : undefined} data-tabs={tabbed ? writeStops(stopsOf(layout)) : undefined} data-paragraph={from} data-marker={!begins ? undefined : number ? `${number}.` : layout.list ? '•' : undefined} data-list={layout.list} data-align={layout.align} data-note={mark || undefined}
@@ -112,6 +114,7 @@ export function TextContent({ content, part, turns, listFrom = 0, blockId, pageB
           ...indentCss(begins ? layout : { ...layout, firstLine: undefined }),
           marginBlockStart: turn ? `${turn.push}px` : layout.before && begins ? `${layout.before}pt` : undefined, marginBlockEnd: layout.after && ends ? `${layout.after}pt` : undefined,
           position: bars.length ? 'relative' : undefined,
+          ...(first && markerCss(first, fonts)),
         }}>
         {/* Word's bar tabs: a line down the paragraph at each, from the writing room's start. First, so no tab counts them among the words after it. */}
         {bars.map((bar) => <span key={`b${bar.at}`} className="ne-tab-bar" contentEditable={false} aria-hidden="true" style={{ insetInlineStart: `${bar.at - indentStart}pt` }} />)}
@@ -139,6 +142,12 @@ const runStyle = (run: TextRun, fonts?: FontStacks) => {
     ...(run.script ? { position: 'relative' as const, top: SCRIPT_SHIFT[run.script], lineHeight: 0 } : {}),
   } as const;
 };
+
+/** The size and font of an item's marker (styles.css), where its first words say theirs. */
+const markerCss = ({ pt, size, font }: TextRun, fonts?: FontStacks) => ({
+  ...(pt ? { '--ne-mark-size': `${pt}pt` } : size ? { '--ne-mark-size': `${SIZE_SCALE[size]}em` } : {}),
+  ...(font ? { '--ne-mark-font': fontFamily(font, fonts) } : {}),
+}) as CSSProperties;
 
 const hasFraction = (tokens: readonly MathToken[]): boolean => tokens.some((token) => token.kind === 'fraction' || (token.kind === 'root' && hasFraction(token.radicand.inner)));
 

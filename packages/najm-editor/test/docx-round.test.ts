@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { strFromU8, unzipSync } from 'fflate';
 import { DocxError, exportDocx, importDocx } from '../src/docx';
 import { checkDocument } from '../src/document/check';
 import { createDocument } from '../src/document/document';
@@ -20,6 +21,17 @@ describe('a document written to Word and read back', () => {
       expect(checkDocument(document)).toEqual([]);
       expect((await importDocx((await exportDocx(document)).bytes)).document.page.margins).toEqual(margins);
     }
+  });
+
+  it('writes an item’s number as large as its first words, in their font', async () => {
+    const document = french(text(['Seize', 'Usuel'], { runs: [{ start: 0, end: 5, pt: 16, font: 'Calibri', bold: true, underline: true }], layout: [{ index: 0, list: 'number' }, { index: 1, list: 'number' }] }));
+    const { bytes } = await exportDocx(document);
+    const xml = strFromU8(unzipSync(bytes)['word/document.xml']);
+    const marks = Array.from(xml.matchAll(/<w:pPr>(?:(?!<\/w:pPr>).)*<w:numPr>(?:(?!<\/w:pPr>).)*<\/w:pPr>/gu), ([props]) => props);
+    expect(marks).toHaveLength(2);
+    expect(marks[0]).toEndWith('<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:pPr>');
+    expect(marks[1]).not.toContain('<w:rPr>');
+    expect((await importDocx(bytes)).document.blocks).toMatchObject([{ paragraphs: ['Seize', 'Usuel'], layout: [{ index: 0, list: 'number' }, { index: 1, list: 'number' }] }]);
   });
 
   it('keeps indents dragged on the ruler, in a French and an Arabic paragraph, to the twentieth of a point', async () => {
