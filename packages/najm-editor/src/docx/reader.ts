@@ -2,7 +2,7 @@ import { LINE_HEIGHT, WORD_LINE, spacingOfHeight } from '../clipboard/look';
 import { KEPT_TAG } from './extensions';
 import { RTL_LETTER } from '../document/direction';
 import type { DocumentLimits } from '../document/host';
-import { INDENT_MOST_PT, MOST_TABS, indentFields, type ImageCrop, type ParagraphLayout, type PictureBorder, type TabStop, type TableBlock } from '../document/model';
+import { INDENT_MOST_PT, MOST_TABS, indentFields, type ImageCrop, type ParagraphLayout, type PictureBorder, type TabStop, type TableBlock, type TableLine, type TableLook } from '../document/model';
 
 const TAB_KIND: Readonly<Record<string, TabStop['kind']>> = { left: 'start', start: 'start', center: 'center', right: 'end', end: 'end', decimal: 'decimal', bar: 'bar' };
 const TAB_LEADER: Readonly<Record<string, TabStop['leader']>> = { dot: 'dot', hyphen: 'hyphen', underscore: 'underscore', heavy: 'underscore', middleDot: 'middleDot' };
@@ -25,14 +25,15 @@ function tabStops(tabs: readonly WordTab[] | undefined): TabStop[] | undefined {
 import { EXPONENT, joinMath, scriptCharacters } from '../math/write';
 import { yearsAsShown } from '../math/years';
 import { TABLE_SIZE, normalWidths } from '../text/grid';
+import { cellSides, describeLook, linesAt, type DrawnLook } from '../text/lines';
 import { DocxError, excerpt, type DocxNoticeKind, type Steps } from './common';
 import { besideOf, borderOf, drawnBoxes, floatSide, footOf, pictureRows, placeOf, styleLength, type DrawnBox, type Sheet, type Side } from './drawings';
 import { lineBounds, straightLine, type Segment } from './line';
-import { cutLines, joinTables, layoutMerges, visualRows, type CellSegment, type InnerTable, type Layout, type OuterCell, type PlacedBox } from './layout';
+import { cutLines, joinTables, layoutMerges, visualRows, type CellSegment, type InnerTable, type Layout, type LayoutCell, type OuterCell, type PlacedBox } from './layout';
 import { equationRuns, equationText, symbolCharacter } from './math';
 import { isQuarter, turnedSides, type Turn } from '../document/plain';
 import {
-  EMU_MM, OWN, drawnLine, fillOf, formatNumber, given, mergedPara, mmOf, namedSize, outlined, paraProps, runProps, styleChain, type Lists, type NumberRef, type ParaProps, type RunProps, type Styles, type WordTab,
+  CELL_MM, EMU_MM, LINE_COLOR, OWN, cellMargins, drawnLine, lineOf, fillOf, formatNumber, given, mergedPara, mmOf, namedSize, outlined, paraProps, runProps, styleChain, type Lists, type NumberRef, type ParaProps, type RunProps, type Styles, type WordTab,
 } from './styles';
 import { NOTHING, all, amount, child, elements, find, onOff, ownText, val, type XmlNode } from './xml';
 
@@ -53,7 +54,7 @@ export type Paragraph = {
 /** One of the file's pictures, by number, its width in millimetres and its width over its height as shown, when known. */
 type Shown = { picture: number; width: number | null; ratio: number | null; crop?: ImageCrop };
 export type CellPictureItem = Shown & { row: number; column: number; align?: Side; below?: true };
-export type TableEntry = Pick<TableBlock, 'align' | 'header' | 'placement' | 'widths' | 'heights' | 'merges' | 'borders' | 'shading'> & {
+export type TableEntry = Pick<TableBlock, 'align' | 'header' | 'placement' | 'widths' | 'heights' | 'merges' | 'borders' | 'shading' | 'look' | 'cellLooks'> & {
   type: 'table';
   /** The paragraphs of each cell. */
   cells: Paragraph[][][];
@@ -225,6 +226,9 @@ function cellSegments(group: readonly (Paragraph | PictureEntry)[], own = false)
   });
 }
 
+/** Where a cell's words stand in its height. */
+const uprightOf = (tcPr: XmlNode | undefined) => ({ center: 'middle', both: 'middle', bottom: 'bottom' } as const)[val(child(tcPr, 'w:vAlign')) ?? ''] ?? 'top';
+
 /** The entry a table inside a cell was read as, for when it cannot be joined to the one around it. */
 const entryOf = new WeakMap<InnerTable<Cell>, TableEntry>();
 /** A table read inside a cell, as a layout of its cells: each once, a merged one whole. `turned` says it runs from the right until the table around it is known. */
@@ -234,6 +238,7 @@ function innerTable(entry: TableEntry): InnerTable<Cell> {
   const covered = new Set(merges.flatMap((merge) => Array.from({ length: merge.rows * merge.columns }, (_, index) => key(merge.row + Math.floor(index / merge.columns), merge.column + (index % merge.columns))).slice(1)));
   const merged = new Map(merges.map((merge) => [key(merge.row, merge.column), merge]));
   const fills = new Map(shading.map((item) => [key(item.row, item.column), item.color]));
+  const uprights = new Map(entry.cellLooks?.map((item) => [key(item.row, item.column), item.vertical]));
   const cells = entry.cells.flatMap((row, at) => row.flatMap((lines, column) => {
     if (covered.has(key(at, column))) return [];
     const merge = merged.get(key(at, column));
@@ -241,7 +246,8 @@ function innerTable(entry: TableEntry): InnerTable<Cell> {
     const own = pictures.filter((item) => item.row === at && item.column === column).map(({ row: _row, column: _column, ...picture }) => ({ align: align[column], ...picture }));
     const words = lines.find(worded);
     const content: Cell = { lines, pictures: own, align: words ? cellSide(words) : own[0]?.align };
-    return [{ row: at, column, rows: merge?.rows ?? 1, columns: merge?.columns ?? 1, content, ...(fill ? { fill } : {}) }];
+    return [{ row: at, column, rows: merge?.rows ?? 1, columns: merge?.columns ?? 1, content, ...(fill ? { fill } : {}),
+      lines: cellSides({ ...entry, rows: entry.cells }, { row: at, column }), vertical: uprights.get(key(at, column)) ?? entry.look?.vertical ?? 'top' }];
   }));
   const table: InnerTable<Cell> = {
     cells, rows: entry.cells.length, widths: entry.widths ?? align.map(() => 100 / align.length), heights: entry.heights ?? entry.cells.map(() => null),
@@ -480,6 +486,25 @@ export class DocumentReader {
   // ---- Tables ---------------------------------------------------------------
 
   /** The lines a table draws, its own or its style's, the nearest winning; undefined: every one, or not said. */
+  /** What a table, or its style, says of its lines and of its cells' room. */
+  private saidOf(tblPr: XmlNode | undefined, part: 'borders' | 'margins') {
+    const chain = styleChain(this.options.styles, val(child(tblPr, 'w:tblStyle')));
+    return [...chain.map((style) => style[part]), child(tblPr, part === 'borders' ? 'w:tblBorders' : 'w:tblCellMar')];
+  }
+
+  /** The line at each side of a cell: its own, said or refused, else its table's. `last`: the lowest of those joined under it. */
+  private sidesOf({ row, column, rows, columns }: Omit<LayoutCell<Cell>, 'content'>, { tall, wide, said, first, last }: { tall: number; wide: number; said: (XmlNode | undefined)[]; first?: XmlNode; last?: XmlNode }) {
+    /** Its own word for a side, else its table's: the one around it, or the one between its cells. */
+    const of = (tcPr: XmlNode | undefined, names: string[], inside?: string) => {
+      const around = said.map((node) => elements(node).find((item) => (inside ? item.name === inside : names.includes(item.name)))).findLast((item) => item !== undefined);
+      return lineOf(elements(child(tcPr, 'w:tcBorders')).find((item) => names.includes(item.name)) ?? around);
+    };
+    return {
+      top: of(first, ['w:top'], row ? 'w:insideH' : undefined), bottom: of(last, ['w:bottom'], row + rows < tall ? 'w:insideH' : undefined),
+      start: of(first, ['w:left', 'w:start'], column ? 'w:insideV' : undefined), end: of(first, ['w:right', 'w:end'], column + columns < wide ? 'w:insideV' : undefined),
+    };
+  }
+
   private borders(tblPr: XmlNode | undefined): TableBlock['borders'] {
     const said = [...styleChain(this.options.styles, val(child(tblPr, 'w:tblStyle'))).map((style) => style.borders), child(tblPr, 'w:tblBorders')].filter((node) => node !== undefined);
     // A table that says nothing of its lines has none.
@@ -534,8 +559,7 @@ export class DocumentReader {
     const padding = mmOf(Number(child(margins, 'w:top')?.attrs['w:w']) || 0);
     const color = child(child(props, 'w:tblBorders'), 'w:top')?.attrs['w:color']?.toLowerCase() ?? '';
     if (position) this.floats.set(entry, entry.heights?.reduce<number>((total, h) => total + (h ?? 6), 0) ?? 6);
-    const middle = all(node, 'w:vAlign').some(align => val(align) === 'center');
-    entry.placement = { left, width, padding: Math.min(10, Math.max(0, padding)), ...(middle ? { middle: true } : {}),
+    entry.placement = { left, width, padding: Math.min(10, Math.max(0, padding)),
       ...(/^[a-f0-9]{6}$/u.test(color) ? { color } : {}) };
 
     // A pair of logos flanking a centred title. Give the anchored logo its own column.
@@ -570,7 +594,7 @@ export class DocumentReader {
     const heights: (number | null)[] = [];
     /** The last cell read that begins at a column and covers so many. */
     const above = new Map<string, OuterCell<Cell>>();
-    let cellLines = false;
+    const ends = new Map<OuterCell<Cell>, { first?: XmlNode; last?: XmlNode }>();
     let header = false;
     let width = 0;
     rows.forEach((row, index) => {
@@ -589,14 +613,14 @@ export class DocumentReader {
         read.take();
         const key = `${column}:${span}`;
         const over = below ? above.get(key) : undefined;
-        if (over && over.row + over.rows === index) over.rows += 1;
+        if (over && over.row + over.rows === index) { over.rows += 1; ends.get(over)!.last = tcPr; }
         else {
           const fill = fillOf(child(tcPr, 'w:shd'));
-          const cell: OuterCell<Cell> = { row: index, column, rows: 1, columns: span, segments: below ? [] : read.segments, ...(fill ? { fill } : {}) };
+          const cell: OuterCell<Cell> = { row: index, column, rows: 1, columns: span, segments: below ? [] : read.segments, ...(fill ? { fill } : {}), vertical: uprightOf(tcPr) };
           cells.push(cell);
+          ends.set(cell, { first: tcPr, last: tcPr });
           above.set(key, cell);
         }
-        if (elements(child(tcPr, 'w:tcBorders')).some(drawnLine)) cellLines = true;
         column += span;
       }
       width = Math.max(width, Math.min(MOST_COLUMNS, column + (amount(val(child(trPr, 'w:gridAfter')), 0, MOST_COLUMNS) ?? 0)));
@@ -605,7 +629,9 @@ export class DocumentReader {
     if (!width) return;
     const own = this.notes.slice(noted);
     const added = this.entries.length;
-    this.put(node, { cells, heights, width, borders: cellLines ? undefined : this.borders(tblPr) }, { rightToLeft: onOff(child(tblPr, 'w:bidiVisual')) === true, header, near });
+    const said = this.saidOf(tblPr, 'borders');
+    for (const cell of cells) cell.lines = this.sidesOf(cell, { tall: rows.length, wide: width, said, ...ends.get(cell) });
+    this.put(node, { cells, heights, width, borders: this.borders(tblPr), padding: cellMargins(this.saidOf(tblPr, 'margins')) }, { rightToLeft: onOff(child(tblPr, 'w:bidiVisual')) === true, header, near });
     // What a cell left out with no words of its own beside it is placed by the table.
     const placed = this.entries[added];
     if (header && placed?.type === 'table') this.explicitHeaders.add(placed);
@@ -616,12 +642,12 @@ export class DocumentReader {
     }
   }
 
-  private put(node: XmlNode, { cells, heights, width, borders }: { cells: OuterCell<Cell>[]; heights: (number | null)[]; width: number; borders: TableBlock['borders'] }, placing: Placing) {
+  private put(node: XmlNode, { cells, heights, width, borders, padding }: { cells: OuterCell<Cell>[]; heights: (number | null)[]; width: number; borders: TableBlock['borders']; padding: Layout<Cell>['padding'] }, placing: Placing) {
     const { near, rightToLeft } = placing;
     const grid = elements(child(node, 'w:tblGrid')).filter((item) => item.name === 'w:gridCol').map((item) => Number(item.attrs['w:w']));
     const widths = grid.length === width && grid.every((value) => value > 0) ? grid : Array<number>(width).fill(1);
     const total = widths.reduce((sum, value) => sum + value, 0);
-    const outer = { cells, rows: heights.length, widths: widths.map((value) => (value / total) * 100), heights, ...(borders ? { borders } : {}) };
+    const outer = { cells, rows: heights.length, widths: widths.map((value) => (value / total) * 100), heights, padding, ...(borders ? { borders } : {}) };
     if (cells.every((cell) => cell.segments.length <= 1 && !cell.segments.some((segment) => 'table' in segment))) {
       const layout = { ...outer, cells: cells.map(({ segments: [segment], ...cell }) => ({ ...cell, content: segment && 'content' in segment ? segment.content : NO_CELL })) };
       if (!this.place(layout, placing)) this.asLines(layout, near);
@@ -653,7 +679,8 @@ export class DocumentReader {
     // A frame Word draws: by its own lines, or its table's. With none, the cell only holds the words together.
     const drawn = elements(child(tcPr, 'w:tcBorders')).some(drawnLine) || this.borders(tblPr) !== 'none';
     const fill = fillOf(child(tcPr, 'w:shd'));
-    if ((drawn || fill) && this.framed(cell, { fill, height: rowHeight(child(row, 'w:trPr')), ...(drawn ? {} : { borders: 'none' }), style })) return;
+    if ((drawn || fill) && this.framed(cell, { fill, height: rowHeight(child(row, 'w:trPr')), style, vertical: uprightOf(tcPr), padding: cellMargins(this.saidOf(tblPr, 'margins')),
+      lines: this.sidesOf({ row: 0, column: 0, rows: 1, columns: 1 }, { tall: 1, wide: 1, said: this.saidOf(tblPr, 'borders'), first: tcPr, last: tcPr }) })) return;
     const start = this.entries.length;
     this.body(cell);
     const first = this.entries.slice(start).find((entry): entry is Paragraph => isParagraph(entry) && worded(entry));
@@ -661,7 +688,7 @@ export class DocumentReader {
   }
 
   /** A text in a frame as a table of one column; false, nothing read, when it is a whole page's or a cell cannot hold it. */
-  private framed(cell: XmlNode, { fill, height = null, borders, style }: { fill?: string; height?: number | null; borders?: 'none'; style?: ParaStyle }) {
+  private framed(cell: XmlNode, { fill, height = null, style, lines: sides, vertical, padding }: { fill?: string; height?: number | null; style?: ParaStyle } & Pick<LayoutCell<Cell>, 'lines' | 'vertical'> & Pick<Layout<Cell>, 'padding'>) {
     const read = this.readCell(cell, style);
     const { segments } = read;
     const text = segmentsText(segments);
@@ -669,7 +696,7 @@ export class DocumentReader {
     // A picture alone is kept as large as it is, not as small as a cell's. An empty frame is one to write in, when it has a height.
     if (!text && (segments.length ? !segments.every((segment) => 'content' in segment && !segment.content.pictures.length) : height === null)) return false;
     if (lines > FRAME_LINES || read.entries.some((entry) => isParagraph(entry) && entry.layout.pageBreak)) return false;
-    const outer = { cells: [{ row: 0, column: 0, rows: 1, columns: 1, segments, ...(fill ? { fill } : {}) }], rows: 1, widths: [100], heights: [segments.length > 1 ? null : height], ...(borders ? { borders } : {}) };
+    const outer = { cells: [{ row: 0, column: 0, rows: 1, columns: 1, segments, ...(fill ? { fill } : {}), lines: sides, vertical }], rows: 1, widths: [100], heights: [segments.length > 1 ? null : height], padding };
     const joined = joinTables<Cell>(outer, NO_CELL, this.options.limits);
     if (!joined) return false;
     this.breakHere();
@@ -701,7 +728,7 @@ export class DocumentReader {
       const at = cell.row;
       const added = pieces.length - 1;
       cells = cells.flatMap((item) => (item === cell ? pieces.map((piece, index) => ({
-        ...item, row: at + index, content: { ...item.content, lines: piece, pictures: pictures.filter((picture) => (picture.below ? index === added : index === 0)) },
+        ...item, row: at + index, ...(item.lines ? { lines: linesAt(item.lines, { top: index === 0, bottom: index === added }) } : {}), content: { ...item.content, lines: piece, pictures: pictures.filter((picture) => (picture.below ? index === added : index === 0)) },
       })) : [item.row > at ? { ...item, row: item.row + added } : item]));
       rows += added;
       next += added;
@@ -735,16 +762,30 @@ export class DocumentReader {
     const header = named && !merges.some((merge) => merge.row === 0 && merge.rows > 1);
     const align = this.columnSides(cells, width, header);
     const normal = width > 1 && layout.widths.some((value) => Math.abs(value - 100 / width) > (this.own ? 0.06 : 1)) ? normalWidths(layout.widths) : undefined;
+    const { outside, inside, vertical, cellLooks, ...lined } = cells.every((cell) => cell.lines) ? describeLook(cells, rows, width) : { borders } as DrawnLook;
+    // Around one cell, « outside » and « all » are the same lines: the file says which it was.
+    borders = lined.borders ?? (cells.length === 1 && borders === 'outside' ? borders : undefined);
+    const look = this.lookOf({ outside, inside, vertical, padding: layout.padding });
     const shading = cells.flatMap(({ row, column, fill }) => (fill ? [{ row, column, color: fill }] : [])).sort(inOrder);
     const pictures = cells.flatMap(({ row, column, content }) => content.pictures.map(({ align: side, ...picture }): CellPictureItem => ({ row, column, ...picture, ...(side && side !== align[column] ? { align: side } : {}) }))).sort(inOrder);
     const entry: TableEntry = {
       // Columns a little off from equal are equal columns.
       type: 'table', cells: kept, align, header, rightToLeft, ...(normal ? { widths: normal } : {}), ...(heights.some((value) => value !== null) ? { heights } : {}),
-      ...(merges.length ? { merges } : {}), ...(borders ? { borders } : {}), ...(shading.length ? { shading } : {}), ...(pictures.length ? { pictures } : {}),
+      ...(merges.length ? { merges } : {}), ...(borders ? { borders } : {}), ...(look ? { look } : {}), ...(apart && cellLooks ? { cellLooks } : {}), ...(shading.length ? { shading } : {}), ...(pictures.length ? { pictures } : {}),
     };
     this.entries.push(entry);
     if (!apart) this.note('mergedCells', near, entry);
     return true;
+  }
+
+  /** How a table is drawn; the editor's own usual look, in its own file, is not said. */
+  private lookOf({ outside, inside, vertical, padding }: TableLook): TableLook | undefined {
+    const usual = (line: TableLine | undefined) => this.own && line?.width === 0.75 && line.color === LINE_COLOR;
+    const look: TableLook = {
+      ...(outside && !usual(outside) ? { outside } : {}), ...(inside && !usual(inside) ? { inside } : {}), ...(vertical ? { vertical } : {}),
+      ...(padding && !(this.own && Object.values(padding).every((side) => Math.abs(side - CELL_MM) < 0.02)) ? { padding } : {}),
+    };
+    return Object.keys(look).length ? look : undefined;
   }
 
   /** Each column's alignment: the one most of its cells have, those with something in them first; the header row's when the others say nothing. */

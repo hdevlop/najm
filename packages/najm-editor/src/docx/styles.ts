@@ -1,4 +1,4 @@
-import type { DocumentPage, TextSize } from '../document/model';
+import type { CellSides, DocumentPage, TableLine, TextSize } from '../document/model';
 import { SIZE_SCALE, WORD_LINE } from '../clipboard/look';
 import { all, amount, child, elements, find, NOTHING, onOff, val, type XmlNode } from './xml';
 
@@ -89,7 +89,7 @@ export type ParaProps = {
 };
 /** A tab stop as Word's file says it: its kind, in twips from the line's start, what fills up to it. */
 export type WordTab = { val: string; pos: number; leader?: string };
-export type Style = { type: string; basedOn?: string; title: boolean; para: ParaProps; run: RunProps; borders?: XmlNode; banded: boolean };
+export type Style = { type: string; basedOn?: string; title: boolean; para: ParaProps; run: RunProps; borders?: XmlNode; margins?: XmlNode; banded: boolean };
 /** A theme's fonts: `major` for headings, `minor` for the rest. */
 type ThemeFonts = Readonly<Record<string, string | undefined>>;
 export type Styles = { defaults: { run: RunProps; para: ParaProps }; byId: Map<string, Style>; paragraphDefault?: string; theme: ThemeFonts; language?: string; languageCs?: string };
@@ -97,6 +97,20 @@ export type Styles = { defaults: { run: RunProps; para: ParaProps }; byId: Map<s
 export const given = <T extends object>(value: T) => Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)) as T;
 
 /** Whether a border is seen: one that is drawn, and not in the sheet's white. */
+/** A line of a table as the paper draws it: solid, an eighth of a point the unit; `auto` is black. Null: none. */
+export function lineOf(line: XmlNode | undefined): TableLine | null {
+  if (!line || !drawnLine(line)) return null;
+  const color = line.attrs['w:color']?.toLowerCase() ?? '';
+  return { width: Math.min(12, Math.max(0.25, (Number(line.attrs['w:sz']) || 4) / 8)), color: /^[0-9a-f]{6}$/u.test(color) ? color : '000000' };
+}
+/** The room a table gives its cells' words, in millimetres, the last that says a side winning; Word's own usual is some 1.9 at the sides. */
+export function cellMargins(said: readonly (XmlNode | undefined)[]): Required<CellSides<number>> {
+  const side = (usual: number, ...names: string[]) => {
+    const found = said.map((node) => elements(node).find((item) => names.includes(item.name))).findLast((item) => item !== undefined);
+    return Math.round(Math.min(25, Math.max(0, found ? mmOf(Number(found.attrs['w:w']) || 0) : usual)) * 100) / 100;
+  };
+  return { top: side(0, 'w:top'), end: side(1.9, 'w:right', 'w:end'), bottom: side(0, 'w:bottom'), start: side(1.9, 'w:left', 'w:start') };
+}
 export const drawnLine = (line: XmlNode) => !/^(?:nil|none)$/u.test(val(line) ?? 'none') && !/^f{6}$/iu.test(line.attrs['w:color'] ?? '');
 export function fillOf(shd: XmlNode | undefined) {
   const fill = shd?.attrs['w:fill']?.toLowerCase();
@@ -205,7 +219,7 @@ export function readStyles(root: XmlNode | undefined, theme: ThemeFonts): Styles
     const pPr = child(node, 'w:pPr');
     styles.byId.set(id, {
       type, basedOn: val(child(node, 'w:basedOn')), title: type === 'paragraph' && (HEADING.test(val(child(node, 'w:name'))?.trim() ?? '') || outlined(pPr)),
-      para: paraProps(pPr), run: runProps(child(node, 'w:rPr'), theme), borders: child(child(node, 'w:tblPr'), 'w:tblBorders'),
+      para: paraProps(pPr), run: runProps(child(node, 'w:rPr'), theme), borders: child(child(node, 'w:tblPr'), 'w:tblBorders'), margins: child(child(node, 'w:tblPr'), 'w:tblCellMar'),
       banded: type === 'table' && all(node, 'w:shd').some((shd) => fillOf(shd) !== undefined),
     });
     if (type === 'paragraph' && /^(?:1|true|on)$/iu.test(node.attrs['w:default'] ?? '')) styles.paragraphDefault = id;

@@ -4,6 +4,7 @@ import { pageGeometry, type DocumentPage, type TabStop, type TableBlock } from '
 import { RUNNING_MM } from '../page/sheet';
 import { isQuarter, keptSides, type Turn } from '../document/plain';
 import { directedRuns, mergedRuns, runProperties, textRun, type PictureRun, type Run, type RunStyle } from './runs';
+import type { CellSides, TableLine } from '../document/model';
 import { CELL_MM, EMU_MM, LINE_COLOR, LIST_EM, OWN, POINT_MM, SIZE_STYLES, WORD_LINE, halfPoints, twips } from './styles';
 import { xmlText } from './xml';
 import { pack } from './zip';
@@ -34,8 +35,8 @@ export type WordParagraph = {
   /** Its tab stops, from the line's start in its direction, as the document says them. */
   tabs?: readonly TabStop[];
 };
-export type WordCell = { paragraphs: WordParagraph[]; width: number; span: number; vMerge?: 'restart' | 'continue'; shading?: string };
-export type WordTable = { placement?: TableBlock['placement']; room: number; rows: WordCell[][]; widths: number[]; heights?: readonly (number | null)[]; borders: NonNullable<TableBlock['borders']>; header: boolean; rtl: boolean };
+export type WordCell = { paragraphs: WordParagraph[]; width: number; span: number; vMerge?: 'restart' | 'continue'; shading?: string; lines?: CellSides<TableLine | null>; vertical?: 'top' | 'middle' | 'bottom' };
+export type WordTable = { placement?: TableBlock['placement']; look?: TableBlock['look']; room: number; rows: WordCell[][]; widths: number[]; heights?: readonly (number | null)[]; borders: NonNullable<TableBlock['borders']>; header: boolean; rtl: boolean };
 export type WordPicture = { bytes: Uint8Array; type: 'png' | 'jpeg'; /** To show a photograph kept on its side. */ turn?: Turn };
 
 const MAIN = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -162,19 +163,24 @@ export class Writer {
   /** The empty line Word needs between two tables, and after a last one: as low as can be. */
   gap() { this.body += `<w:p><w:pPr><w:pStyle w:val="${OWN.gap}"/></w:pPr></w:p>`; }
 
-  table({ rows, widths, placement, room, heights, borders, header, rtl }: WordTable) {
+  table({ rows, widths, placement, look, room, heights, borders, header, rtl }: WordTable) {
     const line = `w:val="single" w:sz="6" w:space="0" w:color="${placement?.color ?? LINE_COLOR}"`;
-    const drawn = (on: boolean) => (on ? line : 'w:val="nil"');
-    const [edge, side, across, down] = [borders !== 'none', borders === 'all' || borders === 'outside', borders === 'all' || borders === 'rows', borders === 'all'].map(drawn);
+    const said = (own: TableLine | null | undefined) => (own ? `w:val="single" w:sz="${Math.round(own.width * 8)}" w:space="0" w:color="${own.color}"` : own === null ? 'w:val="nil"' : line);
+    const drawn = (on: boolean, own?: TableLine) => said(on ? own : null);
+    const [edge, side] = [borders !== 'none', borders === 'all' || borders === 'outside'].map((on) => drawn(on, look?.outside));
+    const [across, down] = [borders === 'all' || borders === 'rows', borders === 'all'].map((on) => drawn(on, look?.inside));
+    const margin = { top: placement?.padding ?? CELL_MM, start: CELL_MM, bottom: placement?.padding ?? CELL_MM, end: CELL_MM, ...look?.padding };
+    // Word's left is where the columns begin, whatever their direction.
+    const names = [['top', 'top'], ['left', 'start'], ['bottom', 'bottom'], ['right', 'end']] as const;
     const props = `${rtl ? '<w:bidiVisual/>' : ''}<w:tblW w:w="${twips(widths.reduce((sum, width) => sum + width, 0))}" w:type="dxa"/>`
       + (placement ? `<w:tblInd w:type="dxa" w:w="${twips(room * (rtl ? 100 - placement.left - placement.width : placement.left) / 100)}"/>` : '')
       + `<w:tblBorders><w:top ${edge}/><w:left ${side}/><w:bottom ${edge}/><w:right ${side}/><w:insideH ${across}/><w:insideV ${down}/></w:tblBorders><w:tblLayout w:type="fixed"/>`
-      + `<w:tblCellMar>${['top', 'left', 'bottom', 'right'].map((name) => `<w:${name} w:w="${twips(name === 'top' || name === 'bottom' ? placement?.padding ?? CELL_MM : CELL_MM)}" w:type="dxa"/>`).join('')}</w:tblCellMar>`;
+      + `<w:tblCellMar>${names.map(([name, at]) => `<w:${name} w:w="${twips(margin[at])}" w:type="dxa"/>`).join('')}</w:tblCellMar>`;
     const written = rows.map((cells, index) => {
       const height = heights?.[index];
       const rowProps = (height ? `<w:trHeight w:val="${twips(height)}" w:hRule="atLeast"/>` : '') + (header && index === 0 ? '<w:tblHeader/>' : '');
-      const inside = cells.map(({ paragraphs, width, span, vMerge, shading }) => `<w:tc><w:tcPr><w:tcW w:w="${twips(width)}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}`
-        + `${vMerge ? `<w:vMerge${vMerge === 'restart' ? ' w:val="restart"' : ''}/>` : ''}${shading ? `<w:shd w:val="clear" w:color="auto" w:fill="${shading.toUpperCase()}"/>` : ''}</w:tcPr>`
+      const inside = cells.map(({ paragraphs, width, span, vMerge, shading, lines, vertical = look?.vertical ?? (placement?.middle ? 'middle' : 'top') }) => `<w:tc><w:tcPr><w:tcW w:w="${twips(width)}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}`
+        + `${vMerge ? `<w:vMerge${vMerge === 'restart' ? ' w:val="restart"' : ''}/>` : ''}${lines ? `<w:tcBorders>${names.map(([name, at]) => (lines[at] === undefined ? '' : `<w:${name} ${said(lines[at])}/>`)).join('')}</w:tcBorders>` : ''}${shading ? `<w:shd w:val="clear" w:color="auto" w:fill="${shading.toUpperCase()}"/>` : ''}${vertical === 'top' ? '' : `<w:vAlign w:val="${vertical === 'middle' ? 'center' : vertical}"/>`}</w:tcPr>`
         + `${paragraphs.map((paragraph) => this.paragraphXml(paragraph)).join('')}</w:tc>`).join('');
       return `<w:tr>${rowProps ? `<w:trPr>${rowProps}</w:trPr>` : ''}${inside}</w:tr>`;
     }).join('');

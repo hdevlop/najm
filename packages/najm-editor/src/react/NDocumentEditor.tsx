@@ -12,7 +12,7 @@ import {
 import { textOf } from '../document/text';
 import type { DocumentHistory } from '../history/history';
 import type { TextRange } from '../text/edit';
-import { ImageView, TableView, UnknownView, type TableEditing } from './blocks';
+import { ImageView, packed, TableView, UnknownView, type TableEditing } from './blocks';
 import { cellKey, heldCellKey } from './cells';
 import type { PasteNotice } from './clipboard/html';
 import { Paster } from './clipboard/paste';
@@ -854,7 +854,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
         {/* Zoomed: the room it takes is the scaled one, centred once; what is scaled starts at its left and is turned from there, whatever the direction. */}
         <div className="ne-seen" data-scaled={paged && scale !== 1 ? '' : undefined} style={paged && scale !== 1 ? { width: sheetWidth * scale, height: tall * scale } : undefined}>
         <div ref={board} className="ne-board" dir={paged && scale !== 1 ? directionOf(locale) : undefined} style={paged ? { width: sheetWidth, ...(scale === 1 ? {} : { transform: `scale(${scale})` }) } : undefined}>
-        <div ref={sheet} className="ne-sheet ne-flow ne-type" data-painting={painting ? '' : undefined} data-view={paged ? 'pages' : 'flow'} lang={value.language} dir={directionOf(value.language)} style={size} tabIndex={readOnly ? -1 : undefined}>
+        <div ref={sheet} className="ne-sheet ne-flow ne-type" data-packed={packed(value)} data-painting={painting ? '' : undefined} data-view={paged ? 'pages' : 'flow'} lang={value.language} dir={directionOf(value.language)} style={size} tabIndex={readOnly ? -1 : undefined}>
           {session.items(value).map((item) => {
             const id = item.kind === 'gap' ? item.id : item.block.id;
             const block = item.kind === 'gap' ? undefined : item.block;

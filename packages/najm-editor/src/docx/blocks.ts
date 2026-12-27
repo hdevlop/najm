@@ -145,7 +145,7 @@ export class BlockWriter {
   }
 
   table(entry: TableEntry, ready: (use: PictureUse) => Ready): TableBlock {
-    const { cells, align, header, widths, heights, merges, borders, shading, pictures = [] } = entry;
+    const { cells, align, header, widths, heights, merges, borders, shading, look: drawn, cellLooks, pictures = [] } = entry;
     const { newId, rightToLeft, room } = this.look;
     const id = newId();
     this.placed.set(entry, id);
@@ -158,7 +158,7 @@ export class BlockWriter {
       return lines.join('\n');
     }));
     // The editor draws a heading row in that colour by itself.
-    const colors = shading?.filter((item) => !(header && item.row === 0 && item.color === HEADER_SHADE)) ?? [];
+    const colors = shading?.filter((item) => drawn || !(header && item.row === 0 && item.color === HEADER_SHADE)) ?? [];
     const joined = new Map(merges?.map((merge) => [`${merge.row}:${merge.column}`, merge]));
     const shown = pictures.flatMap(({ row, column, picture, width, ratio, crop, align: side, below }): CellPicture[] => {
       const span = joined.get(`${row}:${column}`)?.columns ?? 1;
@@ -171,7 +171,7 @@ export class BlockWriter {
       return [{ row, column, src: found.src, width: Math.round(asked * 10) / 10, ratio: clampRatio(whole ? found.ratio : ratio ?? found.ratio), ...(side ? { align: side } : {}), ...(below ? { below } : {}) }];
     });
     const table: TableBlock = {
-      id, kind: 'table', rows, align, header, ...(entry.placement ? { placement: entry.placement } : {}), ...(widths ? { widths } : {}), ...(heights ? { heights } : {}), ...(merges ? { merges } : {}), ...(borders ? { borders } : {}), ...(formats.length ? { formats } : {}),
+      id, kind: 'table', rows, align, header, ...(entry.placement ? { placement: entry.placement } : {}), ...(widths ? { widths } : {}), ...(heights ? { heights } : {}), ...(merges ? { merges } : {}), ...(borders ? { borders } : {}), ...(drawn ? { look: drawn } : {}), ...(cellLooks ? { cellLooks } : {}), ...(formats.length ? { formats } : {}),
       ...(colors.length ? { shading: colors } : {}), ...(shown.length ? { pictures: shown } : {}),
     };
     return entry.rightToLeft === rightToLeft ? table : mirrorTable(table);

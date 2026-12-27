@@ -154,6 +154,15 @@ shading and borders; a picture's size, side, crop and frame, words beside
 it, or its place at the foot of the page. A cell
 holds words as a text does, with pictures over and under them.
 
+A table says how it is drawn in `look`: the line around it and those inside it
+(`{ width, color }`, in points), the room in its cells (`padding`, in mm, each
+side) and where words stand in a taller cell (`vertical`). `cellLooks` has what
+one cell has of its own, `lines: { bottom: null }` for none there. Where two
+cells meet, the thicker of their two lines is drawn, as in Word. `borders` still
+says which lines there are. A Word file brings them and a copy to Word has them
+again; the bar has no tools for them yet, and choosing borders there takes the
+place of the cells' own lines.
+
 A table or a picture is dragged by its grip, and a line shows where it goes. A
 mouse takes a line between two columns or under a row, and a finger the grips
 of the cell the caret is in. Each drag is one step, and Escape gives it up.
@@ -582,8 +591,8 @@ One from Word keeps what a document can hold:
 
 | | Examples |
 | --- | --- |
-| **As it was** | Words, soft breaks, blank lines. Bold, italic, underline, strikethrough (double as single), words raised or lowered (« 1er », « Mme »), colours, highlight, fonts and sizes. Alignment, direction, indents, the room before and after paragraphs, line spacing as Word says it (lines, or exactly in points). Tab stops, drawn at their places, with their leaders and bars. Headings as bold words of their size. « 1. » and bulleted lists. Tables with joined cells, shading, column widths and rows. Pictures with their size, side and words beside them. Page size, margins, page breaks, a default header table with embedded pictures or one header line, one footer line, page numbers. Fractions, powers, indices and roots, as `3/4` and `x^2` |
-| **Simplified, and said** | A document with upright and sideways pages takes the first section's sheet. Columns follow one another. « a) » or « Article 1 » numbers become words. A table in a table is joined to it. Simple straight connectors become editable line pictures. A text box follows its paragraph. Rows of supported rounded labels and callouts become styled cells. Page borders use one style on all four edges. Floating tables and pictures use the text flow. A picture over the words stands after them. Tracked changes are read as accepted. A link keeps its words. A table style's colours are left out |
+| **As it was** | Words, soft breaks, blank lines. Bold, italic, underline, strikethrough (double as single), words raised or lowered (« 1er », « Mme »), colours, highlight, fonts and sizes. Alignment, direction, indents, the room before and after paragraphs, line spacing as Word says it (lines, or exactly in points). Tab stops, drawn at their places, with their leaders and bars. Headings as bold words of their size. « 1. » and bulleted lists. Tables with joined cells, shading, column widths and rows, the thickness and colour of their lines, the room in their cells and words at the top, middle or bottom of them. Pictures with their size, side and words beside them. Page size, margins, page breaks, a default header table with embedded pictures or one header line, one footer line, page numbers. Fractions, powers, indices and roots, as `3/4` and `x^2` |
+| **Simplified, and said** | A document with upright and sideways pages takes the first section's sheet. Columns follow one another. « a) » or « Article 1 » numbers become words. A table in a table is joined to it. Simple straight connectors become editable line pictures. A text box follows its paragraph. Rows of supported rounded labels and callouts become styled cells. Page borders use one style on all four edges. Floating tables and pictures use the text flow. A picture over the words stands after them. Tracked changes are read as accepted. A link keeps its words. A table style's shading is left out. Double and dashed lines become plain ones |
 | **Left out, and said** | Comments, footnotes, charts, unsupported drawn shapes, objects of other programs, equations beyond the above, linked pictures, headers of the first or even pages only. Where a thing stood among words, a mark stays: `[…]`, or what `mark` gives |
 | **Refused** | `.doc`, passwords, macros, damaged files, files past the limits |
 

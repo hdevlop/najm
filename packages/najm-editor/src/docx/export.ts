@@ -210,6 +210,7 @@ class DocumentWriter {
     const widths = table.align.map((_, column) => (wide * (table.widths?.[column] ?? 100 / table.align.length)) / 100);
     const merged = new Map(table.merges?.flatMap((merge) => Array.from({ length: merge.rows * merge.columns }, (_, index) => [`${merge.row + Math.floor(index / merge.columns)}:${merge.column + (index % merge.columns)}`, merge] as const)));
     const shades = new Map(table.shading?.map((item) => [`${item.row}:${item.column}`, item.color]));
+    const looks = new Map(table.cellLooks?.map((item) => [`${item.row}:${item.column}`, item]));
     const formats = new Set(table.formats?.map((item) => `${item.row}:${item.column}`));
     const rows = table.rows.map((row, at) => row.flatMap((words, column) => {
       const merge = merged.get(`${at}:${column}`);
@@ -217,7 +218,7 @@ class DocumentWriter {
       if (merge && merge.column !== column) return [];
       const heading = table.header && at === 0;
       const top = merge ?? { row: at, column };
-      const shading = shades.get(`${top.row}:${top.column}`) ?? (heading ? HEADER_SHADE : undefined);
+      const shading = shades.get(`${top.row}:${top.column}`) ?? (heading && !table.look ? HEADER_SHADE : undefined);
       const span = merge?.columns ?? 1;
       const width = widths.slice(column, column + span).reduce((sum, value) => sum + value, 0);
       const align = table.align[column];
@@ -234,9 +235,15 @@ class DocumentWriter {
       const [over, under] = [pictures(false), pictures(true)];
       // Without words, only a cell made ready for those to come keeps a line for them.
       const text = words || formats.has(`${at}:${column}`) || !(over.length + under.length) ? this.paragraphs(cellText(table, { row: at, column }), 0, { align, heading }) : [];
-      return [{ paragraphs: [...over, ...text, ...under], width, span, ...(shading ? { shading } : {}), ...(merge && merge.rows > 1 ? { vMerge: merge.row === at ? 'restart' as const : 'continue' as const } : {}) }];
+      const { lines, vertical } = looks.get(`${top.row}:${top.column}`) ?? {};
+      return [{
+        paragraphs: [...over, ...text, ...under], width, span, ...(shading ? { shading } : {}), ...(vertical ? { vertical } : {}),
+        // Of a cell joined down, each row has its sides, its first the line over it and its last the one under it.
+        ...(lines ? { lines: { ...lines, ...(at > top.row ? { top: null } : {}), ...(merge && at < merge.row + merge.rows - 1 ? { bottom: null } : {}) } } : {}),
+        ...(merge && merge.rows > 1 ? { vMerge: merge.row === at ? 'restart' as const : 'continue' as const } : {}),
+      }];
     }));
-    this.writer.table({ rows, widths, placement: table.placement, room: this.room.textWidth, heights: table.heights, borders: table.borders ?? 'all', header: table.header, rtl: this.rtl });
+    this.writer.table({ rows, widths, placement: table.placement, look: table.look, room: this.room.textWidth, heights: table.heights, borders: table.borders ?? 'all', header: table.header, rtl: this.rtl });
   }
 
   /** A block of the application, as the content it gives for Word, or else as its words; kept whole in the file when it asks. */

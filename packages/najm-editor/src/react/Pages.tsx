@@ -6,7 +6,7 @@ import type { EditorHost } from '../document/host';
 import { pageGeometry, type DocumentPage, type EditorDocument, type TableBlock, type TextBlock } from '../document/model';
 import { PX_MM, pageNumber, type PageRoom } from '../page/sheet';
 import { tablePart } from '../text/grid';
-import { ImageView, TableView, type PictureWords } from './blocks';
+import { ImageView, packed, TableView, type PictureWords } from './blocks';
 import { ExtensionView, NO_EXTENSIONS, setUpExtensions, type EditorExtension, type ExtensionSetup } from './extensions';
 import { layTabs } from './tabs';
 import { SHEET_GAP, blocksOn, layPages, type Laid, type Measured, type PageProblem, type PageSlice } from './measure';
@@ -118,7 +118,7 @@ export const PageMeasure = memo(function PageMeasure({ document, host, words, op
   }, []);
   return (
     <div ref={root} className="ne-measure ne-type" aria-hidden="true" lang={document.language} dir={directionOf(document.language)} style={{ ...typeOf(document, options.fonts), ...sheetSizes(page) }}>
-      <div ref={flow} className="ne-flow"><Blocks document={document} host={host} words={words} options={options} share={everything} setup={setup} /></div>
+      <div ref={flow} className="ne-flow" data-packed={packed(document)}><Blocks document={document} host={host} words={words} options={options} share={everything} setup={setup} /></div>
       <Head page={page} host={host} words={words} options={options} measured />
       {page.footer && <RunningFoot text={page.footer} number={page.numbers === 'none' ? null : '99 / 99'} measured />}
     </div>
@@ -291,7 +291,7 @@ export const NDocumentPages = forwardRef<NDocumentPagesHandle, NDocumentPagesPro
               <div key={index} className="ne-page ne-type" lang={value.language} dir={directionOf(value.language)} data-page={index + 1}
                 style={{ ...typeOf(value, fonts), ...sheetSizes(value.page, room), ...(room && index ? { paddingTop: `${room.top}mm` } : {}) }}>
                 {decoratePage?.(index, pages.length)}
-                <div className="ne-flow"><Blocks document={value} host={host} words={words} options={options} share={shares ? (id) => shares.get(id) ?? null : everything} setup={setup} feet={laid?.laid.feet} /></div>
+                <div className="ne-flow" data-packed={packed(value)}><Blocks document={value} host={host} words={words} options={options} share={shares ? (id) => shares.get(id) ?? null : everything} setup={setup} feet={laid?.laid.feet} /></div>
                 <Running page={value.page} index={index} count={pages.length} host={host} words={words} options={options} />
               </div>
             );

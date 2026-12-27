@@ -317,7 +317,14 @@ class Check {
           color: this.color, boxes: this.one(['round', 'bubble']), middle: this.on,
         }) && Number(place.left) + Number(place.width) > 100.01) this.say(at, 'range', 'must fit the writing area');
       },
-      widths: later, heights: later, merges: later, borders: this.one(['all', 'outside', 'rows', 'none']), shading: later, formats: later, pictures: later,
+      widths: later, heights: later, merges: later, borders: this.one(['all', 'outside', 'rows', 'none']), shading: later, formats: later, pictures: later, cellLooks: later,
+      look: (look, at) => {
+        const room = this.number(0, 25);
+        this.object(look, at, {}, {
+          outside: this.tableLine, inside: this.tableLine, vertical: this.one(['middle', 'bottom']),
+          padding: (padding, place) => { this.object(padding, place, { top: room, end: room, bottom: room, start: room }); },
+        });
+      },
     })) return;
     if (!this.list(value.align, `${path}.align`, this.limits.tableColumns, this.side)) return;
     const columns = value.align.length;
@@ -334,6 +341,8 @@ class Check {
     this.grid(value as unknown as TableBlock, path);
   }
 
+  private readonly tableLine: Reader = (value, path) => { this.object(value, path, { width: this.number(0.25, 12), color: this.color }); };
+
   /** What a table says of its rows, columns and cells, its words being right. */
   private grid(table: TableBlock, path: string) {
     const [rows, columns] = [table.rows.length, table.align.length];
@@ -344,7 +353,7 @@ class Check {
       this.say(at, 'range', `is past the table, ${rows} rows by ${columns} columns`);
       return false;
     };
-    const { widths, heights, merges, shading, formats, pictures } = table;
+    const { widths, heights, merges, shading, cellLooks, formats, pictures } = table;
     if (widths !== undefined && this.list(widths, `${path}.widths`, columns, this.number(1, 100))) {
       if (widths.length !== columns) this.say(`${path}.widths`, 'value', `must be ${columns}, one a column`);
       else if (Math.abs(widths.reduce((sum, width) => sum + width, 0) - 100) > 0.5) this.say(`${path}.widths`, 'value', 'must make 100 together');
@@ -392,6 +401,10 @@ class Check {
       };
     };
     each(shading, `${path}.shading`, cells, { color: this.color }, {}, once());
+    const line: Reader = (value, at) => { if (value !== null) this.tableLine(value, at); };
+    each(cellLooks, `${path}.cellLooks`, cells, {}, {
+      vertical: this.one(['top', 'middle', 'bottom']), lines: (lines, at) => { this.object(lines, at, {}, { top: line, end: line, bottom: line, start: line }); },
+    }, once());
     const formatted = once();
     each(formats, `${path}.formats`, cells, {}, { runs: later, layout: later }, (format, at) => {
       formatted(format, at);

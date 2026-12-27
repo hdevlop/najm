@@ -378,12 +378,18 @@
 .najm-editor .ne-table table:is([data-borders=outside],[data-borders=none]) :is(td,th){border:0}
 .najm-editor .ne-table table[data-borders=rows] :is(td,th){border-inline:0}
 .najm-editor .ne-cell-pictures{line-height:0}
-/* Word supplies its own paragraph spacing, table padding and spacer line heights. */
-.najm-editor .ne-flow:has(>.ne-table[data-placed]){--ne-gap:0px}
-.najm-editor .ne-flow:has(>.ne-table[data-placed])>.ne-text:has(>[data-paragraph]){min-height:0}
+/* Word supplies its own paragraph spacing, table padding and spacer line heights. The document says so, not each page: a page
+   without the table is laid as it was measured, with it. */
+.najm-editor .ne-flow[data-packed]{--ne-gap:0px}
+.najm-editor .ne-flow[data-packed]>.ne-text:has(>[data-paragraph]){min-height:0}
 .najm-editor .ne-table[data-placed] table{line-height:1.15}
 .najm-editor .ne-table[data-placed] :is(td,th){border-color:var(--ne-rule);padding:var(--ne-pad) 1.4mm;vertical-align:var(--ne-valign)}
 .najm-editor .ne-table[data-placed] th{background:transparent}
+/* Drawn as its file says: its own lines, each at its cell, and the room it gives its words. */
+.najm-editor .ne-table[data-look] :is(td,th){padding-block:var(--ne-cell-block,var(--ne-pad,1.5mm));padding-inline:var(--ne-cell-inline,1.5mm);vertical-align:var(--ne-valign)}
+.najm-editor .ne-table[data-look] th{background:transparent}
+.najm-editor .ne-table[data-look] table{line-height:1.15}
+.najm-editor .ne-table table[data-lined]{border:0}
 .najm-editor .ne-table[data-placed] .ne-cell-pictures img{margin:0}
 .najm-editor .ne-table[data-placed] tr.ne-turn>td{padding:0}
 .najm-editor .ne-head .ne-table[data-placed] td[rowspan]{vertical-align:middle}

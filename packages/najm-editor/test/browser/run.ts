@@ -3788,6 +3788,40 @@ await check('a picture at the foot of its page stands there on the sheet, on the
   assert.deepEqual(await block('low'), picture);
 });
 
+await check('a table with a look has its own lines, margins and heights, on the sheet and on its pages; another is as before', async () => {
+  const grid = { kind: 'table' as const, align: ['left' as const, 'left' as const], rows: [['Titre', 'Deux'], ['Un\nmot', 'x']], header: true };
+  const looked = {
+    ...grid, id: 'g', look: { outside: { width: 3, color: 'ff0000' }, inside: { width: 1.5, color: '0000ff' }, padding: { top: 1, end: 2, bottom: 3, start: 4 }, vertical: 'middle' as const },
+    cellLooks: [{ row: 1, column: 0, lines: { end: null } }, { row: 1, column: 1, lines: { start: null }, vertical: 'bottom' as const }],
+  };
+  const value = doc([looked, { ...grid, id: 'h' }]);
+  const seen = (scope: string) => page.locator(`${scope} [data-block=g] :is(th,td)`).evaluateAll((cells) => cells.map((cell) => {
+    const { borderTopWidth, borderTopColor, borderRightStyle, borderLeftStyle, paddingTop, paddingLeft, paddingRight, paddingBottom, verticalAlign, backgroundColor } = getComputedStyle(cell);
+    return [Math.round(parseFloat(borderTopWidth) * 0.75 * 10) / 10, borderTopColor, borderLeftStyle, borderRightStyle, [paddingTop, paddingRight, paddingBottom, paddingLeft].map((side) => Math.round(parseFloat(side) * 25.4 / 96)).join(' '), verticalAlign, backgroundColor];
+  }));
+  const [red, blue, clear] = ['rgb(255, 0, 0)', 'rgb(0, 0, 255)', 'rgba(0, 0, 0, 0)'];
+  const wanted = [
+    [3, red, 'solid', 'solid', '1 2 3 4', 'middle', clear], [3, red, 'solid', 'solid', '1 2 3 4', 'middle', clear],
+    [1.5, blue, 'solid', 'none', '1 2 3 4', 'middle', clear], [1.5, blue, 'none', 'solid', '1 2 3 4', 'bottom', clear],
+  ];
+  await show({ a: { value } });
+  assert.deepEqual(await seen('#a .ne-sheet'), wanted);
+  assert.deepEqual(await page.locator('#a [data-block=h] th').first().evaluate((cell) => [getComputedStyle(cell).borderTopColor, getComputedStyle(cell).backgroundColor]), ['rgb(71, 85, 105)', 'rgb(241, 245, 249)']);
+  await showPages(value);
+  await previewed(1);
+  assert.deepEqual(await seen('#preview .ne-pages'), wanted);
+});
+
+await check('a page is as tall on paper as it was measured, with a table placed on another page: a full one takes one sheet', async () => {
+  const picture = { id: 'low', kind: 'image' as const, src: SQUARE, width: 30, ratio: 2, align: 'right' as const, foot: true as const };
+  const grid = { id: 'g', kind: 'table' as const, header: false, align: ['left' as const], rows: [['Une case']], placement: { left: 10, width: 60, padding: 1 } };
+  const some = (id: string, first = false): Block[] => [text(id, [`Ligne ${id}`], first ? { layout: [{ index: 0, pageBreak: true }] } : {}), { ...picture, id: `${id}x`, foot: undefined }].map((block) => JSON.parse(JSON.stringify(block)));
+  await showPages(doc([text('a', ['Avant']), grid, ...some('b', true), ...some('c'), ...some('d'), ...some('e'), picture]));
+  await previewed(2);
+  const tall = await page.locator('.ne-page').evaluateAll((sheets) => sheets.map((sheet) => sheet.getBoundingClientRect().height * 25.4 / 96));
+  assert.ok(tall.every((height) => Math.abs(height - 297) < 0.5), `The sheets are ${tall.join(' and ')} mm tall`);
+});
+
 await check('a paragraph kept with the next goes to its page with it, written, read and printed; ticked in the paragraph options, one step, never in a cell', async () => {
   const long = Array.from({ length: 34 }, (_, index) => `Ligne ${index + 1}`);
   const value = doc([

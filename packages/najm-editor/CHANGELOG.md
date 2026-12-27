@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.5.6 - unreleased
+
+- **A page is as tall on paper as it was measured.** With a table placed as in
+  Word on one page, the other pages had spaces between their blocks that were
+  not counted: a full one, such as a page with a picture at its foot, was
+  printed on two sheets.
+- **A table drawn as its Word file draws it.** `look` is how thick and in what
+  colour its lines are, around it and between its cells, the room its cells
+  give their words, and where these stand in their cell's height; `cellLooks`
+  is what one cell has of its own: a line at a side, none there, or its words
+  at the middle or the bottom. They are read from Word files and written to
+  them, printed, and follow their cells when rows and columns change. A table
+  with a look has no grey behind its header but the one its file gives.
+- `cellSides` says which line is at each side of a cell, for an application
+  that writes tables itself; `describeLook` says lines given cell by cell as a
+  table does (with `joinedLines`, `linesAt` and `turnedLines`).
+- A table that says nothing of its look is drawn as before.
+
 ## 0.5.5 - 2026-12-27
 
 - **A picture at the foot of its page.** `foot` on a picture: it stands at the

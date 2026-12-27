@@ -7,6 +7,8 @@ export type { EquationKind, EquationPath, EquationPlace, EquationRow, EquationSt
 
 export type { ParagraphStyle, StyleKey, StylePreset, TextCommand, TextFragment, TextRange, TextState, Toggle } from './text/edit';
 export type { CellArea, CellPlace } from './text/cells';
+export { cellSides, describeLook, joinedLines, linesAt, turnedLines } from './text/lines';
+export type { DrawnCell, DrawnLook } from './text/lines';
 export type { FindOptions } from './text/find';
 
 export { dealPages } from './page/pages';
@@ -33,6 +35,7 @@ export type { HistoryKey, HistoryScope } from './history/store';
 export { DEFAULT_MARGINS, HIGHLIGHTS, INDENT_MOST_PT, INDENT_STEP_PT, MOST_TABS, SCHEMA_VERSION, TAB_KINDS, TAB_LEADERS, TEXT_SIZES, indentFields, pageGeometry, paragraphIndents } from './document/model';
 export type {
   Block, CellFormat, CellMerge, CellParagraphLayout, CellPicture, DocumentPage, EditorDocument, ExtensionBlock, Highlight, ImageBlock, ImageCrop, Json, LineSpacing, PictureBorder,
+  CellLook, CellSides, TableLine, TableLook,
   PageMargins, ParagraphIndents, ParagraphLayout, TabKind, TabLeader, TabStop, TableBlock, TextBlock, TextRun, TextSize, TextStyle,
 } from './document/model';
 export { DocumentError, createDocument, openDocument, serializeDocument } from './document/document';

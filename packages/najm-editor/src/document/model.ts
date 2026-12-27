@@ -161,6 +161,22 @@ export type CellPicture = {
   below?: true;
 };
 
+/** A table's line: its thickness in points and its colour, six hexadecimal digits in lower case. */
+export type TableLine = { width: number; color: string };
+/** What is at each side of a cell; `start` is where its columns begin: the left, or the right of a page read from there. */
+export type CellSides<T> = { top?: T; end?: T; bottom?: T; start?: T };
+/** How a table is drawn, as Word says it. With one, its header has no grey of its own. */
+export type TableLook = {
+  /** The lines around it, and those between its cells: how `borders` are drawn. */
+  outside?: TableLine; inside?: TableLine;
+  /** Between a cell's lines and its words, in millimetres. */
+  padding?: Required<CellSides<number>>;
+  /** Where a cell's words stand in its height; none: at the top. */
+  vertical?: 'middle' | 'bottom';
+};
+/** What one cell has over its table's: a line at a side (null: none there), and where its words stand. */
+export type CellLook = { row: number; column: number; lines?: CellSides<TableLine | null>; vertical?: 'top' | 'middle' | 'bottom' };
+
 export interface TableBlock {
   id: string;
   kind: 'table';
@@ -179,6 +195,9 @@ export interface TableBlock {
   merges?: CellMerge[];
   borders?: 'all' | 'outside' | 'rows' | 'none';
   shading?: { row: number; column: number; color: string }[];
+  look?: TableLook;
+  /** In reading order, each cell once. */
+  cellLooks?: CellLook[];
   formats?: CellFormat[];
   pictures?: CellPicture[];
 }

@@ -112,11 +112,11 @@ export function sliceCells(table: TableBlock, area: CellArea): TableBlock {
   const own = <T extends CellPlace>(items: readonly T[] | undefined) => items?.filter((item) => inside(area, item)).map((item) => ({ ...item, row: item.row - area.row, column: item.column - area.column }));
   const widths = table.widths?.slice(area.column, area.column + area.columns);
   const total = widths?.reduce((sum, width) => sum + width, 0) ?? 0;
-  const lists = { merges: own(table.merges), shading: own(table.shading), formats: own(table.formats), pictures: own(table.pictures) };
+  const lists = { merges: own(table.merges), shading: own(table.shading), cellLooks: own(table.cellLooks), formats: own(table.formats), pictures: own(table.pictures) };
   return {
     id: table.id, kind: 'table', rows: table.rows.slice(area.row, area.row + area.rows).map((cells) => cells.slice(area.column, area.column + area.columns)),
     align: table.align.slice(area.column, area.column + area.columns), header: table.header && area.row === 0,
     ...(widths ? { widths: widths.map((width) => (width / total) * 100) } : {}), ...(table.heights ? { heights: table.heights.slice(area.row, area.row + area.rows) } : {}),
-    ...(table.borders ? { borders: table.borders } : {}), ...Object.fromEntries(Object.entries(lists).filter(([, items]) => items?.length)),
+    ...(table.borders ? { borders: table.borders } : {}), ...(table.look ? { look: table.look } : {}), ...Object.fromEntries(Object.entries(lists).filter(([, items]) => items?.length)),
   };
 }
