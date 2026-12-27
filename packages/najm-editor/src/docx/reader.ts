@@ -23,6 +23,7 @@ function tabStops(tabs: readonly WordTab[] | undefined): TabStop[] | undefined {
   return stops.length ? stops : undefined;
 }
 import { EXPONENT, joinMath, scriptCharacters } from '../math/write';
+import { yearsAsShown } from '../math/years';
 import { TABLE_SIZE, normalWidths } from '../text/grid';
 import { DocxError, excerpt, type DocxNoticeKind, type Steps } from './common';
 import { besideOf, drawnBoxes, floatSide, pictureRows, placeOf, styleLength, type DrawnBox, type Sheet, type Side } from './drawings';
@@ -857,6 +858,9 @@ export class DocumentReader {
     for (const item of pictures) if (item.floating && !item.beside) this.note('floatingPicture');
     this.current = null;
     if (paragraph.pieces.at(-1)?.clear) paragraph.pieces.pop();
+    const shown = yearsAsShown(paragraph.pieces.map(({ text, props, math }) => ({ text, turned: Boolean(props.rtl) && !math })));
+    let from = 0;
+    for (const piece of paragraph.pieces) { piece.text = shown.slice(from, from + piece.text.length); from += piece.text.length; }
     this.keepApart(paragraph);
 
     // A page break cuts the paragraph: what follows it begins a page. A picture among the words cuts it too, standing

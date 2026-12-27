@@ -4553,15 +4553,15 @@ await check('writing and the A4 pages: in one long block, the paragraph read sta
   }
 });
 
-await check('an item’s number is as large as its first words, in their font, in the same room: no word moves; in cells, in Arabic, in the preview and in print', async () => {
+await check('an item’s number is as large as its first words, in their font, bold with them, in the same room: no word moves; in cells, in Arabic, in the preview and in print', async () => {
   const words = ['Seize points', 'Usuel', 'عنصر بالعربية', 'Petit', 'Grand pas'];
   const layout = words.map((_, index) => ({ index, list: index === 1 ? 'bullet' as const : 'number' as const }));
   const at = (index: number) => { const start = words.slice(0, index).join('\n').length + (index ? 1 : 0); return { start, end: start + words[index].length }; };
-  const runs = [{ ...at(0), pt: 16, font: 'Courier New' }, { ...at(2), pt: 20 }, { ...at(3), pt: 7 }, { ...at(4), size: 'xlarge' as const }];
+  const runs = [{ ...at(0), pt: 16, font: 'Courier New', bold: true as const }, { ...at(2), pt: 20 }, { ...at(3), pt: 7 }, { ...at(4), size: 'xlarge' as const }];
   const grid: TableBlock = { id: 'g', kind: 'table', header: false, align: ['left'], rows: [['Case']], formats: [{ row: 0, column: 0, runs: [{ start: 0, end: 4, pt: 16 }], layout: [{ index: 0, list: 'number' }] }] };
   const markers = (root: string) => page.evaluate((within) => Array.from(document.querySelectorAll<HTMLElement>(within + ' [data-marker]'), (item) => {
     const [own, mark] = [getComputedStyle(item), getComputedStyle(item, '::before')];
-    return { size: parseFloat(mark.fontSize), font: mark.fontFamily.split(',')[0].replaceAll('"', ''), text: parseFloat(own.fontSize), width: parseFloat(mark.width), room: parseFloat(own.paddingInlineStart) };
+    return { size: parseFloat(mark.fontSize), weight: mark.fontWeight, font: mark.fontFamily.split(',')[0].replaceAll('"', ''), text: parseFloat(own.fontSize), width: parseFloat(mark.width), room: parseFloat(own.paddingInlineStart) };
   }), root);
   const sized = doc([text('p', words, { layout, runs }), grid]);
   await show({ a: { value: sized } });
@@ -4571,6 +4571,7 @@ await check('an item’s number is as large as its first words, in their font, i
   assert.equal(drawn.length, 6);
   near(drawn[0].size, px(16), 'as its words');
   assert.equal(drawn[0].font, 'Courier New');
+  assert.deepEqual(drawn.map(({ weight }) => weight), ['700', '400', '400', '400', '400', '400']);
   near(drawn[1].size, drawn[1].text, 'the text’s own');
   near(drawn[2].size, px(20), 'Arabic');
   near(drawn[3].size, drawn[3].text, 'never less than the text');

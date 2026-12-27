@@ -291,7 +291,7 @@
    the paragraph's, whatever its size: `--ne-em` is measured there. A longer number goes out to the margin, not over the words. */
 @property --ne-em{syntax:'<length>';inherits:true;initial-value:0px}
 .najm-editor [data-list]{--ne-em:1em;padding-inline-start:2.8em}
-.najm-editor [data-marker]::before{content:attr(data-marker);position:absolute;inset-inline-start:var(--ne-first,0);width:calc(2.25*var(--ne-em));display:flex;justify-content:flex-end;white-space:nowrap;font-size:max(1em,var(--ne-mark-size,1em));font-family:var(--ne-mark-font,inherit);font-variant-numeric:tabular-nums;user-select:none}
+.najm-editor [data-marker]::before{content:attr(data-marker);position:absolute;inset-inline-start:var(--ne-first,0);width:calc(2.25*var(--ne-em));display:flex;justify-content:flex-end;white-space:nowrap;font-size:max(1em,var(--ne-mark-size,1em));font-family:var(--ne-mark-font,inherit);font-weight:var(--ne-mark-weight,inherit);font-variant-numeric:tabular-nums;user-select:none}
 /* Set to the middle or the far side, a list's number goes with its words. */
 .najm-editor :is([data-list][data-align=center],[data-list][data-align=right]:dir(ltr),[data-list][data-align=left]:dir(rtl)){padding-inline-start:0}
 .najm-editor :is([data-list][data-align=center],[data-list][data-align=right]:dir(ltr),[data-list][data-align=left]:dir(rtl))::before{position:static;display:inline;width:auto;margin-inline-end:.5em}

@@ -129,9 +129,9 @@ export class Writer {
       const side = align === 'justify' ? 'both' : rtl && align !== 'center' ? (align === 'left' ? 'right' : 'left') : align;
       props += `<w:jc w:val="${side}"/>`;
     }
-    // Word draws an item's number as its paragraph's mark is: as large as its first words, and in their font.
+    // Word draws an item's number as its paragraph's mark is: as large as its first words, in their font, and bold with them.
     const lead = list && runs[0];
-    if (lead && 'text' in lead) props += runProperties({ half: lead.half, named: lead.named, font: lead.font });
+    if (lead && 'text' in lead) props += runProperties({ bold: lead.bold, half: lead.half, named: lead.named, font: lead.font });
     const words = mergedRuns(directedRuns(runs, rtl)).map((run) => {
       if ('math' in run) return `<m:oMath>${run.math}</m:oMath>`;
       if ('picture' in run) return this.drawing(run);

@@ -101,7 +101,7 @@ export function TextContent({ content, part, turns, listFrom = 0, blockId, pageB
     const tabbed = paragraph.includes('\t');
     const bars = layout.tabs?.filter((stop) => stop.kind === 'bar') ?? [];
     const indentStart = paragraphIndents(layout).start;
-    // An item's number or bullet is as large as its first words, and in their font, as in Word.
+    // An item's number or bullet is as large as its first words, in their font, and bold with them, as in Word.
     const first = layout.list && begins && paragraph ? textPieces(content, { start, end: start + 1 })[0] : undefined;
     const mark = begins && blockId !== undefined && layout.annotations ? paragraphMark?.(layout.annotations, { blockId, index }) : undefined;
     return (
@@ -143,10 +143,11 @@ const runStyle = (run: TextRun, fonts?: FontStacks) => {
   } as const;
 };
 
-/** The size and font of an item's marker (styles.css), where its first words say theirs. */
-const markerCss = ({ pt, size, font }: TextRun, fonts?: FontStacks) => ({
+/** The size, font and weight of an item's marker (styles.css), where its first words say theirs. */
+const markerCss = ({ pt, size, font, bold }: TextRun, fonts?: FontStacks) => ({
   ...(pt ? { '--ne-mark-size': `${pt}pt` } : size ? { '--ne-mark-size': `${SIZE_SCALE[size]}em` } : {}),
   ...(font ? { '--ne-mark-font': fontFamily(font, fonts) } : {}),
+  ...(bold ? { '--ne-mark-weight': '700' } : {}),
 }) as CSSProperties;
 
 const hasFraction = (tokens: readonly MathToken[]): boolean => tokens.some((token) => token.kind === 'fraction' || (token.kind === 'root' && hasFraction(token.radicand.inner)));

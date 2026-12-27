@@ -8,6 +8,8 @@
  * bracket that groups an operand is not printed.
  */
 
+import { labelledYears } from './years';
+
 /** A stretch of the text, `start` to `end`; `grouped`: in brackets that group it (not printed), `inner` the mathematics in them. */
 export type MathPart = { start: number; end: number; grouped: boolean; inner: MathToken[] };
 
@@ -96,14 +98,14 @@ function lowers(text: string, at: number, index: MathPart) {
   return base === 1 && !/\p{L}/u.test(text[index.end] ?? '');
 }
 
-/** Consecutive years on a line of their own or after a label are a date range.
+/** Consecutive years on a line of their own, after a label or after words that say a school year are a date range.
  * Parentheses still allow either operand to be an explicit mathematical group. */
 function yearRange(text: string, num: MathPart, den: MathPart) {
   if (num.end - num.start !== 4 || den.end - den.start !== 4) return false;
   const first = Number(text.slice(num.start, num.end));
   const last = Number(text.slice(den.start, den.end));
   return first >= 1900 && first <= 2100 && Math.abs(first - last) === 1 &&
-    /(?:^|[:：])\s*$/u.test(text.slice(0, num.start)) && !text.slice(den.end).trim();
+    ((/(?:^|[:：])\s*$/u.test(text.slice(0, num.start)) && !text.slice(den.end).trim()) || labelledYears(text, num.start, den.end));
 }
 
 function scan(text: string, from: number, to: number, groups: Groups): MathToken[] {
