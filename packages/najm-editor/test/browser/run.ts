@@ -3804,7 +3804,7 @@ await check('indents typed in centimetres: left, right, first line and hanging a
   await open();
   assert.deepEqual(await Promise.all(['outer', 'end', 'by', 'before', 'after'].map((name) => input(name).inputValue())), ['0', '0', '', '0', '0']);
   assert.deepEqual([await dialog.locator('select[name=special]').inputValue(), await input('by').isDisabled()], ['none', true]);
-  assert.ok((await dialog.locator('.ne-preview').innerText()).includes('Une phrase assez longue'), 'its own words in the preview');
+  await dialog.locator('.ne-preview', { hasText: 'Une phrase assez longue' }).waitFor();
   // Word's bibliography: left 0,5 and hanging 0,75, the first line at the one, the others past it.
   await input('outer').fill('0,5');
   await input('end').fill('1.25');
@@ -3883,7 +3883,8 @@ await check('indents typed in centimetres: left, right, first line and hanging a
   // An empty paragraph: words to show it by, none written. A cell: the width it has.
   await focus('e', 0);
   await open();
-  assert.match(await dialog.locator('.ne-preview').innerText(), /Sample text/u);
+  // Drawn once the dialog, open, has its width.
+  await dialog.locator('.ne-preview', { hasText: 'Sample text' }).waitFor();
   await input('outer').fill('1.27');
   await apply.click();
   assert.deepEqual([(await block('e')).paragraphs, await layoutOf(0, 'e')], [[''], { index: 0, indent: 1 }]);
