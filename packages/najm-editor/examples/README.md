@@ -17,7 +17,7 @@ archive in its place:
 
 ```sh
 bun remove najm-editor
-bun add ./najm-editor-0.5.5.tgz
+bun add ./najm-editor-0.5.6.tgz
 
 # headless
 bun check.mjs && node check.mjs

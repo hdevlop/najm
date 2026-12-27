@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.6 - unreleased
+## 0.5.6 - 2026-12-27
 
 - **A page is as tall on paper as it was measured.** With a table placed as in
   Word on one page, the other pages had spaces between their blocks that were
