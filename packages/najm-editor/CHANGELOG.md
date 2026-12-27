@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.5 - unreleased
+## 0.5.5 - 2026-12-27
 
 - **A picture at the foot of its page.** `foot` on a picture: it stands at the
   bottom of the writing, whatever room its page has left, and what follows it
