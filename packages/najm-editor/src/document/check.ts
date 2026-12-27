@@ -288,7 +288,8 @@ class Check {
   private imageBlock(value: Record<string, unknown>, path: string, own: Fields) {
     const cut = this.number(0, 95);
     if (!this.object(value, path, { ...own, src: this.asset, width: this.number(0.1, 100), ratio: this.number(0.05, 20), align: this.side }, {
-      wrap: this.on,
+      wrap: this.on, foot: this.on,
+      border: (border, at) => { this.object(border, at, { width: this.number(0.25, 12), color: this.color }, { shadow: this.on }); },
       inset: (position, at) => { this.object(position, at, { left: this.number(0, 100), top: this.number(0, INSET_MOST) }); },
       crop: (crop, at) => {
         if (!this.object(crop, at, { left: cut, top: cut, right: cut, bottom: cut })) return;
@@ -297,6 +298,7 @@ class Check {
       },
     })) return;
     if (value.wrap && value.align === 'center') this.say(`${path}.wrap`, 'value', 'needs the picture at the left or at the right');
+    if (value.wrap && value.foot) this.say(`${path}.foot`, 'value', 'has no words beside it');
   }
 
   private extensionBlock(value: Record<string, unknown>, path: string, own: Fields) {

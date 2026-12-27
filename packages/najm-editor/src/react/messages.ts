@@ -49,7 +49,7 @@ export interface EditorMessages {
   deleteTable: string; merge: string; split: string; header: string; narrower: string; wider: string;
   evenColumns: string; shorter: string; taller: string; autoHeight: string; borders: string; bordersAll: string;
   bordersOutside: string; bordersRows: string; bordersNone: string; shading: string; shadingOptions: string; frame: string; pictureSmaller: string; pictureLarger: string;
-  pictureLeft: string; pictureCenter: string; pictureRight: string; pictureWrap: string; pictureBelow: string; crop: string;
+  pictureLeft: string; pictureCenter: string; pictureRight: string; pictureWrap: string; pictureFoot: string; pictureBorder: string; pictureBelow: string; crop: string;
   cropHint: string; cropWhole: string; cropApply: string; cropThin: string; cropLeft: string; cropTop: string;
   cropRight: string; cropBottom: string; deletePicture: string; pictureMissing: string; moveUp: string; moveDown: string;
   pageSetup: string; print: string; paperSize: string; orientation: string; portrait: string; landscape: string;
@@ -123,7 +123,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     deleteTable: 'Delete table', merge: 'Merge cells', split: 'Split cell', header: 'Header row', narrower: 'Narrower column', wider: 'Wider column', evenColumns: 'Even columns',
     shorter: 'Shorter row', taller: 'Taller row', autoHeight: 'Automatic height', borders: 'Borders', bordersAll: 'All borders', bordersOutside: 'Outside only', bordersRows: 'Horizontal lines',
     bordersNone: 'No borders', shading: 'Shading', shadingOptions: 'Shading colours', frame: 'Box', shades: 'No shading|Light grey|Grey|Light yellow|Yellow|Light blue|Light green|Light red|Light purple', pictureSmaller: 'Smaller picture', pictureLarger: 'Larger picture', pictureLeft: 'Picture on the left', pictureCenter: 'Picture in the middle',
-    pictureRight: 'Picture on the right', pictureWrap: 'Text beside the picture', pictureBelow: 'Picture under the words', crop: 'Crop the picture', cropHint: 'Drag the frame’s edges or corners. The whole picture is kept.', cropWhole: 'Whole picture', cropApply: 'Crop',
+    pictureRight: 'Picture on the right', pictureWrap: 'Text beside the picture', pictureFoot: 'At the foot of the page', pictureBorder: 'Frame around the picture', pictureBelow: 'Picture under the words', crop: 'Crop the picture', cropHint: 'Drag the frame’s edges or corners. The whole picture is kept.', cropWhole: 'Whole picture', cropApply: 'Crop',
     cropThin: 'The part kept is too thin.', cropLeft: 'Left edge', cropTop: 'Top edge', cropRight: 'Right edge', cropBottom: 'Bottom edge', deletePicture: 'Delete the picture', pictureMissing: 'This picture cannot be shown.',
     moveUp: 'Move up', moveDown: 'Move down',
     pageSetup: 'Page setup', print: 'Print', orientation: 'Orientation', portrait: 'Portrait', landscape: 'Landscape', marginTop: 'Top',
@@ -151,7 +151,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     deleteTable: 'Supprimer le tableau', merge: 'Fusionner les cellules', split: 'Fractionner la cellule', header: 'Ligne d’en-tête', narrower: 'Colonne moins large', wider: 'Colonne plus large', evenColumns: 'Colonnes de même largeur',
     shorter: 'Ligne moins haute', taller: 'Ligne plus haute', autoHeight: 'Hauteur automatique', borders: 'Bordures', bordersAll: 'Toutes les bordures', bordersOutside: 'Contour seulement', bordersRows: 'Lignes horizontales',
     bordersNone: 'Aucune bordure', shading: 'Trame de fond', shadingOptions: 'Couleurs de trame', frame: 'Encadrer', shades: 'Sans trame|Gris clair|Gris|Jaune clair|Jaune|Bleu clair|Vert clair|Rouge clair|Violet clair', pictureSmaller: 'Image plus petite', pictureLarger: 'Image plus grande', pictureLeft: 'Image à gauche', pictureCenter: 'Image au milieu',
-    pictureRight: 'Image à droite', pictureWrap: 'Texte à côté de l’image', pictureBelow: 'Image sous les mots', crop: 'Rogner l’image', cropHint: 'Faites glisser les bords ou les coins du cadre. L’image entière est conservée.', cropWhole: 'Image entière', cropApply: 'Rogner',
+    pictureRight: 'Image à droite', pictureWrap: 'Texte à côté de l’image', pictureFoot: 'En bas de la page', pictureBorder: 'Cadre autour de l’image', pictureBelow: 'Image sous les mots', crop: 'Rogner l’image', cropHint: 'Faites glisser les bords ou les coins du cadre. L’image entière est conservée.', cropWhole: 'Image entière', cropApply: 'Rogner',
     cropThin: 'La partie gardée est trop étroite.', cropLeft: 'Bord gauche', cropTop: 'Bord haut', cropRight: 'Bord droit', cropBottom: 'Bord bas', deletePicture: 'Supprimer l’image', pictureMissing: 'Cette image ne peut pas être affichée.',
     moveUp: 'Monter', moveDown: 'Descendre',
     pageSetup: 'Mise en page', print: 'Imprimer', orientation: 'Orientation', portrait: 'Portrait', landscape: 'Paysage', marginTop: 'Haut',
@@ -179,7 +179,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     deleteTable: 'حذف الجدول', merge: 'دمج الخلايا', split: 'تقسيم الخلية', header: 'صف العناوين', narrower: 'عمود أضيق', wider: 'عمود أعرض', evenColumns: 'أعمدة متساوية',
     shorter: 'صف أقصر', taller: 'صف أعلى', autoHeight: 'ارتفاع تلقائي', borders: 'الحدود', bordersAll: 'كل الحدود', bordersOutside: 'الإطار الخارجي فقط', bordersRows: 'خطوط أفقية',
     bordersNone: 'بدون حدود', shading: 'لون الخلفية', shadingOptions: 'ألوان الخلفية', frame: 'تأطير', shades: 'بدون لون|رمادي فاتح|رمادي|أصفر فاتح|أصفر|أزرق فاتح|أخضر فاتح|أحمر فاتح|بنفسجي فاتح', pictureSmaller: 'صورة أصغر', pictureLarger: 'صورة أكبر', pictureLeft: 'الصورة إلى اليسار', pictureCenter: 'الصورة في الوسط',
-    pictureRight: 'الصورة إلى اليمين', pictureWrap: 'النص بجانب الصورة', pictureBelow: 'الصورة تحت الكلمات', crop: 'اقتصاص الصورة', cropHint: 'اسحب حواف الإطار أو زواياه. تبقى الصورة كاملة محفوظة.', cropWhole: 'الصورة كاملة', cropApply: 'اقتصاص',
+    pictureRight: 'الصورة إلى اليمين', pictureWrap: 'النص بجانب الصورة', pictureFoot: 'في أسفل الصفحة', pictureBorder: 'إطار حول الصورة', pictureBelow: 'الصورة تحت الكلمات', crop: 'اقتصاص الصورة', cropHint: 'اسحب حواف الإطار أو زواياه. تبقى الصورة كاملة محفوظة.', cropWhole: 'الصورة كاملة', cropApply: 'اقتصاص',
     cropThin: 'الجزء المتبقي ضيق جدًا.', cropLeft: 'الحافة اليسرى', cropTop: 'الحافة العليا', cropRight: 'الحافة اليمنى', cropBottom: 'الحافة السفلى', deletePicture: 'حذف الصورة', pictureMissing: 'لا يمكن عرض هذه الصورة.',
     moveUp: 'نقل إلى الأعلى', moveDown: 'نقل إلى الأسفل',
     pageSetup: 'إعداد الصفحة', print: 'طباعة', orientation: 'الاتجاه', portrait: 'عمودي', landscape: 'أفقي', marginTop: 'أعلى',
@@ -207,7 +207,7 @@ export const MESSAGES: Readonly<Record<'en' | 'fr' | 'ar' | 'es', EditorMessages
     deleteTable: 'Eliminar tabla', merge: 'Combinar celdas', split: 'Dividir celda', header: 'Fila de encabezado', narrower: 'Columna más estrecha', wider: 'Columna más ancha', evenColumns: 'Columnas iguales',
     shorter: 'Fila más baja', taller: 'Fila más alta', autoHeight: 'Altura automática', borders: 'Bordes', bordersAll: 'Todos los bordes', bordersOutside: 'Solo el contorno', bordersRows: 'Líneas horizontales',
     bordersNone: 'Sin bordes', shading: 'Sombreado', shadingOptions: 'Colores de sombreado', frame: 'Enmarcar', shades: 'Sin sombreado|Gris claro|Gris|Amarillo claro|Amarillo|Azul claro|Verde claro|Rojo claro|Violeta claro', pictureSmaller: 'Imagen más pequeña', pictureLarger: 'Imagen más grande', pictureLeft: 'Imagen a la izquierda', pictureCenter: 'Imagen en el centro',
-    pictureRight: 'Imagen a la derecha', pictureWrap: 'Texto junto a la imagen', pictureBelow: 'Imagen debajo de las palabras', crop: 'Recortar la imagen', cropHint: 'Arrastra los bordes o las esquinas del marco. La imagen entera se conserva.', cropWhole: 'Imagen entera', cropApply: 'Recortar',
+    pictureRight: 'Imagen a la derecha', pictureWrap: 'Texto junto a la imagen', pictureFoot: 'Al pie de la página', pictureBorder: 'Marco alrededor de la imagen', pictureBelow: 'Imagen debajo de las palabras', crop: 'Recortar la imagen', cropHint: 'Arrastra los bordes o las esquinas del marco. La imagen entera se conserva.', cropWhole: 'Imagen entera', cropApply: 'Recortar',
     cropThin: 'La parte conservada es demasiado estrecha.', cropLeft: 'Borde izquierdo', cropTop: 'Borde superior', cropRight: 'Borde derecho', cropBottom: 'Borde inferior', deletePicture: 'Eliminar la imagen', pictureMissing: 'Esta imagen no se puede mostrar.',
     moveUp: 'Subir', moveDown: 'Bajar',
     pageSetup: 'Configurar página', print: 'Imprimir', orientation: 'Orientación', portrait: 'Vertical', landscape: 'Horizontal', marginTop: 'Arriba',

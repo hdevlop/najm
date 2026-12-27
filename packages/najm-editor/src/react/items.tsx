@@ -386,7 +386,7 @@ export function pictureTools({ picture }: EditorState, commands: EditorCommands,
   if (!picture) return null;
   const button = (label: string, icon: ReactNode, run: () => void, { pressed, enabled = true }: { pressed?: boolean; enabled?: boolean } = {}): ToolItem => ({ kind: 'button', label, icon, run, pressed, enabled });
   const turn = (change: PictureChange) => () => { commands.run({ type: 'picture', change }); };
-  const { align, cell, wrap, canWrap, below, free } = picture;
+  const { align, cell, wrap, canWrap, below, free, foot, border } = picture;
   const side = (value: typeof align, label: string) => button(label, ICONS[value], turn({ align: value }), { pressed: !free && align === value });
   return {
     smaller: button(m.pictureSmaller, '−', turn({ step: -1 })),
@@ -395,6 +395,8 @@ export function pictureTools({ picture }: EditorState, commands: EditorCommands,
     left: side('left', m.pictureLeft), center: side('center', m.pictureCenter), right: side('right', m.pictureRight),
     below: cell ? button(m.pictureBelow, ICONS.below, turn({ below: !below }), { pressed: below }) : null,
     wrap: cell ? null : button(m.pictureWrap, ICONS.wrap, turn({ wrap: !wrap }), { pressed: wrap, enabled: wrap || canWrap }),
+    foot: cell ? null : button(m.pictureFoot, ICONS.foot, turn({ foot: !foot }), { pressed: Boolean(foot) }),
+    border: cell ? null : button(m.pictureBorder, ICONS.border, turn({ border: border ? null : { width: 1, color: '000000' } }), { pressed: Boolean(border) }),
     crop: cell ? null : button(m.crop, ICONS.crop, () => commands.open('crop'), { pressed: picture.crop !== null }),
     remove: button(m.deletePicture, ICONS.remove, () => { commands.run({ type: 'delete' }); }),
     ...(cell ? { moveUp: null, moveDown: null } : moving(commands, m)),

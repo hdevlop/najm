@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.5 - unreleased
+
+- **A picture at the foot of its page.** `foot` on a picture: it stands at the
+  bottom of the writing, whatever room its page has left, and what follows it
+  there goes with it. Its tools have it beside « Text beside the picture ». A
+  Word picture kept at the bottom of its page comes so when nothing is written
+  after it, and goes back to Word at the bottom of the margins.
+- **A frame around a picture.** `border` is a line of a width in points and a
+  colour, half of it over the picture's edge as in Word, with a soft `shadow`
+  if it says so. It is read from Word files and written to them, printed, and
+  put or taken away with one button.
+- A document that uses neither has the same pages as before.
+
 ## 0.5.4 - 2026-12-27
 
 - **A paragraph kept with the next.** `keepNext`, Word's « Keep with next »: an

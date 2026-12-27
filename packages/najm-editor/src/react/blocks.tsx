@@ -20,14 +20,16 @@ function Picture({ src, host, words, style, index }: { src: string; host: Editor
 }
 
 /** A picture where it stands: at its share of the writing width, never taller than a page, its cut sides outside its frame. */
-export const ImageView = memo(function ImageView({ block: { id, src, width, ratio, align, wrap, crop, inset }, host, words, shift }: { block: ImageBlock; host: EditorHost; words: PictureWords; shift?: Shift }) {
+export const ImageView = memo(function ImageView({ block: { id, src, width, ratio, align, wrap, crop, inset, border }, host, words, shift, push = shift?.push }: { block: ImageBlock; host: EditorHost; words: PictureWords; shift?: Shift; push?: number }) {
   const { left, top, right, bottom } = crop ?? { left: 0, top: 0, right: 0, bottom: 0 };
   const [across, down] = [100 - left - right, 100 - top - bottom];
+  // Half over the picture's edge, as Word draws it, and above it: the picture goes under its line (`isolation`, and its own `zIndex`).
+  const line: CSSProperties = border ? { isolation: 'isolate', outline: `${border.width}pt solid #${border.color}`, outlineOffset: `${-border.width / 2}pt`, ...(border.shadow ? { boxShadow: `2pt 2pt 4pt ${border.width / 2}pt rgb(0 0 0 / .43)` } : {}) } : {};
   const wide = `min(${width}%, var(--ne-picture-height, 9999in) * ${ratio})`;
   return (
-    <div className="ne-image" data-block={id} data-wrap={wrap && align} style={{ ...(wrap ? { width: wide } : inset !== undefined ? { textAlign: 'left', paddingTop: `${inset.top}mm` } : { textAlign: align }), marginTop: shift?.push }}>
-      <span className="ne-frame" style={{ width: wrap ? '100%' : wide, aspectRatio: ratio, ...(inset && !wrap ? { marginLeft: `${Math.max(0, Math.min(100 - width, inset.left))}%` } : {}) }}>
-        <Picture src={src} host={host} words={words} style={{ width: `${10_000 / across}%`, height: `${10_000 / down}%`, left: `${(-100 * left) / across}%`, top: `${(-100 * top) / down}%` }} />
+    <div className="ne-image" data-block={id} data-wrap={wrap && align} style={{ ...(wrap ? { width: wide } : inset !== undefined ? { textAlign: 'left', paddingTop: `${inset.top}mm` } : { textAlign: align }), marginTop: push }}>
+      <span className="ne-frame" style={{ width: wrap ? '100%' : wide, aspectRatio: ratio, ...line, ...(inset && !wrap ? { marginLeft: `${Math.max(0, Math.min(100 - width, inset.left))}%` } : {}) }}>
+        <Picture src={src} host={host} words={words} style={{ width: `${10_000 / across}%`, height: `${10_000 / down}%`, left: `${(-100 * left) / across}%`, top: `${(-100 * top) / down}%`, ...(border ? { zIndex: -1 } : {}) }} />
       </span>
     </div>
   );

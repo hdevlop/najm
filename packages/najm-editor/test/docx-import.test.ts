@@ -159,6 +159,25 @@ describe('pictures', () => {
     expect(notices).toEqual([]);
   });
 
+  it('stay at the foot of their page when Word keeps them there and nothing follows, with their frame', async () => {
+    const low = (down: string, across = '<wp:posOffset>3219450</wp:posOffset>') => drawing('a', {
+      kind: 'anchor', extent: [1_800_000, 900_000],
+      open: `<wp:positionH relativeFrom="margin">${across}</wp:positionH><wp:positionV relativeFrom="margin">${down}</wp:positionV><wp:wrapSquare wrapText="bothSides"/>`,
+      xfrm: '<a:ln w="38100"><a:solidFill><a:srgbClr val="1F2937"/></a:solidFill></a:ln><a:effectLst><a:outerShdw/></a:effectLst>',
+    });
+    const at = (mm: number) => `<wp:posOffset>${mm * 36_000}</wp:posOffset>`;
+    const shape = async (body: string) => (await opened(body, parts)).document.blocks.map((block) => (block.kind === 'image' ? [block.align, block.foot ?? false, block.wrap ?? false, block.border] : block.kind === 'text' ? block.paragraphs.join('|') : block.kind));
+    const border = { width: 3, color: '1f2937', shadow: true as const };
+    // The writing is 247 mm high: a picture of 25 mm at 220 ends at its last line.
+    expect(await shape(p(r('Fin')) + p(low(at(220))) + p())).toEqual(['Fin', ['right', true, false, border]]);
+    // Held by the last words, it goes under them; before a page break, it ends its page.
+    expect(await shape(p(low('<wp:align>bottom</wp:align>', '<wp:align>center</wp:align>') + r('Fin')))).toEqual(['Fin', ['center', true, false, border]]);
+    expect(await shape(p(r('Un')) + p(low(at(220))) + p(r('Deux'), '<w:pageBreakBefore/>'))).toEqual(['Un', ['right', true, false, border], 'Deux']);
+    // Higher on the page, or with words after its own: where it was, with words beside it.
+    expect(await shape(p(low(at(60)) + r('Fin')))).toEqual([['right', false, true, border], 'Fin']);
+    expect(await shape(p(low(at(220)) + r('Un')) + p(r('Deux')))).toEqual([['right', false, true, border], 'Un|Deux']);
+  });
+
   it('are left out, and said, when they cannot be shown; nothing is fetched for them', async () => {
     const { fetch } = globalThis;
     const asked: unknown[] = [];

@@ -192,7 +192,7 @@ export class BlockWriter {
     this.placed.set(entry, id);
     if (wrap && !beside) this.notes.push({ kind: 'floatingPicture', near, blockId: id });
     const placed = { ...shape, ...(beside ? { wrap: true as const } : {}) };
-    return { id, kind: 'image', src: found.src, ...(entry.inset === undefined ? {} : { inset: entry.inset }), width: sizePicture(placed, share, room), align, ...placed };
+    return { id, kind: 'image', src: found.src, ...(entry.inset === undefined ? {} : { inset: entry.inset }), ...(entry.foot ? { foot: true as const } : {}), ...(entry.border ? { border: entry.border } : {}), width: sizePicture(placed, share, room), align, ...placed };
   }
 }
 

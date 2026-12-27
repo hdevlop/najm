@@ -117,7 +117,7 @@ function* readFile(bytes: Uint8Array, limits: DocxLimits, host: EditorHost, mark
   const { margins, ...sheet } = sheetOfSection(sections[0]);
   const geometry = pageGeometry({ ...sheet, ...(margins ? { margins } : {}) });
   const budget = { left: limits.elements * 2 };
-  const shared = { styles, lists, sheet: { width: geometry.textWidth, page: geometry.width, left: geometry.margins.left }, limits: { ...DEFAULT_LIMITS, ...host.limits }, mark, budget };
+  const shared = { styles, lists, sheet: { width: geometry.textWidth, page: geometry.width, left: geometry.margins.left, height: geometry.textHeight, top: geometry.margins.top }, limits: { ...DEFAULT_LIMITS, ...host.limits }, mark, budget };
   const reader = new DocumentReader({
     segment(line) {
       if (pictures.length >= (host.limits?.pictures ?? DEFAULT_LIMITS.pictures)) throw new DocxError('tooLong');

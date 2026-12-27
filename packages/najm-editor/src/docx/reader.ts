@@ -2,7 +2,7 @@ import { LINE_HEIGHT, WORD_LINE, spacingOfHeight } from '../clipboard/look';
 import { KEPT_TAG } from './extensions';
 import { RTL_LETTER } from '../document/direction';
 import type { DocumentLimits } from '../document/host';
-import { INDENT_MOST_PT, MOST_TABS, indentFields, type ImageCrop, type ParagraphLayout, type TabStop, type TableBlock } from '../document/model';
+import { INDENT_MOST_PT, MOST_TABS, indentFields, type ImageCrop, type ParagraphLayout, type PictureBorder, type TabStop, type TableBlock } from '../document/model';
 
 const TAB_KIND: Readonly<Record<string, TabStop['kind']>> = { left: 'start', start: 'start', center: 'center', right: 'end', end: 'end', decimal: 'decimal', bar: 'bar' };
 const TAB_LEADER: Readonly<Record<string, TabStop['leader']>> = { dot: 'dot', hyphen: 'hyphen', underscore: 'underscore', heavy: 'underscore', middleDot: 'middleDot' };
@@ -26,7 +26,7 @@ import { EXPONENT, joinMath, scriptCharacters } from '../math/write';
 import { yearsAsShown } from '../math/years';
 import { TABLE_SIZE, normalWidths } from '../text/grid';
 import { DocxError, excerpt, type DocxNoticeKind, type Steps } from './common';
-import { besideOf, drawnBoxes, floatSide, pictureRows, placeOf, styleLength, type DrawnBox, type Sheet, type Side } from './drawings';
+import { besideOf, borderOf, drawnBoxes, floatSide, footOf, pictureRows, placeOf, styleLength, type DrawnBox, type Sheet, type Side } from './drawings';
 import { lineBounds, straightLine, type Segment } from './line';
 import { cutLines, joinTables, layoutMerges, visualRows, type CellSegment, type InnerTable, type Layout, type OuterCell, type PlacedBox } from './layout';
 import { equationRuns, equationText, symbolCharacter } from './math';
@@ -61,12 +61,12 @@ export type TableEntry = Pick<TableBlock, 'align' | 'header' | 'placement' | 'wi
   rightToLeft: boolean; pictures?: CellPictureItem[];
 };
 /** `float`: where the page shows it, when it floats over or between the words. */
-export type PictureEntry = Shown & { type: 'picture'; inset?: { left: number; top: number }; align: Side; near: string; wrap?: true; float?: PlacedBox };
+export type PictureEntry = Shown & { type: 'picture'; inset?: { left: number; top: number }; align: Side; near: string; wrap?: true; float?: PlacedBox; border?: PictureBorder; /** At the foot of its page. */ foot?: true };
 export type Entry = Paragraph | TableEntry | PictureEntry;
 /** `column`: where Word's next column begins, until its section is read. */
 type Read = Entry | { type: 'column' };
 /** `at`: how many of its paragraph's pieces come before a picture in the line; a floating one has none. */
-type PendingPicture = Shown & { at?: number; beside?: 'left' | 'right'; floating?: true; float?: PlacedBox };
+type PendingPicture = Shown & { at?: number; beside?: 'left' | 'right'; floating?: true; float?: PlacedBox; border?: PictureBorder; foot?: Side };
 /** Words a cell holds, with the pictures over or under them, and where they stand. */
 type Cell = { lines: Paragraph[]; pictures: Omit<CellPictureItem, 'row' | 'column'>[]; align?: Side };
 const NO_CELL: Cell = { lines: [], pictures: [] };
@@ -280,6 +280,8 @@ export class DocumentReader {
   private readonly floats = new Map<Entry, number>();
   private readonly marks = new Map<Paragraph, { text: string; x: number }[]>();
   private readonly pinned = new Set<PendingPicture>();
+  /** The pictures Word keeps at the foot of their page, and at which side. */
+  private readonly feet = new Map<Entry, Side>();
   private readonly explicitHeaders = new Set<TableEntry>();
   /** Notes met in the paragraph being read: they are placed by its words once it is read. */
   private open: Note[] = [];
@@ -324,9 +326,32 @@ export class DocumentReader {
     this.endSection(sections.at(-1) ?? body);
     this.pairFloats();
     if (!this.own) this.arrangeAnchors();
+    this.settleFeet();
     // Word ends a file with a paragraph: after a table it is nothing the person wrote.
     const last = this.entries.at(-1);
     if (!this.own && isParagraph(last) && !worded(last) && !last.layout.pageBreak && this.entries.at(-2)?.type === 'table') this.entries.pop();
+  }
+
+  /**
+   * A picture Word keeps at the foot of its page stands there when nothing is
+   * written after it on that page, its own paragraph apart: it goes after
+   * those words, and the blank lines under it go. Any other stays in its place.
+   */
+  private settleFeet() {
+    for (const [entry, side] of this.feet) {
+      const at = this.entries.indexOf(entry);
+      if (at < 0 || entry.type !== 'picture') continue;
+      if (this.own) { Object.assign(entry, { align: side, foot: true }); continue; }
+      const next = this.entries.findIndex((item, index) => index > at && isParagraph(item) && Boolean(item.layout.pageBreak));
+      const after = this.entries.slice(at + 1, next < 0 ? undefined : next);
+      // The words beside it are its own paragraph's.
+      const words = entry.wrap && after[0]?.type === 'paragraph' ? after.slice(0, 1).filter((item) => isParagraph(item) && worded(item)) : [];
+      if (after.slice(words.length).some((item) => !isParagraph(item) || worded(item) || item.marker)) continue;
+      delete entry.wrap;
+      delete entry.inset;
+      Object.assign(entry, { align: side, foot: true });
+      this.entries.splice(at, after.length + 1, ...words, entry);
+    }
   }
 
   /** A floating object occupies the blank space at its anchor. Once it is in
@@ -857,7 +882,7 @@ export class DocumentReader {
     // Pictures side by side, with no words among them: a row of them.
     const sideBySide = own || paragraph.pieces.some((piece) => piece.text.trim() || BREAKS.has(piece.text)) ? [] : pictureRows(pictures, para.bidi === true, sheet);
     pictures = pictures.filter((item) => !sideBySide.some((found) => found.pictures.includes(item)));
-    for (const item of pictures) if (item.floating && !item.beside) this.note('floatingPicture');
+    for (const item of pictures) if (item.floating && !item.beside && !item.foot) this.note('floatingPicture');
     this.current = null;
     if (paragraph.pieces.at(-1)?.clear) paragraph.pieces.pop();
     const shown = yearsAsShown(paragraph.pieces.map(({ text, props, math }) => ({ text, turned: Boolean(props.rtl) && !math })));
@@ -907,11 +932,12 @@ export class DocumentReader {
     const said = (part: (typeof parts)[number]) => 'pieces' in part && part.pieces.some((piece) => piece.text.trim());
     const lead = Math.max(0, parts.findIndex(said));
     const picture = (item: PendingPicture) => {
-      const { at: _at, beside: side, floating: _floating, float, ...shown } = item;
+      const { at: _at, beside: side, floating: _floating, float, foot, ...shown } = item;
       this.breakHere();
       const placed: PictureEntry = { type: 'picture', ...shown, near, ...(item === beside && side ? { align: side, wrap: true as const } : { align: float ? floatSide(float, sheet) : side ?? sideOf(layout), ...(float ? { float } : {}) }) };
       this.entries.push(placed);
       if (this.pinned.has(item)) this.floats.set(placed, 0);
+      if (foot) this.feet.set(placed, foot);
       if (float && this.segments.has(item.picture)) {
         placed.inset = { left: Math.max(0, Math.min(100, float.x / sheet.width * 100)), top: this.segments.get(item.picture) ?? 0 };
         this.floats.set(placed, float.height);
@@ -1390,8 +1416,10 @@ export class DocumentReader {
     const beside = anchor && besideOf(anchor, width ?? 0, sheet);
     const floating = Boolean(anchor) || /position\s*:\s*absolute/iu.test(style);
     const float = floating && !beside ? placeOf(anchor, width, ratio, sheet) : null;
+    const foot = anchor && !this.table && width && ratio ? footOf(anchor, width, width / ratio, sheet) : undefined;
+    const border = borderOf(node);
     const pending: PendingPicture = {
-      picture: found, width, ratio, ...(crop ? { crop } : {}), ...(beside ? { beside } : {}), ...(floating ? { floating: true as const } : {}), ...(float ? { float } : {}),
+      picture: found, width, ratio, ...(crop ? { crop } : {}), ...(beside ? { beside } : {}), ...(floating ? { floating: true as const } : {}), ...(float ? { float } : {}), ...(foot ? { foot } : {}), ...(border ? { border } : {}),
       ...(floating || !this.current ? {} : { at: this.current.pieces.length }),
     };
     if (beside && child(anchor, 'wp:positionV')?.attrs.relativeFrom === 'margin' && Number(ownText(find(child(anchor, 'wp:positionV'), 'wp:posOffset'))) > 0) this.pinned.add(pending);

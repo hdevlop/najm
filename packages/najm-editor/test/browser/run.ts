@@ -3732,6 +3732,62 @@ await check('line spacing said exactly: Word’s lines from the menu, any height
   assert.deepEqual((await layoutOfP())?.map(({ index, lineSpacing, spacing: step }) => [index, lineSpacing ?? step]), [[1, { lines: 1.5 }], [2, { pt: 18 }], [3, 'airy']]);
 });
 
+await check('a picture at the foot of its page stands there on the sheet, on the pages and in print, what follows with it, the next page where it was', async () => {
+  const lines = (count: number, name: string) => Array.from({ length: count }, (_, index) => `${name} ${index + 1}`);
+  const picture = { id: 'low', kind: 'image' as const, src: SQUARE, width: 30, ratio: 2, align: 'right' as const, foot: true as const, border: { width: 3, color: '000000', shadow: true as const } };
+  const value = doc([text('a', lines(10, 'Ligne')), picture, text('b', ['Dessous']), text('c', lines(5, 'Suite'), { layout: [{ index: 0, pageBreak: true }] })]);
+  const plain = { ...value, blocks: value.blocks.map((block) => (block.kind === 'image' ? { ...block, foot: undefined } : block)) };
+  await show({ a: { value: JSON.parse(JSON.stringify(plain)), ribbon: true } });
+  await paged(2);
+  const tops = async () => (await settled(), page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll('#a .ne-sheet > [data-block]'), (item) => [(item as HTMLElement).dataset.block, (item.querySelector('.ne-frame, [data-paragraph]') ?? item).getBoundingClientRect().top]))));
+  const before = await tops();
+  await show({ a: { value, ribbon: true } });
+  await paged(2);
+  const after = await tops();
+  assert.ok(after.low - before.low > 100, `${before.low} then ${after.low}`);
+  // What follows it goes with it; the next page has not moved.
+  assert.ok(Math.abs((after.b - after.low) - (before.b - before.low)) < 1.5, JSON.stringify([before, after]));
+  assert.ok(Math.abs(after.c - before.c) < 1.5, JSON.stringify([before, after]));
+  // On the page as printed, it ends at the last of the writing's height, inside its page.
+  await showPages(value);
+  await previewed(2);
+  const measured = await page.evaluate(() => {
+    const sheet = document.querySelector('.ne-page[data-page="1"]')!;
+    const box = sheet.getBoundingClientRect();
+    const foot = parseFloat(getComputedStyle(sheet).paddingBottom);
+    const last = sheet.querySelector('[data-block=b]')!.getBoundingClientRect();
+    const frame = getComputedStyle(sheet.querySelector('.ne-frame')!);
+    return { left: box.bottom - foot - last.bottom, tall: box.height, ratio: 297 * 96 / 25.4, line: frame.outlineWidth, shadow: frame.boxShadow };
+  });
+  assert.ok(measured.left >= 0 && measured.left < 20, JSON.stringify(measured));
+  assert.ok(Math.abs(measured.tall - measured.ratio) < 1, JSON.stringify(measured));
+  assert.equal(measured.line, '4px');
+  // All of the line is seen, the half over the picture too: read from what is drawn, 3 pt high over its top edge.
+  const top = await page.locator('.ne-page .ne-frame').evaluate((frame) => { const box = frame.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y }; });
+  const strip = await page.screenshot({ clip: { x: Math.round(top.x), y: Math.round(top.y) - 6, width: 1, height: 12 } });
+  const dark = await page.evaluate(async (data) => {
+    const image = new Image(); image.src = `data:image/png;base64,${data}`; await image.decode();
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 12 }); const draw = canvas.getContext('2d', { willReadFrequently: true })!; draw.drawImage(image, 0, 0);
+    return Array.from({ length: 12 }, (_, y) => draw.getImageData(0, y, 1, 1).data.slice(0, 3).every((part) => part < 90)).filter(Boolean).length;
+  }, strip.toString('base64'));
+  assert.ok(dark >= 3 && dark <= 5, `${dark} px of the line are seen`);
+  assert.notEqual(measured.shadow, 'none');
+  // Its tools say it, and take it back up in one step.
+  await show({ a: { value, ribbon: true } });
+  await paged(2);
+  await page.locator('#a .ne-sheet [data-block=low] img').click();
+  const tool = ribbon().getByRole('button', { name: 'At the foot of the page', exact: true });
+  assert.equal(await tool.getAttribute('aria-pressed'), 'true');
+  await tool.click();
+  assert.equal((await block<ImageBlock>('low')).foot, undefined);
+  assert.ok(Math.abs((await tops()).c - (await tops()).b) > 100);
+  await ribbon().getByRole('button', { name: 'Frame around the picture', exact: true }).click();
+  assert.equal((await block<ImageBlock>('low')).border, undefined);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await block('low'), picture);
+});
+
 await check('a paragraph kept with the next goes to its page with it, written, read and printed; ticked in the paragraph options, one step, never in a cell', async () => {
   const long = Array.from({ length: 34 }, (_, index) => `Ligne ${index + 1}`);
   const value = doc([
@@ -4110,7 +4166,7 @@ await check('a picture’s tab keeps its size, crop, wrap and moves together, ta
   assert.deepEqual(await groups(), [
     'History:Undo,Redo',
     'Size:Smaller picture,Larger picture,Crop the picture',
-    'Position:Picture on the left,Picture in the middle,Picture on the right,Text beside the picture',
+    'Position:Picture on the left,Picture in the middle,Picture on the right,Text beside the picture,At the foot of the page,Frame around the picture',
     'Arrange:Move up,Move down',
     'Delete:Delete the picture',
   ]);

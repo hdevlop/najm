@@ -134,11 +134,11 @@ class DocumentWriter {
   }
 
   /** A picture as it is placed, what is cut from it kept out of sight; null, and said, when there is none to write. */
-  private picture({ src, width, ratio, crop, wrap, align, id }: ImageBlock): PictureRun | null {
+  private picture({ src, width, ratio, crop, wrap, align, id, foot, border }: ImageBlock): PictureRun | null {
     const found = this.pictures.get(src);
     if (!found) { this.lost(src, id, ''); return null; }
     const shown = (width / 100) * this.room.textWidth;
-    return { picture: found.index, width: shown, height: shown / ratio, ...(crop ? { crop } : {}), ...(wrap && align !== 'center' ? { wrap: align } : {}) };
+    return { picture: found.index, width: shown, height: shown / ratio, ...(crop ? { crop } : {}), ...(wrap && align !== 'center' ? { wrap: align } : foot ? { foot: align } : {}), ...(border ? { border } : {}) };
   }
   readonly missing = new Map<string, DocxNoticeKind>();
   private lost(src: string, blockId: string, near: string, cell?: { row: number; column: number }) { this.notes.push({ kind: this.missing.get(src) ?? 'picture', near, blockId, asset: assetOf(src), ...(cell ? { cell } : {}) }); }

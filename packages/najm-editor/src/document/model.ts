@@ -184,6 +184,7 @@ export interface TableBlock {
 }
 
 export type ImageCrop = { left: number; top: number; right: number; bottom: number };
+export type PictureBorder = { width: number; color: string; shadow?: true };
 export interface ImageBlock {
   id: string;
   kind: 'image';
@@ -196,8 +197,12 @@ export interface ImageBlock {
   align: 'left' | 'center' | 'right';
   /** Where it stands freely, over what `align` says: from the writing's left side in per cent of its width, and under the block before it in millimetres. */
   inset?: { left: number; top: number };
+  /** At the foot of its page, with what follows it there. Not with words beside it. */
+  foot?: true;
   /** The text after it runs beside it, at its left or right side. */
   wrap?: true;
+  /** A line around it, half of it over its edge, its `width` in points. `shadow`: a soft one behind it, to the right and under. */
+  border?: PictureBorder;
   /** Cut from each side, in per cent of the whole picture, which `src` keeps. */
   crop?: ImageCrop;
 }

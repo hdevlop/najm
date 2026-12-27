@@ -44,14 +44,14 @@ const TableShare = memo(function TableShare({ block, from, to, ...rest }: { bloc
 });
 
 /** A document's blocks as they are read and printed, or a page's share of them: the same drawing as where they are written. */
-function Blocks({ document, host, words, options, share, setup }: { document: EditorDocument; host: EditorHost; words: BlockWords; options: ContentOptions; share: ShareOf; setup: ExtensionSetup }) {
+function Blocks({ document, host, words, options, share, setup, feet }: { document: EditorDocument; host: EditorHost; words: BlockWords; options: ContentOptions; share: ShareOf; setup: ExtensionSetup; feet?: Laid['feet'] }) {
   return blocksOn(document, host).map(({ block, locked, listFrom }) => {
     const slice = share(block.id);
     if (!slice) return null;
     const { from, to } = slice;
     if (block.kind === 'text') return <TextShare key={block.id} block={block} listFrom={listFrom} from={from} to={to} locked={locked} options={options} />;
     if (block.kind === 'table') return <TableShare key={block.id} block={block} from={from} to={to} host={host} words={words} options={options} />;
-    if (block.kind === 'image') return <ImageView key={block.id} block={block} host={host} words={words} />;
+    if (block.kind === 'image') return <ImageView key={block.id} block={block} host={host} words={words} push={feet?.get(block.id)} />;
     return <ExtensionView key={block.id} block={block} host={host} setup={setup} mode="print" language={document.language} words={words} />;
   });
 }
@@ -291,7 +291,7 @@ export const NDocumentPages = forwardRef<NDocumentPagesHandle, NDocumentPagesPro
               <div key={index} className="ne-page ne-type" lang={value.language} dir={directionOf(value.language)} data-page={index + 1}
                 style={{ ...typeOf(value, fonts), ...sheetSizes(value.page, room), ...(room && index ? { paddingTop: `${room.top}mm` } : {}) }}>
                 {decoratePage?.(index, pages.length)}
-                <div className="ne-flow"><Blocks document={value} host={host} words={words} options={options} share={shares ? (id) => shares.get(id) ?? null : everything} setup={setup} /></div>
+                <div className="ne-flow"><Blocks document={value} host={host} words={words} options={options} share={shares ? (id) => shares.get(id) ?? null : everything} setup={setup} feet={laid?.laid.feet} /></div>
                 <Running page={value.page} index={index} count={pages.length} host={host} words={words} options={options} />
               </div>
             );

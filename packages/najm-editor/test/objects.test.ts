@@ -171,6 +171,27 @@ describe('a picture', () => {
     expect(pictureState(page, whole('pic'), host)).toMatchObject({ canWrap: true, wrap: false, crop: null, width: 30 });
   });
 
+  it('stands at the foot of its page and has a frame, until it is put elsewhere', () => {
+    const page = doc(text('a', ['Avant']), { ...image, inset: { left: 10, top: 5 } }, text('b', ['Après']));
+    const run = (document: EditorDocument, what: Extract<EditorCommand, { type: 'picture' }>['change']) => done(document, whole('pic'), { type: 'picture', change: what });
+    const low = run(page, { foot: true });
+    expect(pictureOf(low)).toEqual({ ...image, foot: true });
+    expect(pictureState(low.document, whole('pic'), host)).toMatchObject({ foot: true, wrap: false });
+    // Another side or size leaves it there; words beside it, or another place, do not.
+    expect(pictureOf(run(run(low.document, { align: 'right' }).document, { width: 50 }))).toEqual({ ...image, foot: true, align: 'right', width: 50 });
+    expect(pictureOf(run(low.document, { wrap: true }))).toEqual({ ...image, wrap: true });
+    expect(pictureOf(run(run(low.document, { wrap: true }).document, { foot: true }))).toEqual({ ...image, foot: true });
+    expect(pictureOf(done(low.document, whole('pic'), { type: 'move', blockId: 'pic', to: { before: 'a' }, side: 'center' }))).toEqual({ ...image, align: 'center' });
+    expect(pictureOf(run(low.document, { foot: false }))).toEqual(image);
+    const border = { width: 3, color: '1f2937', shadow: true as const };
+    const framed = run(low.document, { border });
+    expect(pictureOf(framed)).toEqual({ ...image, foot: true, border });
+    expect(pictureOf(run(framed.document, { border: null }))).toEqual({ ...image, foot: true });
+    const wrong = (more: object) => checkDocument({ ...page, blocks: [{ ...image, ...more }] } as never, host).map(({ path }) => path);
+    expect(wrong({ wrap: true, foot: true })).toEqual(['blocks[0].foot']);
+    expect(wrong({ border: { width: 0, color: '000000' } })).toEqual(['blocks[0].border.width']);
+  });
+
   it('stands over or under a cell’s words', () => {
     const first = done(doc(table), inCell(1, 0, 0), { type: 'insertImage', src: PICTURE, ratio: 2, width: 12 });
     const both = done(first.document, inCell(1, 0, 5), { type: 'insertImage', src: PICTURE, ratio: 1 });

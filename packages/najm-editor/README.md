@@ -150,7 +150,8 @@ an hour; in another tab or program it is words, tables and pictures.
 
 The bar inserts them. With one selected, its tools stand at the foot of the
 editor: rows and columns, merged cells, a header row, widths and heights,
-shading and borders; a picture's size, side, crop, and words beside it. A cell
+shading and borders; a picture's size, side, crop and frame, words beside
+it, or its place at the foot of the page. A cell
 holds words as a text does, with pictures over and under them.
 
 A table or a picture is dragged by its grip, and a line shows where it goes. A

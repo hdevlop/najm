@@ -58,7 +58,8 @@ function alone<T extends Placed>({ wrap: _wrap, ...picture }: T, room: PictureRo
 export function wrapPicture<T extends Placed>(picture: T, on: boolean, side: 'left' | 'right', room: PictureRoom): T {
   if (!on) return picture.wrap ? alone(picture, room) : picture;
   if (picture.wrap) return picture;
-  const next: T = { ...picture, wrap: true, align: picture.align === 'center' ? side : picture.align };
+  const { foot: _foot, ...flowing } = picture as T & Pick<ImageBlock, 'foot'>;
+  const next = { ...flowing, wrap: true, align: picture.align === 'center' ? side : picture.align } as T;
   return { ...next, width: Math.min(picture.width, pictureMost(next, room)) };
 }
 /** The lowest a picture stands under what is before it, in millimetres, whatever the page. */
@@ -70,6 +71,13 @@ export function insetPicture<T extends Placed & Pick<ImageBlock, 'inset'>>(pictu
   const kept = (value: number, most: number) => hundredth(Math.max(0, Math.min(most, Number.isFinite(value) ? value : 0)));
   // A little less than the page: what is drawn is never to the hair.
   return { ...rest, inset: { left: kept(left, 100 - picture.width), top: Math.floor(kept(top, Math.min(INSET_MOST, textHeight - height - 2)) * 10) / 10 } } as T;
+}
+/** At the foot of its page, on its own there; or back under what is before it. */
+export function footPicture<T extends Placed & Pick<ImageBlock, 'inset' | 'foot'>>(picture: T, on: boolean, room: PictureRoom): T {
+  const { foot: _foot, ...flowing } = picture;
+  if (!on) return flowing as T;
+  const { inset: _inset, ...plain } = picture.wrap ? alone(flowing as T, room) : (flowing as T);
+  return { ...plain, foot: true } as T;
 }
 /** To a side, or the middle: words run beside a picture at a side, never around one in the middle. */
 export const alignPicture = <T extends Placed>(picture: T, align: ImageBlock['align'], room: PictureRoom): T => ({ ...(align === 'center' && picture.wrap ? alone(picture, room) : picture), align });

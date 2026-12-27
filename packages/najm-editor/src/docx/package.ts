@@ -81,7 +81,7 @@ export class Writer {
     return (['text', 'cell'] as const).flatMap((place) => [0, 1].map(() => ({ left: em(this.halves[place], LIST_EM[place].left), hanging: em(this.halves[place], LIST_EM[place].hanging) })));
   }
 
-  private drawing({ picture: index, width, height, crop, wrap }: PictureRun) {
+  private drawing({ picture: index, width, height, crop, wrap, foot, border }: PictureRun) {
     const id = ++this.drawings;
     const { turn } = this.pictures[index];
     // Word gives a turned picture's size, and what is cut from it, as before it was turned.
@@ -89,17 +89,26 @@ export class Writer {
     const sides = crop && keptSides(crop, turn);
     const cut = sides ? `<a:srcRect ${(['left', 'top', 'right', 'bottom'] as const).map((side) => `${side[0]}="${Math.round(sides[side] * 1000)}"`).join(' ')}/>` : '';
     const beside = emu(BESIDE_MM);
+    // The room of what is drawn over its edges.
+    const edge = border ? Math.round((border.width / 2 + (border.shadow ? 5 : 0)) * 12_700) : 0;
+    const size = `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="${edge}" t="${edge}" r="${edge}" b="${edge}"/>`;
+    const line = border ? `<a:ln w="${Math.round(border.width * 12_700)}"><a:solidFill><a:srgbClr val="${border.color.toUpperCase()}"/></a:solidFill><a:miter lim="800000"/></a:ln>`
+      + (border.shadow ? '<a:effectLst><a:outerShdw blurRad="50800" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="43000"/></a:srgbClr></a:outerShdw></a:effectLst>' : '') : '';
+    // Word places one turned a quarter by the frame it had before: it stays in its line.
+    const low = foot && !wrap && !isQuarter(turn);
     // One turned a quarter is placed by the frame it had, around the same middle.
     const open = wrap
       ? `<wp:anchor distT="0" distB="${emu(1)}" distL="${beside}" distR="${beside}" simplePos="0" relativeHeight="${id}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/>`
         + `<wp:positionH relativeFrom="column"><wp:align>${wrap}</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>${Math.round((cx - cy) / (isQuarter(turn) ? 2 : Infinity))}</wp:posOffset></wp:positionV>`
-        + `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/>`
-      : `<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/>`;
+        + `${size}<wp:wrapSquare wrapText="bothSides"/>`
+      : low ? `<wp:anchor distT="0" distB="0" distL="${beside}" distR="${beside}" simplePos="0" relativeHeight="${id}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/>`
+        + `<wp:positionH relativeFrom="margin"><wp:align>${foot}</wp:align></wp:positionH><wp:positionV relativeFrom="margin"><wp:align>bottom</wp:align></wp:positionV>${size}<wp:wrapTopAndBottom/>`
+      : `<wp:inline distT="0" distB="0" distL="0" distR="0">${border ? size : `<wp:extent cx="${cx}" cy="${cy}"/>`}`;
     return `<w:r><w:drawing>${open}<wp:docPr id="${id}" name="Image ${id}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>`
       + `<a:graphic><a:graphicData uri="${PICTURE}"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="image${index + 1}"/><pic:cNvPicPr/></pic:nvPicPr>`
       + `<pic:blipFill><a:blip r:embed="rIdImage${index + 1}"/>${cut}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>`
-      + `<pic:spPr><a:xfrm${turn ? `${turn.degrees ? ` rot="${turn.degrees * 60_000}"` : ''}${turn.mirrored ? ' flipH="1"' : ''}` : ''}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>`
-      + `</pic:pic></a:graphicData></a:graphic></wp:${wrap ? 'anchor' : 'inline'}></w:drawing></w:r>`;
+      + `<pic:spPr><a:xfrm${turn ? `${turn.degrees ? ` rot="${turn.degrees * 60_000}"` : ''}${turn.mirrored ? ' flipH="1"' : ''}` : ''}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${line}</pic:spPr>`
+      + `</pic:pic></a:graphicData></a:graphic></wp:${wrap || low ? 'anchor' : 'inline'}></w:drawing></w:r>`;
   }
 
   private paragraphXml({ runs, rtl, align, style, pageBreakBefore, keepNext, line, lines: said, exact, before, after, list, indent, end, first, tabs }: WordParagraph) {

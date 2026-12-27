@@ -32,7 +32,7 @@ export type { HistoryKey, HistoryScope } from './history/store';
 
 export { DEFAULT_MARGINS, HIGHLIGHTS, INDENT_MOST_PT, INDENT_STEP_PT, MOST_TABS, SCHEMA_VERSION, TAB_KINDS, TAB_LEADERS, TEXT_SIZES, indentFields, pageGeometry, paragraphIndents } from './document/model';
 export type {
-  Block, CellFormat, CellMerge, CellParagraphLayout, CellPicture, DocumentPage, EditorDocument, ExtensionBlock, Highlight, ImageBlock, ImageCrop, Json, LineSpacing,
+  Block, CellFormat, CellMerge, CellParagraphLayout, CellPicture, DocumentPage, EditorDocument, ExtensionBlock, Highlight, ImageBlock, ImageCrop, Json, LineSpacing, PictureBorder,
   PageMargins, ParagraphIndents, ParagraphLayout, TabKind, TabLeader, TabStop, TableBlock, TextBlock, TextRun, TextSize, TextStyle,
 } from './document/model';
 export { DocumentError, createDocument, openDocument, serializeDocument } from './document/document';

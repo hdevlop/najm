@@ -1,5 +1,5 @@
 import { RTL_LETTER } from '../document/direction';
-import type { ImageCrop, TextRun } from '../document/model';
+import type { ImageCrop, PictureBorder, TextRun } from '../document/model';
 import { leftToRight, mathExpressions } from '../math/expressions';
 import { mathTokens, type MathPart, type MathToken } from '../math/tokens';
 import { schoolYears } from '../math/years';
@@ -21,6 +21,9 @@ export type PictureRun = {
   picture: number; width: number; height: number; crop?: ImageCrop;
   /** The side the words run beside it from. */
   wrap?: 'left' | 'right';
+  /** The side it stands at, at the foot of its page. */
+  foot?: 'left' | 'center' | 'right';
+  border?: PictureBorder;
 };
 export type Run =
   | ({ text: string } & RunStyle)

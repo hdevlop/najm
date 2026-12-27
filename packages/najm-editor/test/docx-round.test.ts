@@ -87,6 +87,14 @@ describe('a document written to Word and read back', () => {
     expect(checkDocument({ ...document, blocks: [grid] } as never)).not.toEqual([]);
   });
 
+  it('keeps a picture at the foot of its page, and its frame', async () => {
+    const border = { width: 3, color: '1f2937', shadow: true as const };
+    const picture = { kind: 'image' as const, src: `data:image/png;base64,${btoa(String.fromCharCode(...png(400, 200)))}`, width: 30, ratio: 2 };
+    const document = french(text(['Avant']), { ...picture, id: 'x', align: 'right', foot: true, border }, { ...picture, id: 'y', align: 'center', border: { width: 0.5, color: '000000' } }, { ...text(['Après']), id: 'z' });
+    const back = (await importDocx((await exportDocx(document)).bytes)).document.blocks;
+    expect(back.filter((block) => block.kind === 'image').map(({ align, foot, border: line }) => [align, foot, line])).toEqual([['right', true, border], ['center', undefined, { width: 0.5, color: '000000' }]]);
+  });
+
   it('looks the same, twice over, whatever is in it', async () => {
     const failed: unknown[] = [];
     for (let seed = 1; seed <= 400; seed++) {
