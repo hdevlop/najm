@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.5.4 - 2026-12-27
 
 - **A paragraph kept with the next.** `keepNext`, Word's « Keep with next »: an
   instruction is never the last thing of a page, away from the drawing, the
