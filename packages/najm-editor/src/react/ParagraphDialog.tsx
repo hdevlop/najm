@@ -105,12 +105,15 @@ export function ParagraphDialog({ paragraphs: reached, page, language, type, opt
       before: shared((layout) => say(layout.before ?? 0)),
       after: shared((layout) => say(layout.after ?? 0)),
       way: shared<Way>(({ spacing, lineSpacing }) => (lineSpacing ? ('pt' in lineSpacing ? 'pt' : 'lines') : spacing ?? '')),
+      keep: shared<'on' | 'off'>((layout) => (layout.keepNext ? 'on' : 'off')),
+      // A cell's rows go to a page whole: nothing to keep.
+      kept: !paragraphs.some((item) => item.share),
       at: shared(({ lineSpacing }) => (lineSpacing ? say('pt' in lineSpacing ? lineSpacing.pt : lineSpacing.lines) : '')),
     };
   });
   // What is shown at first: nothing where they differ.
-  const begun = { outer: was.outer ?? '', end: was.end ?? '', special: was.special ?? MIXED, by: was.by ?? '', before: was.before ?? '', after: was.after ?? '', way: was.way ?? MIXED, at: was.at ?? '' } as const;
-  type Fields = { [Name in keyof typeof begun]: Name extends 'special' ? Special | typeof MIXED : Name extends 'way' ? Way | typeof MIXED : string };
+  const begun = { outer: was.outer ?? '', end: was.end ?? '', special: was.special ?? MIXED, by: was.by ?? '', before: was.before ?? '', after: was.after ?? '', way: was.way ?? MIXED, at: was.at ?? '', keep: was.keep ?? MIXED } as const;
+  type Fields = { [Name in keyof typeof begun]: Name extends 'special' ? Special | typeof MIXED : Name extends 'way' ? Way | typeof MIXED : Name extends 'keep' ? 'on' | 'off' | typeof MIXED : string };
   const [now, setNow] = useState<Fields>(begun);
   const set = (change: Partial<Fields>) => setNow((last) => ({ ...last, ...change }));
   const touched = (...names: (keyof Fields)[]) => names.some((name) => now[name] !== begun[name]);
@@ -167,6 +170,7 @@ export function ParagraphDialog({ paragraphs: reached, page, language, type, opt
         ...(way === MIXED || !touched('way', 'at') ? {}
           : way === 'lines' || way === 'pt' ? (height === null ? {} : { spacing: undefined, lineSpacing: way === 'lines' ? { lines: height } : { pt: height } })
           : { spacing: way === '' ? undefined : way, lineSpacing: undefined }),
+        ...(touched('keep') ? { keepNext: now.keep === 'on' || undefined } : {}),
       },
       ...(Object.keys(indents).length ? { indents } : {}),
     };
@@ -218,6 +222,7 @@ export function ParagraphDialog({ paragraphs: reached, page, language, type, opt
             <option value="lines">{m.lineMultiple}</option><option value="pt">{m.lineExactly}</option>
           </select></label>
           {field('at', now.way === 'pt' ? `${m.lineAt} (pt)` : m.lineAt, exact !== null)}
+          {was.kept && <label><input type="checkbox" name="keep" checked={now.keep === 'on'} ref={(box) => { if (box) box.indeterminate = now.keep === MIXED; }} onChange={({ target }) => set({ keep: target.checked ? 'on' : 'off' })} />{m.keepNext}</label>}
         </fieldset>
         {was.first && (
           <ParagraphPreview paragraph={was.first} format={change} room={{ width: writing * 10, left: beside.left * 10, right: beside.right * 10 }} rightToLeft={was.rightToLeft} language={language} type={type} options={options} sample={m.sampleText} label={m.paragraphPreview} />

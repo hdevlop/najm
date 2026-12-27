@@ -122,6 +122,13 @@ export interface CellParagraphLayout {
 export interface ParagraphLayout extends CellParagraphLayout {
   /** The paragraph begins a new page. */
   pageBreak?: true;
+  /**
+   * Word's « Keep with next »: never the last thing of a page, nor cut by its
+   * end, an instruction with what it is about. Several one after another go
+   * together with what follows the last; more than a page holds are cut all the
+   * same.
+   */
+  keepNext?: true;
   /** What a host adds to the paragraph, by namespaced name: `{ 'invoice.due': '2026-12-31' }`. */
   annotations?: { [type: string]: Json };
 }

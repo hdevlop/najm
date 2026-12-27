@@ -96,6 +96,7 @@ function linesOf(element: HTMLElement): Line[] {
       const before = rows.at(-1);
       rows.push({
         top: y, bottom: bottom - origin,
+        ...(paragraph.dataset.keepNext === undefined ? {} : { keepNext: true }),
         ...(index ? {} : { breakBefore: paragraph.dataset.pageBreak !== undefined, gap: before ? y - before.bottom : 0 }),
         offset: () => (index ? firstAt(line.node, element.getBoundingClientRect().top + y) : Number(paragraph.dataset.paragraph)),
       });
@@ -165,7 +166,7 @@ export function layPages(flow: HTMLElement, { blocks, page }: EditorDocument, ho
     if (block.kind === 'extension' && known?.version === block.version) try { hints = known.layout?.(block.data) ?? {}; } catch { /* Where it fits. */ }
     return {
       key: block.id, top: index ? top : 0, bottom, after: gap, beside, flows: block.kind === 'text' || (block.kind === 'table' && !!block.placement && !block.header), keepNext: hints.keepNext, breakBefore: hints.breakBefore || rows[0]?.breakBefore,
-      rows: rows.map((row) => ({ top: top + row.top, bottom: top + row.bottom, breakBefore: row.breakBefore, join: row.join })),
+      rows: rows.map((row) => ({ top: top + row.top, bottom: top + row.bottom, breakBefore: row.breakBefore, join: row.join, keepNext: row.keepNext })),
       lead: block.kind === 'table' ? rows[0]?.top ?? 0 : 0,
     };
   });

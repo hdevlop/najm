@@ -3732,6 +3732,55 @@ await check('line spacing said exactly: Word’s lines from the menu, any height
   assert.deepEqual((await layoutOfP())?.map(({ index, lineSpacing, spacing: step }) => [index, lineSpacing ?? step]), [[1, { lines: 1.5 }], [2, { pt: 18 }], [3, 'airy']]);
 });
 
+await check('a paragraph kept with the next goes to its page with it, written, read and printed; ticked in the paragraph options, one step, never in a cell', async () => {
+  const long = Array.from({ length: 34 }, (_, index) => `Ligne ${index + 1}`);
+  const value = doc([
+    text('a', [...long, '6) Je trace :', 'La droite (d1).', ''], { layout: [{ index: 34, keepNext: true }, { index: 35, keepNext: true }, { index: 36, keepNext: true }] }),
+    { id: 'drawn', kind: 'image', src: SQUARE, width: 90, ratio: 1, align: 'center' }, text('z', ['Fin']),
+    { id: 'g', kind: 'table', header: false, align: ['left'], rows: [['Une case']] },
+  ]);
+  await show({ a: { value, ribbon: true } });
+  await paged(2);
+  const offset = long.join('\n').length + 1;
+  const parts = (pages: readonly (readonly { blockId: string; from: number; to: number | null }[])[]) => pages.map((page) => page.map(({ blockId, from, to }) => [blockId, from, to]));
+  assert.deepEqual(parts((await layoutOf()).pages), [[['a', 0, offset]], [['a', offset, null], ['drawn', 0, null], ['z', 0, null], ['g', 0, null]]]);
+  await showPages(value);
+  await previewed(2);
+  assert.match(await page.locator('.ne-page[data-page="2"]').innerText(), /^\s*6\) Je trace/u);
+  assert.doesNotMatch(await page.locator('.ne-page[data-page="1"]').innerText(), /Je trace/u);
+  await show({ a: { value, ribbon: true } });
+  await paged(2);
+
+  // Unticked for all three, the title stays where the page has room; undone in one step.
+  await focus('a', offset + 1, offset + 25);
+  const open = async () => { await ribbon().getByRole('tab', { name: 'Layout', exact: true }).click(); await ribbon().getByRole('button', { name: 'Paragraph options…' }).click(); };
+  const dialog = page.locator('#a dialog[open]');
+  const keep = dialog.getByRole('checkbox', { name: 'Keep with next' });
+  await open();
+  assert.ok(await keep.isChecked());
+  await keep.uncheck();
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  assert.deepEqual((await block('a')).layout, [{ index: 36, keepNext: true }]);
+  assert.ok((await layoutOf()).pages[1][0].from > offset);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await block('a')).layout?.map(({ index }) => index), [34, 35, 36]);
+  // Some of them: neither, until it is ticked.
+  await focus('a', offset - 3, offset + 3);
+  await open();
+  assert.equal(await keep.evaluate((box: HTMLInputElement) => box.indeterminate), true);
+  await keep.check();
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  assert.deepEqual((await block('a')).layout?.map(({ index }) => index), [33, 34, 35, 36]);
+  // Enter at its end: the next paragraph is not kept too.
+  await focus('a', offset + '6) Je trace :'.length);
+  await page.keyboard.press('Enter');
+  assert.deepEqual((await block('a')).layout?.map(({ index }) => index), [33, 34, 36, 37]);
+  await select({ blockId: 'g', cell: { row: 0, column: 0 }, start: 0, end: 0 });
+  await open();
+  assert.equal(await keep.count(), 0);
+  await page.keyboard.press('Escape');
+});
+
 await check('indents typed in centimetres: left, right, first line and hanging as Word says them; the preview as it is typed; one step; several paragraphs keep what is not typed; Arabic; a cell; a phone', async () => {
   const cm = 72 / 2.54;
   const near = (value: number | undefined, wanted: number, what: string) => assert.ok(value !== undefined && Math.abs(value - wanted * cm) <= 0.026, `${what}: ${value} for ${wanted * cm}`);

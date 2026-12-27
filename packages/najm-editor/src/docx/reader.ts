@@ -45,7 +45,7 @@ import { NOTHING, all, amount, child, elements, find, onOff, ownText, val, type 
 export type Piece = { text: string; props: RunProps; math?: true; clear?: true; parts?: { text: string; props: RunProps }[] };
 export type Marker = { bullet: true } | { label: string; value: number; plain: boolean };
 export type Paragraph = {
-  type: 'paragraph'; pieces: Piece[]; layout: Pick<ParagraphLayout, 'title' | 'align' | 'spacing' | 'lineSpacing' | 'direction' | 'indent' | 'indentStart' | 'indentEnd' | 'firstLine' | 'tabs' | 'pageBreak' | 'list'>; marker?: Marker;
+  type: 'paragraph'; pieces: Piece[]; layout: Pick<ParagraphLayout, 'title' | 'align' | 'spacing' | 'lineSpacing' | 'direction' | 'indent' | 'indentStart' | 'indentEnd' | 'firstLine' | 'tabs' | 'pageBreak' | 'keepNext' | 'list'>; marker?: Marker;
   /** Room before and after in points; none between two paragraphs of one `style` when it is `contextual`. */
   room: { before: number; after: number; contextual: boolean; style?: string };
 };
@@ -827,6 +827,8 @@ export class DocumentReader {
     Object.assign(layout, given(this.indents(para, direct, inherited)));
     const tabs = tabStops(para.tabs);
     if (tabs) layout.tabs = tabs;
+    // In the editor's own file its title's style says it of every title.
+    if (!this.table && (own ? direct : para).keepNext) layout.keepNext = true;
     const points = (twip: number | undefined) => Math.round((twip ?? 0) / 10) / 2;
 
     const paragraph: Paragraph = { type: 'paragraph', pieces: [], layout, room: { before: points(para.before), after: points(para.after), contextual: Boolean(para.contextual), style: styleId } };

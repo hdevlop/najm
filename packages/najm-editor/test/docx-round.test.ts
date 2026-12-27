@@ -64,6 +64,15 @@ describe('a document written to Word and read back', () => {
     expect(layouts).toEqual([first, first, { indent: 1, indentEnd: 56.7, firstLine: 35.45 }]);
   });
 
+  it('keeps a paragraph with the next as Word does, but in a cell', async () => {
+    const document = french(text(['Je trace :', 'Une droite.', 'Un point.'], { layout: [{ index: 0, title: true }, { index: 1, keepNext: true, indent: 1 }] }));
+    expect(checkDocument(document)).toEqual([]);
+    const back = (await importDocx((await exportDocx(document)).bytes)).document.blocks[0] as { layout?: Record<string, unknown>[] };
+    expect(back.layout?.map(({ index, title, keepNext }) => [index, title, keepNext])).toEqual([[0, true, undefined], [1, undefined, true]]);
+    const grid = { id: 't', kind: 'table' as const, rows: [['a']], align: ['left' as const], header: false, formats: [{ row: 0, column: 0, layout: [{ index: 0, keepNext: true }] }] };
+    expect(checkDocument({ ...document, blocks: [grid] } as never)).not.toEqual([]);
+  });
+
   it('looks the same, twice over, whatever is in it', async () => {
     const failed: unknown[] = [];
     for (let seed = 1; seed <= 400; seed++) {

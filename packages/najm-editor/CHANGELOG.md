@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **A paragraph kept with the next.** `keepNext`, Word's « Keep with next »: an
+  instruction is never the last thing of a page, away from the drawing, the
+  table or the words it is about. Several one after another go to a page with
+  what follows the last; more than a page holds are cut all the same. It is
+  ticked in the paragraph's dialog, and read from Word files and written to
+  them. A document that says nothing of it has the same pages as before.
+
 ## 0.5.3 - 2026-12-26
 
 - **A list's number or bullet is as large as the first words of its item,** and

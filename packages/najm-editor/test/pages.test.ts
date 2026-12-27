@@ -52,6 +52,45 @@ describe('what goes on each page', () => {
     expect(short(flow({ key: 't', height: 0, lines: [10, ...Array.from({ length: 14 }, () => ({ height: 10, join: true }))] }))).toEqual(['t 0-10', 't 10-']);
   });
 
+  it('keeps a paragraph with the next, and those one after another with what follows them', () => {
+    const kept = (count: number) => Array.from({ length: count }, () => ({ height: 10, keepNext: true }));
+    // In the same words, to the first line that is not kept.
+    expect(short(flow({ key: 'a', height: 0, flows: true, lines: [...lines(8), ...kept(2), 10, 10] }))).toEqual(['a 0-8', 'a 8-']);
+    expect(short(flow({ key: 'a', height: 0, flows: true, lines: [...lines(7), ...kept(2), 10, 10] }))).toEqual(['a 0-10', 'a 10-']);
+    // With a picture, a table or the next words' first line, and through a block all kept.
+    expect(short(flow({ key: 'a', height: 0, flows: true, lines: [...lines(5), ...kept(2)] }, { key: 'p', height: 40 }))).toEqual(['a 0-5', 'a 5-, p']);
+    expect(short(flow({ key: 'a', height: 0, flows: true, lines: [...lines(8), ...kept(1)] }, { key: 'b', height: 0, flows: true, lines: kept(1) }, { key: 'c', height: 0, flows: true, lines: lines(3) }))).toEqual(['a 0-8', 'a 8-, b, c']);
+    expect(short(flow({ key: 'a', height: 80 }, { key: 'b', height: 0, flows: true, lines: kept(2) }, { key: 't', height: 0, lines: lines(3) }))).toEqual(['a', 'b, t']);
+    // A heading and a picture beside them go along.
+    expect(short(flow({ key: 'a', height: 70 }, { key: 'h', height: 10, keepNext: true }, { key: 'b', height: 0, flows: true, lines: kept(2) }, { key: 'p', height: 30 }))).toEqual(['a', 'h, b, p']);
+    expect(short(flow({ key: 'a', height: 80 }, { key: 'i', height: 0, beside: true }, { key: 'b', height: 0, flows: true, lines: kept(2) }, { key: 'p', height: 30 }))).toEqual(['a', 'i, b, p']);
+    // More than a page holds are cut where it ends; a page break is one all the same, and the last words of all have nothing to go with.
+    expect(short(flow({ key: 'a', height: 0, flows: true, lines: [10, ...kept(12), 10] }))).toEqual(['a 0-10', 'a 10-']);
+    expect(short(flow({ key: 'a', height: 0, flows: true, lines: [10, ...kept(1), { height: 10, breakBefore: true }] }))).toEqual(['a 0-2', 'a 2-']);
+    expect(short(flow({ key: 'a', height: 0, flows: true, lines: [...lines(9), ...kept(1)] }))).toEqual(['a']);
+  });
+
+  it('never ends a page with a line kept with the next that a page could hold with it', () => {
+    let seed = 11;
+    const random = (most: number) => { seed = (seed * 1103515245 + 12345) % 2147483648; return Math.floor((seed / 2147483648) * most); };
+    for (let turn = 0; turn < 3000; turn++) {
+      const blocks = flow(...Array.from({ length: 1 + random(6) }, (_, index) => (random(4)
+        ? { key: `b${index}`, height: 0, flows: true, lines: Array.from({ length: 1 + random(12) }, () => ({ height: 4 + random(12), keepNext: random(3) === 0 })) }
+        : { key: `b${index}`, height: 5 + random(70) })));
+      const all = blocks.flatMap((block) => (block.rows?.map((row, index) => ({ key: block.key, index, ...row })) ?? [{ key: block.key, index: 0, top: block.top, bottom: block.bottom, keepNext: false }]));
+      const { pages } = dealPages(blocks, { body: 101 });
+      const starts = pages.map(([{ key, from }]) => all.findIndex((row) => row.key === key && row.index === from));
+      starts.forEach((start, page) => {
+        if (!page || !all[start - 1].keepNext) return;
+        let head = start - 1;
+        while (head > 0 && all[head - 1].keepNext) head -= 1;
+        let end = start;
+        while (end < all.length - 1 && all[end].keepNext) end += 1;
+        expect(all[end].bottom - all[head].top).toBeGreaterThan(100);
+      });
+    }
+  });
+
   it('says what no page has the room for, and leaves nothing out', () => {
     const dealt = dealPages(flow({ key: 'a', height: 20 }, { key: 'p', height: 130 }, { key: 't', height: 0, lines: [10, 140, 10] }), { body: 101 });
     expect(dealt.tooTall.map(({ key, row, page }) => [key, row, page])).toEqual([['p', null, 1], ['t', 1, 3]]);
@@ -64,7 +103,7 @@ describe('what goes on each page', () => {
     for (let turn = 0; turn < 3000; turn++) {
       const blocks = flow(...Array.from({ length: 1 + random(6) }, (_, index) => ({
         key: `b${index}`, height: 5 + random(60), flows: random(2) === 0, lead: 0, after: random(4), keepNext: random(5) === 0, breakBefore: random(6) === 0,
-        ...(random(3) ? { lines: Array.from({ length: 1 + random(20) }, (_, row) => ({ height: 4 + random(random(12) ? 12 : 130), join: row > 0 && random(5) === 0, breakBefore: row > 0 && random(12) === 0 })) } : {}),
+        ...(random(3) ? { lines: Array.from({ length: 1 + random(20) }, (_, row) => ({ height: 4 + random(random(12) ? 12 : 130), join: row > 0 && random(5) === 0, breakBefore: row > 0 && random(12) === 0, keepNext: random(6) === 0 })) } : {}),
       })));
       const { pages } = dealPages(blocks, { body: 101, first: 60 + random(41) });
       expect(pages.every((page) => page.length > 0)).toBe(true);

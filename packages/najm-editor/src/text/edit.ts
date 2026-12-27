@@ -421,13 +421,13 @@ export function replaceText(block: TextBlock, { start, end }: TextRange, input: 
     if (host.annotations && !goesOn && start === end && !leaves) looks.set(0, { ...looks.get(0), annotations: { ...host.annotations, ...looks.get(0)?.annotations } });
     for (const [index, item] of looks) layouts.set(first + index, item);
   } else if (added) {
-    const { title, pageBreak, annotations, ...shared } = layouts.get(first) ?? {};
+    const { title, pageBreak, keepNext, annotations, ...shared } = layouts.get(first) ?? {};
     // A heading cut in two, or pushed down by Enter at its start, is one on both sides, as in Word; Enter at its end goes on in plain words.
     const atEnd = end === old.length || old[end] === '\n';
-    for (let index = first + 1; index <= first + added; index++) layouts.set(index, atEnd ? { ...shared } : said({ ...shared, title }));
+    for (let index = first + 1; index <= first + added; index++) layouts.set(index, atEnd ? { ...shared } : said({ ...shared, title, keepNext }));
     // Enter at a paragraph's very start leaves an empty one over it: what was said of its words goes down with them.
     if (annotations && (!start || old[start - 1] === '\n')) {
-      layouts.set(first, said({ ...shared, title, pageBreak }));
+      layouts.set(first, said({ ...shared, title, pageBreak, keepNext }));
       layouts.set(first + added, { ...layouts.get(first + added), annotations });
     }
   }

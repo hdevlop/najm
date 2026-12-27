@@ -22,8 +22,8 @@ export function cellText(table: TableBlock, at: CellPlace): TextBlock {
   };
 }
 
-/** What a cell keeps of a paragraph: never a page break, nor a host's annotations. */
-const cellLayout = ({ pageBreak: _break, annotations: _annotations, ...layout }: ParagraphLayout): CellParagraphLayout => layout;
+/** What a cell keeps of a paragraph: nothing of its page, nor a host's annotations. */
+const cellLayout = ({ pageBreak: _break, keepNext: _keep, annotations: _annotations, ...layout }: ParagraphLayout): CellParagraphLayout => layout;
 
 export function withCellText(table: TableBlock, at: CellPlace, text: TextFragment): TableBlock {
   const looks = new Map(text.layout?.map(({ index, ...item }) => [index, cellLayout(item)]));

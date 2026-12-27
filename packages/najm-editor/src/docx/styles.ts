@@ -81,7 +81,7 @@ export type ParaProps = {
   line?: number; exact?: number;
   /** `exact` is Word's « at least ». */
   atLeast?: boolean;
-  num?: NumberRef; pageBreakBefore?: boolean;
+  num?: NumberRef; pageBreakBefore?: boolean; keepNext?: boolean;
   /** A border or a colour a document does not have. */
   other?: boolean;
   /** Its own tab stops, as Word says them: a `clear` one takes away the one its style had there (`mergedPara`). */
@@ -170,7 +170,7 @@ export function paraProps(pPr: XmlNode | undefined): ParaProps {
     jc: val(child(pPr, 'w:jc')), bidi: onOff(child(pPr, 'w:bidi')),
     line: line && relative ? (line / 240) * WORD_LINE : undefined, exact: line && !relative ? line / 20 : undefined, atLeast: line && spacing['w:lineRule'] === 'atLeast' ? true : undefined,
     num: id === undefined ? undefined : { id, level: amount(val(child(numPr, 'w:ilvl')), 0, 8) ?? 0 },
-    pageBreakBefore: onOff(child(pPr, 'w:pageBreakBefore')),
+    pageBreakBefore: onOff(child(pPr, 'w:pageBreakBefore')), keepNext: onOff(child(pPr, 'w:keepNext')),
     other: borders || fillOf(child(pPr, 'w:shd')) !== undefined || undefined,
     tabs: tabsOf(child(pPr, 'w:tabs')),
   } satisfies ParaProps);

@@ -107,7 +107,7 @@ export function TextContent({ content, part, turns, listFrom = 0, blockId, pageB
     return (
       <div key={index} ref={tabbed ? (element) => layTabsOf(element) : undefined} data-tabs={tabbed ? writeStops(stopsOf(layout)) : undefined} data-paragraph={from} data-marker={!begins ? undefined : number ? `${number}.` : layout.list ? '•' : undefined} data-list={layout.list} data-align={layout.align} data-note={mark || undefined}
         // An empty paragraph goes the document's way: its words are not there yet to say theirs.
-        dir={layout.direction ?? (!paragraph ? undefined : begins ? 'auto' : wayOf(paragraph, math))} data-page-break={layout.pageBreak && begins ? pageBreak ?? '' : undefined}
+        dir={layout.direction ?? (!paragraph ? undefined : begins ? 'auto' : wayOf(paragraph, math))} data-page-break={layout.pageBreak && begins ? pageBreak ?? '' : undefined} data-keep-next={layout.keepNext ? '' : undefined}
         style={{
           textAlign: layout.align, textAlignLast: layout.align === 'justify' && !ends ? 'justify' : undefined, lineHeight: lineHeightOf(layout), fontWeight: layout.title ? 700 : undefined, fontSize: layout.title ? '1.35em' : undefined,
           // A page's share that does not begin the paragraph begins no first line.

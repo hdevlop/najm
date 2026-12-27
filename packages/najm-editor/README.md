@@ -432,6 +432,11 @@ if (result.status === 'done') save(result.document);
   where its marker stands). `indentStart` is the one drawn where both are
   said; a whole step is always said as `indent`. `paragraphIndents(layout)`
   gives the three as drawn. Older documents, with steps only, are read as before.
+- `keepNext` is Word's « Keep with next »: the paragraph is never the last thing
+  of a page, nor cut by its end. Several one after another go to a page with the
+  first line, table or picture after the last; more than a page holds are cut all
+  the same. It is ticked in the paragraph's dialog, and goes to Word and back.
+  Enter at its end does not carry it on. A cell's paragraphs have none.
 - The paragraph's dialog (« Paragraph options… » on Layout, « Line spacing
   options… » in the line spacing) says them in centimetres as Word's does:
   left and right, then a first line or a hanging indent and by how much; the

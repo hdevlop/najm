@@ -238,7 +238,7 @@ class Check {
         direction: this.one(['ltr', 'rtl']), list: this.one(['bullet', 'number']), indent: this.number(1, 6, 1),
         indentStart: this.indentLength, indentEnd: this.indentLength, firstLine: this.indentLength, tabs: this.tabs,
         before: this.number(0, 400), after: this.number(0, 400),
-        ...(inCell ? {} : { pageBreak: this.on, annotations: this.annotations }),
+        ...(inCell ? {} : { pageBreak: this.on, keepNext: this.on, annotations: this.annotations }),
       })) return;
       const { index } = item as { index: number };
       if (index >= paragraphs) this.say(`${at}.index`, 'range', `names a paragraph past the last, ${paragraphs - 1}`);
