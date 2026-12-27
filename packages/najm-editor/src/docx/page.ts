@@ -1,6 +1,7 @@
 import { DEFAULT_MARGINS, pageGeometry, type DocumentPage } from '../document/model';
 import type { DocxNoticeKind } from './common';
 import { OWN, mmOf, sheetOf, type Styles } from './styles';
+import { yearsAsShown } from '../math/years';
 import { amount, child, elements, find, onOff, ownText, val, type XmlNode } from './xml';
 
 /** The sections of a Word file, its sheet and its running lines. A document has one sheet for all its pages: the first section's. */
@@ -50,7 +51,7 @@ export type Running = { text: string; numbers?: 'total' | 'number'; /** The numb
 
 /** A header's or a footer's words on one line, and the number it gives its pages. A field's last result is not its words. */
 export function runningLine(root: XmlNode | undefined): Running {
-  const lines: string[] = [];
+  const lines: { text: string; turned: boolean }[][] = [];
   const codes = { page: false, pages: false, several: false };
   let drawn = false;
   const field = (code: string) => {
@@ -62,13 +63,14 @@ export function runningLine(root: XmlNode | undefined): Running {
   };
   // A field: its code, then its result, kept unless it is a page's number.
   const open: { code: string; result: boolean; dropped: boolean }[] = [];
-  const add = (words: string) => { if (lines.length && !open.some((one) => !one.result || one.dropped)) lines[lines.length - 1] += words; };
+  const add = (text: string, turned = false) => { if (!open.some((one) => !one.result || one.dropped)) lines.at(-1)?.push({ text, turned }); };
   const close = () => { const top = open.pop(); const mark = top && field(top.code); if (mark) add(mark); };
   const walk = (node: XmlNode) => {
+    const turned = node.name === 'w:r' && onOff(child(child(node, 'w:rPr'), 'w:rtl')) === true;
     for (const item of elements(node)) {
       if (['mc:Fallback', 'w:pPr', 'w:rPr', 'w:del'].includes(item.name)) continue;
       if (['w:drawing', 'w:pict', 'w:object'].includes(item.name)) drawn = true;
-      if (item.name === 'w:p') lines.push('');
+      if (item.name === 'w:p') lines.push([]);
       if (item.name === 'w:fldSimple') {
         const mark = field(item.attrs['w:instr'] ?? '');
         if (mark) { add(mark); continue; }
@@ -78,13 +80,13 @@ export function runningLine(root: XmlNode | undefined): Running {
         if (type === 'begin') open.push({ code: '', result: false, dropped: false });
         else if (type === 'separate' && top) { top.result = true; top.dropped = /^\s*(?:PAGE|NUMPAGES|SECTIONPAGES|IF)\b/iu.test(top.code); } else if (type === 'end') close();
         continue;
-      } else if (item.name === 'w:instrText') { const top = open.at(-1); if (top) top.code += ownText(item); continue; } else if (item.name === 'w:t') { add(ownText(item)); continue; } else if (item.name === 'w:tab' || item.name === 'w:br' || item.name === 'w:ptab') { add(' '); continue; }
+      } else if (item.name === 'w:instrText') { const top = open.at(-1); if (top) top.code += ownText(item); continue; } else if (item.name === 'w:t') { add(ownText(item), turned); continue; } else if (item.name === 'w:tab' || item.name === 'w:br' || item.name === 'w:ptab') { add(' '); continue; }
       walk(item);
     }
   };
   if (root) walk(root);
   // Word keeps the direction a number is held in as marks of its own.
-  const words = lines.map((line) => line.replace(/[\u202a-\u202e\u2066-\u2069]/gu, '').replace(PAGE_WORDS, ' ').replace(/[\ue010\ue011]/gu, ' ').replace(/[\u0000-\u001f\u2028\u2029\s]+/gu, ' ').replace(/^[\s|–—-]+|[\s|–—-]+$/gu, '')).filter(Boolean);
+  const words = lines.map((line) => yearsAsShown(line).replace(/[\u202a-\u202e\u2066-\u2069]/gu, '').replace(PAGE_WORDS, ' ').replace(/[\ue010\ue011]/gu, ' ').replace(/[\u0000-\u001f\u2028\u2029\s]+/gu, ' ').replace(/^[\s|–—-]+|[\s|–—-]+$/gu, '')).filter(Boolean);
   const text = words.join(' – ');
   return {
     text: text.length > MOST ? `${text.slice(0, MOST - 1).trimEnd()}…` : text, cut: words.length > 1 || text.length > MOST || drawn || Boolean(root && find(root, 'w:tbl')),

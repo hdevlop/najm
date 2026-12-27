@@ -8,6 +8,15 @@
   what follows the last; more than a page holds are cut all the same. It is
   ticked in the paragraph's dialog, and read from Word files and written to
   them. A document that says nothing of it has the same pages as before.
+- **A school year in an Arabic Word file is read as Word shows it.** Word turns
+  « 2027/2026 » round in a right-to-left run and shows « 2026/2027 »; it was read
+  as stored, in the words, in tables and in the page's header. Where the two
+  numbers can only be a school year, alone or after words that say so, they are
+  read the way Word shows them. « 2027/2026 + 1 » stays as written.
+- **It is written so that Word does not turn it round,** in a run of its own.
+- **A school year in a sentence is no longer drawn as a fraction** when words
+  before it say it is one: « Année scolaire 2026/2027 – CE2 ».
+- **A list's number is bold when the first words of its item are,** as in Word.
 
 ## 0.5.3 - 2026-12-26
 

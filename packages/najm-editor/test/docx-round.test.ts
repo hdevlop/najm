@@ -23,15 +23,29 @@ describe('a document written to Word and read back', () => {
     }
   });
 
-  it('writes an item’s number as large as its first words, in their font', async () => {
+  it('writes an item’s number as large as its first words, in their font, and bold with them', async () => {
     const document = french(text(['Seize', 'Usuel'], { runs: [{ start: 0, end: 5, pt: 16, font: 'Calibri', bold: true, underline: true }], layout: [{ index: 0, list: 'number' }, { index: 1, list: 'number' }] }));
     const { bytes } = await exportDocx(document);
     const xml = strFromU8(unzipSync(bytes)['word/document.xml']);
     const marks = Array.from(xml.matchAll(/<w:pPr>(?:(?!<\/w:pPr>).)*<w:numPr>(?:(?!<\/w:pPr>).)*<\/w:pPr>/gu), ([props]) => props);
     expect(marks).toHaveLength(2);
-    expect(marks[0]).toEndWith('<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:pPr>');
+    expect(marks[0]).toEndWith('<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:b/><w:bCs/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:pPr>');
     expect(marks[1]).not.toContain('<w:rPr>');
     expect((await importDocx(bytes)).document.blocks).toMatchObject([{ paragraphs: ['Seize', 'Usuel'], layout: [{ index: 0, list: 'number' }, { index: 1, list: 'number' }] }]);
+  });
+
+  it('writes a school year of an Arabic line apart, from left to right: Word would turn its two years round', async () => {
+    const lines = ['السنة الدراسية : 2026/2027', 'الموسم 2026/2027 القسم 6', 'احسب 2027/2026 + 1'];
+    const document = { ...createDocument({ language: 'ar', blocks: [text(lines)] }) };
+    const { bytes } = await exportDocx({ ...document, page: { ...document.page, header: 'الموسم 2026/2027' } });
+    const files = unzipSync(bytes);
+    const runs = Object.keys(files).filter((name) => /^word\/(?:document|header\d*)\.xml$/u.test(name))
+      .flatMap((name) => Array.from(strFromU8(files[name]).matchAll(/<w:r>(?:(?!<\/w:r>).)*2026\/2027(?:(?!<\/w:r>).)*<\/w:r>/gu), ([found]) => found));
+    expect(runs.length).toBeGreaterThanOrEqual(3);
+    for (const found of runs) { expect(found).not.toContain('<w:rtl/>'); expect(found).toContain('>2026/2027<'); }
+    const back = (await importDocx(bytes)).document;
+    expect(back.blocks).toMatchObject([{ paragraphs: lines }]);
+    expect(back.page.header).toBe('الموسم 2026/2027');
   });
 
   it('keeps indents dragged on the ruler, in a French and an Arabic paragraph, to the twentieth of a point', async () => {
