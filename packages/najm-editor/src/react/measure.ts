@@ -31,6 +31,8 @@ export interface Laid {
   room: PageRoom;
   sheets: readonly SheetPlace[];
   shifts: ReadonlyMap<string, Shift>;
+  /** The room over each picture at the foot of its page, on that page alone. */
+  feet: ReadonlyMap<string, number>;
   /** What begins each page after the first, and where it should be on the sheet. */
   starts: readonly { blockId: string; at: number; line: boolean; y: number }[];
   height: number;
@@ -96,6 +98,7 @@ function linesOf(element: HTMLElement): Line[] {
       const before = rows.at(-1);
       rows.push({
         top: y, bottom: bottom - origin,
+        ...(paragraph.dataset.keepNext === undefined ? {} : { keepNext: true }),
         ...(index ? {} : { breakBefore: paragraph.dataset.pageBreak !== undefined, gap: before ? y - before.bottom : 0 }),
         offset: () => (index ? firstAt(line.node, element.getBoundingClientRect().top + y) : Number(paragraph.dataset.paragraph)),
       });
@@ -133,7 +136,8 @@ export function layPages(flow: HTMLElement, { blocks, page }: EditorDocument, ho
   const scale = scaleOf(flow);
   const room = pageRoom(page, { head: running.head / PX_MM, foot: running.foot / PX_MM, firstHeader: host.firstPageHeader !== false });
   const elements = Array.from(flow.children) as HTMLElement[];
-  const gap = elements[0] ? parseFloat(getComputedStyle(elements[0]).marginBottom) || 0 : 0;
+  const spaced = elements.find((_, index) => { const block = blocks[index]; return block?.kind !== 'image' || !block.over; });
+  const gap = spaced ? parseFloat(getComputedStyle(spaced).marginBottom) || 0 : 0;
   const lines = new Map<string, Line[]>();
   /** The room over each block, from the one before it in the flow: a picture with words beside it is not in it. */
   const over: number[] = [];
@@ -141,8 +145,11 @@ export function layPages(flow: HTMLElement, { blocks, page }: EditorDocument, ho
   const measured = blocks.map((block, index): PageBlock => {
     const element = elements[index];
     const box = element.getBoundingClientRect();
-    const [top, bottom] = [(box.top - origin) / scale, (box.bottom - origin) / scale];
-    const beside = block.kind === 'image' && Boolean(block.wrap);
+    const top = (box.top - origin) / scale;
+    // One over the words takes no room: its page has to hold it all the same.
+    const laid = block.kind === 'image' && block.over ? element.firstElementChild?.getBoundingClientRect() : undefined;
+    const bottom = laid ? Math.max(top, (laid.bottom - origin) / scale) : (box.bottom - origin) / scale;
+    const beside = block.kind === 'image' && Boolean(block.wrap || block.over);
     over.push(beside ? 0 : top - before);
     if (!beside) before = bottom;
     let rows: Line[] = [];
@@ -164,8 +171,8 @@ export function layPages(flow: HTMLElement, { blocks, page }: EditorDocument, ho
     // A host whose answer fails says nothing.
     if (block.kind === 'extension' && known?.version === block.version) try { hints = known.layout?.(block.data) ?? {}; } catch { /* Where it fits. */ }
     return {
-      key: block.id, top: index ? top : 0, bottom, after: gap, beside, flows: block.kind === 'text', keepNext: hints.keepNext, breakBefore: hints.breakBefore || rows[0]?.breakBefore,
-      rows: rows.map((row) => ({ top: top + row.top, bottom: top + row.bottom, breakBefore: row.breakBefore, join: row.join })),
+      key: block.id, top: index ? top : 0, bottom, after: gap, beside, flows: block.kind === 'text' || (block.kind === 'table' && !!block.placement && !block.header), keepNext: hints.keepNext, breakBefore: hints.breakBefore || rows[0]?.breakBefore,
+      rows: rows.map((row) => ({ top: top + row.top, bottom: top + row.bottom, breakBefore: row.breakBefore, join: row.join, keepNext: row.keepNext })),
       lead: block.kind === 'table' ? rows[0]?.top ?? 0 : 0,
     };
   });
@@ -186,6 +193,9 @@ export function layPages(flow: HTMLElement, { blocks, page }: EditorDocument, ho
   const sheets: SheetPlace[] = [];
   const starts: { blockId: string; at: number; line: boolean; y: number }[] = [];
   const shifts = new Map<string, { push?: number; turns?: Turn[] }>();
+  const feet = new Map<string, number>();
+  /** How far down the page before sent what it holds at its foot. */
+  let sent = 0;
   parts.forEach((entries, index) => {
     const last = sheets.at(-1);
     const top = last ? last.top + last.height + SHEET_GAP : 0;
@@ -195,17 +205,27 @@ export function layPages(flow: HTMLElement, { blocks, page }: EditorDocument, ho
     const used = entries.length ? Math.max(...entries.map(endOf)) - start : 0;
     const sheet: SheetPlace = { top, height: Math.max(tall, writing - top + used + room.bottom * PX_MM), writing };
     sheets.push(sheet);
+    // A picture at the foot of its page goes down by what the page has left, and what follows it there with it.
+    const before = sent;
+    const foot = entries.find(({ key }) => { const block = blocks[indexOf.get(key)!]; return block.kind === 'image' && block.foot && !block.wrap; });
+    const free = foot ? Math.floor((index ? room.body : room.firstBody) * PX_MM - used - gap - 1) : 0;
+    sent = Math.max(0, free);
+    if (foot && sent) {
+      const own = sent + (foot === first ? 0 : over[indexOf.get(foot.key)!]);
+      feet.set(foot.key, round(own));
+      shifts.set(foot.key, { push: round(own) });
+    }
     if (!last || !first) return;
     const lastStart = startOf(parts[index - 1][0]);
-    const push = writing - last.writing - (start - lastStart);
+    const push = writing - last.writing - (start - lastStart) - before;
     const at = indexOf.get(first.key)!;
     const shift = shifts.get(first.key) ?? {};
     shifts.set(first.key, shift);
     if (!first.from) {
-      shift.push = round(push + over[at]);
+      shift.push = round(push + over[at] + (first === foot ? sent : 0));
       // The words beside a picture do not follow it down by themselves.
-      if (measured[at].beside && entries[1]) shifts.set(entries[1].key, { push: round(push + over[at + 1]) });
-      starts.push({ blockId: first.key, at: 0, line: false, y: writing });
+      for (let next = 1; entries[next] && measured[at + next - 1].beside; next++) shifts.set(entries[next].key, { push: round(push + over[at + next]) });
+      starts.push({ blockId: first.key, at: 0, line: false, y: writing + (first === foot ? sent : 0) });
       return;
     }
     const block = blocks[at];
@@ -222,7 +242,7 @@ export function layPages(flow: HTMLElement, { blocks, page }: EditorDocument, ho
   });
   const end = sheets[sheets.length - 1];
   return {
-    pages, problems, room, sheets, shifts, starts, height: end.top + end.height,
+    pages, problems, room, sheets, shifts, feet, starts, height: end.top + end.height,
     stamp: JSON.stringify([pages, problems, room, sheets.map(({ top, height, writing, cover }) => [top, height, writing, cover ?? 0].map(round)), [...shifts]]),
   };
 }

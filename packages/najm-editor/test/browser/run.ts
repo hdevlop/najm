@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { drawShapes } from '../../src/docx/shape';
 import { chromium, type CDPSession } from 'playwright-core';
 import type { Block, DocumentSelection, EditorDocument, ImageBlock, TableBlock, TextBlock } from '../../src';
 import type { NamedStyle } from '../../src/react';
@@ -48,6 +49,7 @@ const page = await context.newPage();
 const ime: CDPSession = await context.newCDPSession(page);
 const noise: string[] = [];
 page.on('console', (message) => { if (['error', 'warning'].includes(message.type())) noise.push(message.text()); });
+page.setDefaultTimeout(Number(process.env.WAIT ?? 30000));
 page.on('pageerror', (error) => noise.push(String(error)));
 page.on('request', (request) => { if (!request.url().startsWith(server.url.href) && !request.url().startsWith('data:')) noise.push(`asked ${request.url()}`); });
 await page.goto(server.url.href);
@@ -101,10 +103,15 @@ async function compose(...steps: string[]) {
 const drawn = async (name = 'a') => { await settled(); return page.evaluate((key) => Array.from(document.querySelectorAll(`#${key} .ne-sheet > [data-block]`), (item) => item.innerHTML.replace(/<div class="ne-cell"[^>]*>((?:<div data-paragraph.*?<\/div>)+)<\/div>/gu, '$1')), name); };
 
 const wanted = process.argv.slice(2).join(' ').toLowerCase();
+/** `SHARD=2/4`: this run's share of the checks, for several at once, each with its own server and browser. */
+const [ofShares, shares] = (process.env.SHARD ?? '1/1').split('/').map(Number);
+assert.ok(ofShares >= 1 && ofShares <= shares, 'SHARD is one of its shares, as 2/4');
+let inTurn = 0;
 const failed: string[] = [];
 let passed = 0;
 async function check(name: string, run: () => Promise<void>) {
   if (wanted && !name.toLowerCase().includes(wanted)) return;
+  if (inTurn++ % shares !== ofShares - 1) return;
   noise.length = 0;
   try {
     await run();
@@ -959,8 +966,11 @@ await check('an edit is saved with its own document, never with the one shown af
     await set({ doc: 'B', value: 'b0' });
     await wait();
     assert.deepEqual([await saves(), await page.evaluate(() => window.page.saver.autosave!.status)], [['A:a1'], 'saved']);
-    await set({ value: 'b1' });
-    assert.equal(await page.evaluate(() => window.page.saver.autosave!.status), 'dirty');
+    // Read the synchronous render before the 30 ms timer can fire between Playwright calls.
+    assert.equal(await page.evaluate(() => {
+      window.page.saver.set({ value: 'b1' });
+      return window.page.saver.autosave!.status;
+    }), 'dirty');
     await wait();
     assert.deepEqual(await saves(), ['A:a1', 'B:b1']);
   }
@@ -2006,6 +2016,7 @@ await check('zoom and narrow screens change what is seen, not the pages', async 
   await settled();
   assert.deepEqual([(await layoutOf()).pages, await page.evaluate(() => document.documentElement.scrollWidth)], [wide, 620]);
   // A press and the grips find their place on a sheet made smaller.
+  await field('t1').getByText(/^P2/u).scrollIntoViewIfNeeded(); // The check before may have left the page scrolled.
   const word = (await field('t1').getByText(/^P2/u).boundingBox())!;
   await page.mouse.click(word.x + 1, word.y + 4);
   assert.equal((await at())![1], textOfBlock(value.blocks[0] as TextBlock).indexOf('P2'));
@@ -2034,6 +2045,216 @@ const ribbon = (name = 'a') => page.locator(`#${name} .ne-ribbon`);
 const tool = (label: string, name = 'a') => ribbon(name).locator('.ne-panel').getByRole('button', { name: label, exact: true });
 const tabs = async (name = 'a') => (await settled(), ribbon(name)).getByRole('tab').evaluateAll((all) => all.map((tab) => `${tab.textContent}${tab.getAttribute('aria-selected') === 'true' ? '*' : ''}`));
 const active = () => page.evaluate(() => { const item = document.activeElement!; return item.getAttribute('aria-label') ?? item.getAttribute('role') ?? item.textContent; });
+
+await check('shape gallery: draw, format, undo, reopen and exchange a drawing with Word', async () => {
+  const { drawingOf } = await import('../../src/document/drawing');
+  const { exportDocx, importDocx } = await import('../../src/docx');
+  const before = doc([text('p', ['Exercice 1', 'Trace un rectangle.'])]);
+  await show({ a: { value: before, locale: 'fr', ribbon: true, ruler: true, view: 'pages', layout: 'fill', height: 760 } });
+  await focus('p', 10);
+  const insert = () => ribbon().getByRole('tab', { name: 'Insertion' }).click();
+  await insert();
+  await tool('Formes').click();
+  const gallery = page.locator('#a .ne-gallery');
+  assert.equal(await gallery.locator('[data-kind]').count(), 39);
+  if (process.env.SHAPE_SHOTS) await page.screenshot({ path: process.env.SHAPE_SHOTS + '/gallery.png' });
+  await gallery.getByRole('button', { name: 'Rectangle', exact: true }).click();
+  const box = (await page.locator('#a .ne-sheet').first().boundingBox())!;
+  await page.mouse.move(box.x + 125, box.y + 220);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 305, box.y + 320, { steps: 6 });
+  await page.mouse.up();
+  const first = (await valueOf()).blocks.find((b) => b.kind === 'image');
+  assert.ok(first && first.align === 'left');
+  assert.equal(drawingOf(first.src)?.kind, 'rect');
+  if (process.env.SHAPE_SHOTS) await page.screenshot({ path: process.env.SHAPE_SHOTS + '/drawn.png' });
+  await tool('Modifier la forme').click({ timeout: 2400 });
+  const form = page.locator('#a .ne-shape-form');
+  await form.locator('textarea').fill('École مدرسة');
+  await form.getByLabel(/Rotation/u).fill('35');
+  await form.getByLabel(/Opacité/u).fill('60');
+  if (process.env.SHAPE_SHOTS) await page.screenshot({ path: process.env.SHAPE_SHOTS + '/format.png' });
+  await form.locator('[type=submit]').click();
+  const edited = await valueOf();
+  const shape = edited.blocks.find((b) => b.kind === 'image')!;
+  assert.deepEqual(drawingOf(shape.src), { ...drawingOf(first.src), angle: 35, opacity: 60, text: 'École مدرسة' });
+  await page.evaluate(() => void window.page.places.a.editor.print());
+  assert.ok((await printed()).includes(shape.src), 'the printed copy contains the edited picture');
+  if (process.env.SHAPE_SHOTS) await Bun.write(process.env.SHAPE_SHOTS + '/drawing.json', JSON.stringify(shape));
+  await page.keyboard.press('Control+z');
+  assert.equal((await valueOf()).blocks.find((b) => b.kind === 'image')?.src, first.src);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await valueOf()).blocks, before.blocks);
+  const bytes = (await exportDocx(edited)).bytes;
+  const back = await importDocx(bytes);
+  const saved = back.document.blocks.find((b) => b.kind === 'image');
+  assert.ok(saved);
+  assert.deepEqual(drawingOf(saved.src), drawingOf(shape.src));
+  const opened = await page.evaluate(file => window.page.openWord(file), Array.from(bytes));
+  assert.deepEqual(drawingOf(opened.blocks.find(b => b.kind === 'image')?.src), drawingOf(shape.src));
+  await show({ a: { value: opened, ribbon: true } });
+  await page.locator('#a .ne-sheet .ne-frame img').first().dblclick();
+  assert.equal(await form.locator('textarea').inputValue({ timeout: 2000 }), 'École مدرسة');
+  await page.keyboard.press('Escape');
+});
+
+await check('a drawn shape is framed as large as it is, pulled, turned and put where it is let go', async () => {
+  const { drawingOf } = await import('../../src/document/drawing');
+  const near = (a: number, b: number, by: number, said: string) => assert.ok(Math.abs(a - b) <= by, `${said}: ${a}, ${b}`);
+  for (const [language, locale] of [['fr', 'en'], ['ar', 'ar']] as const) {
+    const before = doc([text('p', [language === 'ar' ? 'الرياضيات' : 'Exercice 1'])], { language });
+    await show({ a: { value: before, locale, ribbon: true, ruler: true, view: 'pages', layout: 'fill', height: 980 } });
+    await focus('p', 2);
+    const draw = async (kind: string, from: [number, number], to: [number, number]) => {
+      await ribbon().getByRole('tab').nth(1).click();
+      await page.locator('#a .ne-panel .ne-shape-picker>button').first().click();
+      await page.locator(`#a .ne-gallery [data-kind=${kind}]`).last().click();
+      const sheet = (await page.locator('#a .ne-sheet').boundingBox())!;
+      await carry({ x: sheet.x + from[0], y: sheet.y + from[1] }, { x: sheet.x + to[0], y: sheet.y + to[1] });
+      await settled();
+      return sheet;
+    };
+    const shown = async () => { await settled(); return (await page.locator('#a .ne-sheet .ne-frame').last().boundingBox())!; };
+    const shape = async () => (await valueOf()).blocks.findLast((item) => item.kind === 'image') as ImageBlock;
+    const grip = async (name: string) => (await centre(`.ne-shape-box>[data-grip=${name}]`));
+
+    // Where it was drawn, on the blank under the words.
+    const sheet = await draw('down', [250, 300], [400, 420]);
+    let box = await shown();
+    near(box.x - sheet.x, 250, 4, 'its left'); near(box.y - sheet.y, 300, 4, 'its top'); near(box.width, 150, 6, 'its width');
+    const frame = (await centre('.ne-shape-box')).box;
+    near(frame.x, box.x, 1.5, 'the frame begins with it'); near(frame.width, box.width, 1.5, 'and is as wide');
+    assert.deepEqual([await page.locator('#a .ne-handle-size').isVisible(), await page.locator('#a .ne-handle-move').isVisible()], [false, false]);
+    if (process.env.SHAPE_SHOTS) await page.screenshot({ path: `${process.env.SHAPE_SHOTS}/frame-${language}.png` });
+
+    // One side alone, the one across from it held; then a corner, the proportions kept with Shift.
+    const east = await grip('e');
+    await carry(east, { x: east.x + 80, y: east.y });
+    let next = await shown();
+    near(next.width, box.width + 80, 6, 'wider'); near(next.height, box.height, 4, 'as tall'); near(next.x, box.x, 2, 'its left held');
+    const west = await grip('w');
+    await carry(west, { x: west.x - 40, y: west.y });
+    near((await shown()).x + (await shown()).width, next.x + next.width, 2, 'its right held');
+    next = await shown();
+    const north = await grip('n');
+    await carry(north, { x: north.x, y: north.y - 50 });
+    near((await shown()).y, next.y - 50, 4, 'its top goes up'); near((await shown()).y + (await shown()).height, next.y + next.height, 5, 'its foot held');
+    next = await shown();
+    const corner = await grip('se');
+    await page.keyboard.down('Shift');
+    await carry(corner, { x: corner.x + 60, y: corner.y + 5 });
+    await page.keyboard.up('Shift');
+    near((await shown()).width / (await shown()).height, next.width / next.height, 0.04, 'the same proportions');
+
+    // Carried by itself to anywhere on the blank, and to the middle when it is close.
+    next = await shown();
+    const middle = { x: next.x + next.width / 2, y: next.y + next.height / 2 };
+    await carry(middle, { x: middle.x - 60, y: middle.y + 200 });
+    near((await shown()).x, next.x - 60, 3, 'goes across'); near((await shown()).y, next.y + 200, 4, 'and down');
+    assert.equal((await placeOf()).operations.at(-1), 'move');
+    await page.keyboard.press('Control+z');
+    near((await shown()).y, next.y, 1.5, 'one step to undo');
+    await page.keyboard.press('Control+y');
+
+    const turn = await grip('turn');
+    const about = await shown();
+    await carry(turn, { x: about.x + about.width / 2 + 200, y: about.y + about.height / 2 + 2 });
+    assert.equal(drawingOf((await shape()).src)!.angle, 90);
+    near((await shown()).width, about.height, 8, 'turned, at the same scale');
+    near((await shown()).x + (await shown()).width / 2, about.x + about.width / 2, 5, 'about its middle');
+
+    // Over the words: between them, a line showing where; Escape gives it up.
+    const was = await valueOf();
+    const from = await shown();
+    const words = (await field('p').boundingBox())!;
+    const start = { x: from.x + from.width / 2, y: from.y + from.height / 2 };
+    const over = { x: start.x, y: words.y - 4 + from.height / 2 };
+    await carry(start, over, 'held');
+    assert.equal(await page.locator('#a .ne-drop').isVisible(), true);
+    await page.keyboard.press('Escape');
+    await page.mouse.up();
+    assert.deepEqual(await valueOf(), was);
+    await carry(start, over);
+    assert.deepEqual((await valueOf()).blocks.map((item) => item.kind), ['image', 'text']);
+    assert.equal((await shape()).inset?.top ?? 0, 0);
+    await page.keyboard.press('Delete');
+    assert.deepEqual((await valueOf()).blocks, before.blocks);
+  }
+});
+
+await check('a drawn line is pulled by its two ends, and a shape in a cell by its frame', async () => {
+  const { drawingOf } = await import('../../src/document/drawing');
+  await show({ a: { value: doc([text('p', ['Un'])]), ribbon: true, view: 'pages', layout: 'fill', height: 980 } });
+  await focus('p', 2);
+  await ribbon().getByRole('tab', { name: 'Insert' }).click();
+  await tool('Shapes').click();
+  await page.locator('#a .ne-gallery [data-kind=arrow]').click();
+  const sheet = (await page.locator('#a .ne-sheet').boundingBox())!;
+  await carry({ x: sheet.x + 200, y: sheet.y + 300 }, { x: sheet.x + 400, y: sheet.y + 300 });
+  assert.equal(await page.locator('#a .ne-shape-box>span:visible').count(), 2);
+  const [start, end] = [await centre('.ne-shape-box>[data-grip=start]'), await centre('.ne-shape-box>[data-grip=end]')];
+  await carry(end, { x: start.x + 150, y: start.y + 150 });
+  const image = (await valueOf()).blocks.find((item) => item.kind === 'image') as ImageBlock;
+  const line = drawingOf(image.src)!;
+  assert.ok(Math.abs(line.angle - 45) <= 2 && Math.abs(line.width - 212) < 12, JSON.stringify(line));
+  const held = await centre('.ne-shape-box>[data-grip=start]');
+  assert.ok(Math.abs(held.x - start.x) < 6 && Math.abs(held.y - start.y) < 6, JSON.stringify([start, held]));
+
+  await show({ a: { value: doc([{ ...table, rows: [['a', 'b'], ['c', 'd']], pictures: [{ row: 0, column: 0, src: image.src, ratio: image.ratio, width: 30 }] } as Block, text('p', ['Un'])]), ribbon: true } });
+  await page.locator('#a .ne-sheet [data-cell="0:0"] img').click();
+  const last = await centre('.ne-shape-box>[data-grip=end]');
+  await carry(last, { x: last.x - 30, y: last.y - 30 });
+  const { pictures } = await grid();
+  assert.ok(pictures![0].width < 28, `${pictures![0].width}`);
+});
+
+await check('shape gallery: keyboard, recent shapes, locked drawing and cancelling a text box', async () => {
+  const before = doc([text('p', ['Type here'])]);
+  await show({ a: { value: before, ribbon: true } });
+  await focus('p', 4);
+  const insert = () => ribbon().getByRole('tab', { name: 'Insert' }).click();
+  await insert();
+  await tool('Text Box').click();
+  await page.locator('#a .ne-draw-hint button').first().click();
+  await page.locator('#a .ne-shape-form textarea').fill('Cancelled');
+  await page.keyboard.press('Escape');
+  assert.deepEqual((await valueOf()).blocks, before.blocks);
+  await insert();
+  await tool('Shapes').click();
+  const gallery = page.locator('#a .ne-gallery');
+  await gallery.locator('[data-kind=oval]').press('Enter');
+  assert.equal((await valueOf()).blocks.filter((b) => b.kind === 'image').length, 1);
+  await insert();
+  await tool('Shapes').click();
+  assert.equal(await gallery.locator('section').first().locator('strong').innerText(), 'Recently Used Shapes');
+  if (process.env.SHAPE_SHOTS) await page.screenshot({ path: process.env.SHAPE_SHOTS + '/recent.png' });
+  await gallery.locator('.ne-lock').click();
+  await gallery.locator('[data-kind=star]').click();
+  for (const x of [75, 140]) await page.locator('#a .ne-sheet').first().click({ position: { x, y: 64 } });
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('.ne-draw-hint').count(), 0);
+  assert.equal((await valueOf()).blocks.filter((b) => b.kind === 'image').length, 3);
+});
+
+await check('shape gallery: an Arabic phone can insert a text box and keep its text', async () => {
+  const { drawingOf } = await import('../../src/document/drawing');
+  await page.setViewportSize({ width: 390, height: 740 });
+  await show({ a: { value: doc([text('p', ['الرياضيات'])], { language: 'ar' }), locale: 'ar', ribbon: true, layout: 'fill', height: 720 } });
+  await focus('p', 0);
+  await page.locator('#a .ne-insert').click({ timeout: 2500 });
+  await page.locator('#a .ne-drawer .ne-shape-picker>button').click({ timeout: 2500 });
+  const gallery = page.locator('#a .ne-gallery');
+  await settled();
+  if (process.env.SHAPE_SHOTS) await page.screenshot({ path: process.env.SHAPE_SHOTS + '/phone.png' });
+  assert.ok(await gallery.evaluate((node) => { const b = node.getBoundingClientRect(); return b.left >= 0 && b.right <= innerWidth && b.top >= 0 && b.bottom <= innerHeight; }));
+  await gallery.locator('[data-kind=box]').click({ timeout: 2500 });
+  await page.locator('#a .ne-draw-hint button').first().click({ timeout: 2500 });
+  const form = page.locator('#a .ne-shape-form');
+  await form.locator('textarea').fill('التمرين الأول');
+  await form.locator('[type=submit]').click();
+  const image = (await valueOf()).blocks.find((b) => b.kind === 'image');
+  assert.equal(drawingOf(image?.src)?.text, 'التمرين الأول');
+});
 
 await check('the ribbon: tabs, two rows of groups, keys, and a tab for what is selected', async () => {
   await show({ a: { value: sample(), ribbon: true } });
@@ -3023,7 +3244,7 @@ await check('the vertical ruler: beside each sheet, its margins the sheet’s, a
     await show({ a: { value: report(), ribbon: true, status: true, layout: 'fill', height: 640, locale, ruler: true } });
     await paged(6);
     const ruler = page.locator('#a .ne-vruler');
-    if (locale === 'en') assert.equal(await ruler.getAttribute('aria-label'), 'Vertical ruler: writing 247 mm high, margins of 25 mm and 25 mm');
+    if (locale === 'en') assert.equal(await ruler.locator('.ne-vruler-pages').getAttribute('aria-label'), 'Vertical ruler: writing 247 mm high, margins of 25 mm and 25 mm');
     for (const zoom of ['80', '100', '150']) {
       await page.locator('#a .ne-zoom input[type=range]').fill(zoom);
       await settled();
@@ -3253,6 +3474,177 @@ await check('indent markers on the ruler: the first line, hanging, both and the 
   assert.equal(await page.locator('#a .ne-indent').count(), 0);
 });
 
+await check('tab stops on the ruler: the kind chosen where the rulers meet; a press places one, dragged it moves, off the ruler it goes, each one step to undo; Escape gives it up; on every paragraph selected, each keeping its others; an Arabic line’s from its right; at 150 %; none in a table or read only', async () => {
+  const PX_MM = 96 / 25.4;
+  const pt = (mm: number) => Math.round((mm * 72) / 25.4 * 20) / 20;
+  const words = () => doc([
+    text('t', ['Nom\tPrénom', 'Total\t12,50', 'Fin'], { layout: [{ index: 1, tabs: [{ at: pt(100), kind: 'end', leader: 'dot' }] }] }),
+    { id: 'g', kind: 'table', rows: [['a\tb', 'c']], align: ['left', 'left'], header: false },
+  ]);
+  const tabsOf = async (index = 0) => (await block('t')).layout?.find((each) => each.index === index)?.tabs;
+  const ruler = page.locator('#a .ne-ruler');
+  const stops = page.locator('#a .ne-ruler .ne-stop');
+  const selector = page.locator('#a .ne-tab-selector');
+  const said = () => page.locator('#a .ne-guide-said').innerText();
+  let zoom = 1;
+  /** The screen's place of `mm` across the sheet, in the ruler's free part. */
+  const place = async (mm: number) => { const box = (await ruler.boundingBox())!; return { x: box.x + mm * PX_MM * zoom, y: box.y + 8 }; };
+  const press = async (mm: number, then?: () => Promise<void>) => { const { x, y } = await place(mm); await page.mouse.move(x, y); await page.mouse.down(); await then?.(); await page.mouse.up(); await settled(); };
+  const drag = async (which: number, by: number, down = 0, then?: () => Promise<void>) => {
+    const box = (await stops.nth(which).boundingBox())!;
+    const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x + (by * PX_MM * zoom) / 2, y, { steps: 3 });
+    await page.mouse.move(x + by * PX_MM * zoom, y + down, { steps: 3 });
+    await then?.();
+    await page.mouse.up();
+    await settled();
+  };
+  await show({ a: { value: words(), ribbon: true, status: true, layout: 'fill', height: 640, ruler: true } });
+  await focus('t', 2);
+  // Level with the ruler, in the vertical one's column.
+  const [corner, across, down] = [(await selector.boundingBox())!, (await ruler.boundingBox())!, (await page.locator('#a .ne-vruler').boundingBox())!];
+  assert.ok(Math.abs(corner.y - across.y) < 1 && Math.abs(corner.height - across.height) < 1, `level: ${corner.y} ${across.y}`);
+  assert.ok(corner.x >= down.x - 0.5 && corner.x + corner.width <= down.x + down.width + 0.5, 'in the column');
+  // A left one, 50 mm from the margin at 25 mm: said while it is held, then there; the words after the tab at it.
+  await press(75, async () => assert.equal(await said(), 'Left tab 5.0 cm'));
+  assert.deepEqual(await tabsOf(), [{ at: pt(50), kind: 'start' }]);
+  assert.equal(await page.locator('#a .ne-guide').count(), 0);
+  const drawnAt = await page.evaluate(() => {
+    const paragraph = document.querySelector('#a [data-block="t"] [data-paragraph]')!;
+    return paragraph.querySelector('.ne-tab')!.getBoundingClientRect().right - paragraph.getBoundingClientRect().left;
+  });
+  assert.ok(Math.abs(drawnAt - 50 * PX_MM) < 1, `drawn at ${drawnAt}`);
+  // The caret is where it was.
+  await page.keyboard.type('Z');
+  assert.equal((await block('t')).paragraphs[0], 'NoZm\tPrénom');
+  await page.keyboard.press('Control+z');
+  // Moved twenty millimetres; undone and done again, one step each.
+  await drag(0, 20, 0, async () => assert.equal(await said(), 'Left tab 7.0 cm'));
+  assert.deepEqual(await tabsOf(), [{ at: pt(70), kind: 'start' }]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await tabsOf(), [{ at: pt(50), kind: 'start' }]);
+  await page.keyboard.press('Control+y');
+  assert.deepEqual(await tabsOf(), [{ at: pt(70), kind: 'start' }]);
+  // A press alone, and Escape on the way, change nothing.
+  await drag(0, 0);
+  await drag(0, 30, 0, async () => { await page.keyboard.press('Escape'); });
+  assert.deepEqual(await tabsOf(), [{ at: pt(70), kind: 'start' }]);
+  // Off the ruler: said, gone, and back with one undo.
+  await drag(0, 0, 60, async () => { assert.equal(await said(), 'Remove the tab'); assert.equal(await stops.count(), 0); });
+  assert.equal(await tabsOf(), undefined);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await tabsOf(), [{ at: pt(70), kind: 'start' }]);
+  // Each kind in Word's order, the caret kept; one of each placed.
+  assert.equal(await selector.getAttribute('aria-label'), 'Tab type, Left tab');
+  for (const [index, [kind, name]] of ([['center', 'Center tab'], ['end', 'Right tab'], ['decimal', 'Decimal tab'], ['bar', 'Bar tab']] as const).entries()) {
+    await selector.click();
+    assert.equal(await selector.getAttribute('aria-label'), `Tab type, ${name}`);
+    await press(25 + 85 + index * 15);
+    assert.deepEqual((await tabsOf())!.at(-1), { at: pt(85 + index * 15), kind });
+  }
+  assert.equal(await stops.count(), 5);
+  assert.equal(await focused(), 'a');
+  await selector.click();
+  assert.equal(await selector.getAttribute('aria-label'), 'Tab type, Left tab');
+  // The margins take none, and two quick presses open no dialog of the page's.
+  await press(10);
+  await press(200);
+  assert.equal(await stops.count(), 5);
+  await page.mouse.dblclick((await place(60)).x, (await place(60)).y);
+  assert.equal(await page.locator('[role=dialog], dialog[open]').count(), 0);
+  // Two paragraphs: a stop only one has is faint; one placed is on both, moved it keeps its dots, each keeps its others.
+  await show({ a: { value: words(), ribbon: true, status: true, layout: 'fill', height: 640, ruler: true } });
+  await focus('t', 0, 'Nom\tPrénom\nTo'.length);
+  assert.equal(await page.locator('#a .ne-stop[data-partly]').count(), 1);
+  await press(25 + 40);
+  assert.deepEqual([await tabsOf(0), await tabsOf(1), await tabsOf(2)], [[{ at: pt(40), kind: 'start' }], [{ at: pt(40), kind: 'start' }, { at: pt(100), kind: 'end', leader: 'dot' }], undefined]);
+  await drag(1, 10);
+  assert.deepEqual([await tabsOf(0), await tabsOf(1)], Array(2).fill([{ at: pt(40), kind: 'start' }, { at: pt(110), kind: 'end', leader: 'dot' }]));
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await valueOf()).blocks, words().blocks, 'two steps undo both');
+  // At 150 %, the same millimetres.
+  await page.locator('#a .ne-zoom input[type=range]').fill('150');
+  await settled();
+  zoom = 1.5;
+  await focus('t', 2);
+  await page.locator('#a .ne-desk').evaluate((desk) => { desk.scrollLeft = 0; });
+  await press(25 + 60);
+  assert.deepEqual(await tabsOf(), [{ at: pt(60), kind: 'start' }]);
+  zoom = 1;
+  // An Arabic page: counted from the right, the usual stop is Word's right one; dragged left, further in.
+  await show({ a: { value: doc([text('t', ['الاسم\tاللقب'])], { language: 'ar' }), ribbon: true, layout: 'fill', height: 640, ruler: true } });
+  await focus('t', 2);
+  assert.equal(await selector.getAttribute('aria-label'), 'Tab type, Right tab');
+  await press(210 - 25 - 30, async () => assert.equal(await said(), 'Right tab 3.0 cm'));
+  assert.deepEqual(await tabsOf(), [{ at: pt(30), kind: 'start' }]);
+  await drag(0, -15);
+  assert.deepEqual(await tabsOf(), [{ at: pt(45), kind: 'start' }]);
+  // A French document can contain Arabic paragraphs. The scale and the
+  // dragged marker count from the same side when the caret changes lines.
+  await show({ a: { value: doc([text('t', ['الاسم', 'Nom'])]), ribbon: true, layout: 'fill', height: 640, ruler: true } });
+  await focus('t', 1);
+  const tick = async (mm: number) => ruler.evaluate((element, mm) => {
+    const x = element.getBoundingClientRect().left + mm * 96 / 25.4;
+    return Array.from(element.querySelectorAll('.ne-cm')).find((node) => Math.abs(node.getBoundingClientRect().left - x) < 1)?.textContent;
+  }, mm);
+  assert.equal(await tick(75), '11');
+  await press(75);
+  assert.deepEqual(await tabsOf(), [{ at: pt(110), kind: 'start' }]);
+  await focus('t', 7);
+  assert.equal(await tick(75), '5');
+  // In a table's cell and read only, nothing to place.
+  await show({ a: { value: words(), ribbon: true, layout: 'fill', height: 640, ruler: true } });
+  await select({ blockId: 'g', cell: { row: 0, column: 0 }, start: 0, end: 0 });
+  await press(75);
+  assert.equal(await stops.count(), 0);
+  assert.deepEqual((await valueOf()).blocks, words().blocks);
+  await show({ a: { value: words(), readOnly: true, ruler: true, view: 'pages' } });
+  assert.deepEqual([await stops.count(), await selector.count()], [0, 0]);
+});
+
+await check('Tab in a text types a tab, one step to undo, up to the paragraph’s stop; over several paragraphs it moves them in, their words kept; Shift+Tab leaves the text; in a table, the next cell', async () => {
+  await show({ a: { value: doc([text('t', ['Nom', 'Date', 'Fin'], { layout: [{ index: 0, tabs: [{ at: 144, kind: 'start' }] }] }), { id: 'g', kind: 'table', rows: [['a', 'b']], align: ['left', 'left'], header: false }]) } });
+  await focus('t', 3);
+  await page.keyboard.press('Tab');
+  await page.keyboard.type('Prénom');
+  assert.equal((await block('t')).paragraphs[0], 'Nom\tPrénom');
+  const across = await field('t').evaluate((item) => item.querySelector('.ne-tab')!.getBoundingClientRect().right - item.getBoundingClientRect().left);
+  assert.ok(Math.abs(across - 192) < 1, `${across} for 192`);
+  await page.keyboard.press('Control+z');
+  assert.equal((await block('t')).paragraphs[0], 'Nom');
+  // One word selected goes, as with any key; paragraphs do not.
+  await focus('t', 0, 3);
+  await page.keyboard.press('Tab');
+  assert.equal((await block('t')).paragraphs[0], '\t');
+  await page.keyboard.press('Control+z');
+  await focus('t', 0, 6);
+  await page.keyboard.press('Tab');
+  assert.deepEqual((await block('t')).paragraphs, ['Nom', 'Date', 'Fin']);
+  assert.deepEqual((await block('t')).layout?.map(({ index, indent }) => [index, indent]), [[0, 1], [1, 1]]);
+  const before = await valueOf();
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-block="t"]'))), false);
+  assert.deepEqual(await valueOf(), before);
+  await select({ blockId: 'g', cell: { row: 0, column: 0 }, start: 0, end: 0 });
+  await page.keyboard.press('Tab');
+  await settled();
+  assert.deepEqual((await at())!.slice(0, 2), ['g', '0:1']);
+});
+
+await check('Tab indents a selection across text blocks without losing either end', async () => {
+  const before = doc([text('first', ['One']), text('last', ['Two'])]);
+  await show({ a: { value: before } });
+  await select(range(['first', 0], ['last', 3]));
+  await page.keyboard.press('Tab');
+  assert.deepEqual((await valueOf()).blocks.map((part) => (part as TextBlock).layout), [[{ index: 0, indent: 1 }], [{ index: 0, indent: 1 }]]);
+  assert.deepEqual(await at(), ['first', 0, 'last', 3]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await valueOf()).blocks, before.blocks);
+});
+
 await check('W4 review: one page fits under the ruler; every result of a search can be reached, the count is of them all', async () => {
   await show({ a: { value: report(), ribbon: true, status: true, layout: 'fill', height: 640 } });
   await paged(6);
@@ -3299,7 +3691,7 @@ await check('line spacing said exactly: Word’s lines from the menu, any height
   // The dialog: a wrong height said and refused, then the room around and an exact height, one step.
   await spacing().selectOption('more');
   const dialog = page.locator('#a dialog[open]');
-  assert.equal(await dialog.locator('p').first().innerText(), 'Paragraph spacing');
+  assert.equal(await dialog.locator('p').first().innerText(), 'Paragraph');
   await dialog.locator('select[name=way]').selectOption('pt');
   assert.equal(await dialog.locator('input[name=at]').inputValue(), '14');
   await dialog.locator('input[name=at]').fill('500');
@@ -3340,6 +3732,375 @@ await check('line spacing said exactly: Word’s lines from the menu, any height
   // The first joins the paragraph it is pasted in, which keeps its own.
   await paste({ 'text/html': '<p>Un</p><p style="line-height:1.725">Deux</p><p style="line-height:18pt">Trois</p><p style="line-height:2">Quatre</p>', 'text/plain': 'Un\nDeux\nTrois\nQuatre' });
   assert.deepEqual((await layoutOfP())?.map(({ index, lineSpacing, spacing: step }) => [index, lineSpacing ?? step]), [[1, { lines: 1.5 }], [2, { pt: 18 }], [3, 'airy']]);
+});
+
+await check('a picture over the words takes no room, is pressed where it is seen and lets the words be written under it, on the sheet, the pages and with a finger', async () => {
+  const drawn = drawShapes([{ x: 0, y: 0, width: 300, height: 150, angle: 0, mirrored: false, outline: { from: [0, 150], to: [300, 0], head: null, tail: null }, fill: null, opacity: 1, stroke: { color: 'c00000', weight: 2 } }]);
+  const line: ImageBlock = { id: 'line', kind: 'image', src: `data:image/png;base64,${Buffer.from(drawn.bytes).toString('base64')}`, width: 50, ratio: 2, align: 'left', inset: { left: 20, top: 5 }, over: 'front' };
+  const words = [text('a', ['Avant']), text('b', ['Tracez la ligne ici', '', '', '', '(d) la réponse'])];
+  const boxes = async () => (await settled(), page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll('#a .ne-sheet > [data-block]'), (item) => {
+    const { left, top, width, height } = (item.querySelector('.ne-frame') ?? item).getBoundingClientRect();
+    return [(item as HTMLElement).dataset.block, { left, top, width, height }];
+  }))) as Promise<Record<string, { left: number; top: number; width: number; height: number }>>);
+  await show({ a: { value: doc(words), ribbon: true } });
+  const plain = await boxes();
+  await show({ a: { value: doc([words[0], line, words[1]]), ribbon: true } });
+  const seen = await boxes();
+  assert.deepEqual([seen.a, seen.b], [plain.a, plain.b], 'the words have not moved');
+  const near = (one: number, other: number, by = 1) => assert.ok(Math.abs(one - other) < by, `${one} is not ${other}`);
+  near(seen.line.top - seen.b.top, (5 * 96) / 25.4, 1.5);
+  near(seen.line.left - seen.b.left, seen.b.width / 5);
+  // Where nothing of it is seen the words are written; on the line, it is taken.
+  const place = { x: seen.line.left + 20, y: seen.line.top + 15 };
+  await page.mouse.click(place.x, place.y);
+  await page.keyboard.type('Ici');
+  assert.ok((await block('b')).paragraphs.join('').includes('Ici'), JSON.stringify((await block('b')).paragraphs));
+  await page.mouse.click(seen.line.left + seen.line.width / 2, seen.line.top + seen.line.height / 2);
+  const tool = ribbon().getByRole('button', { name: 'Over the text', exact: true });
+  assert.equal(await tool.getAttribute('aria-pressed'), 'true');
+  // It is carried over the words before its own, and they stay where they are.
+  const middle = { x: seen.line.left + seen.line.width / 2, y: seen.line.top + seen.line.height / 2 };
+  await carry(middle, { x: middle.x + 40, y: middle.y + 30 });
+  const moved = await boxes();
+  near(moved.line.left - seen.line.left, 40, 3);
+  near(moved.line.top - seen.line.top, 30, 4);
+  near(moved.b.top, seen.b.top);
+  assert.equal((await block<ImageBlock>('line')).over, 'front');
+  // Pages and paper show it where the sheet does.
+  const value = await valueOf();
+  await showPages(value);
+  await previewed(1);
+  const there = await page.evaluate(() => { const [frame, words] = ['.ne-page .ne-frame', '.ne-page [data-block=b]'].map((name) => document.querySelector(name)!.getBoundingClientRect()); return [frame.left - words.left, frame.top - words.top, frame.width].map((part) => part / words.width); });
+  [moved.line.left - moved.b.left, moved.line.top - moved.b.top, moved.line.width].forEach((part, index) => near(there[index] * moved.b.width, part, 2));
+  // On its own again, it has its room.
+  await show({ a: { value, ribbon: true } });
+  await page.mouse.click(moved.line.left + moved.line.width / 2, moved.line.top + moved.line.height / 2);
+  await tool.click();
+  assert.equal((await block<ImageBlock>('line')).over, undefined);
+  assert.ok((await boxes()).b.top - moved.b.top > 100);
+  await page.keyboard.press('Control+z');
+  assert.equal((await block<ImageBlock>('line')).over, 'front');
+  // An upright line of Word's has clear room beside it: its grips are at its ends, and pulled it grows by as much.
+  const upright = drawShapes([{ x: 0, y: 0, width: 0, height: 200, angle: 0, mirrored: false, outline: { from: [0, 0], to: [0, 200], head: null, tail: null }, fill: null, opacity: 1, stroke: { color: '000000', weight: 2 } }], { narrow: 30 });
+  await show({ a: { value: doc([words[0], { ...line, src: `data:image/png;base64,${Buffer.from(upright.bytes).toString('base64')}`, width: 5, ratio: upright.width / upright.height }, words[1]]), ribbon: true } });
+  const tall = (await boxes()).line;
+  await page.mouse.click(tall.left + tall.width / 2, tall.top + tall.height / 2);
+  const ends = async () => (await page.locator('#a .ne-shape-box > :not([hidden])').evaluateAll((grips) => grips.map((grip) => { const box = grip.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2]; }))).sort((one, other) => one[1] - other[1]);
+  const [high, low] = [(await ends())[0], (await ends()).at(-1)!];
+  near(low[1] - high[1], tall.height, 14);
+  await carry({ x: low[0], y: low[1] }, { x: low[0], y: low[1] + 60 });
+  near((await boxes()).line.height, tall.height + 60, 14);
+  // Behind the words, they are written over it.
+  await show({ a: { value: doc([words[0], { ...line, over: 'behind' }, words[1]]), ribbon: true } });
+  const behind = await boxes();
+  assert.equal(await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('[data-block=b]')), [behind.line.left + behind.line.width / 2, behind.line.top + behind.line.height / 2]), true);
+  // A finger beside the line writes; on it, takes it.
+  await show({ a: { value: doc([words[0], line, words[1]]), touch: true } as never });
+  const again = await boxes();
+  const tap = async (x: number, y: number) => { await ime.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await ime.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await settled(); await page.waitForTimeout(80); };
+  await tap(again.line.left + 20, again.line.top + 15);
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-block=b]'))), true, 'the finger writes');
+  await tap(again.line.left + again.line.width / 2, again.line.top + again.line.height / 2 + 3);
+  assert.equal(await page.evaluate(() => (window.page.places.a.editor.getState().selection as { anchor?: { blockId: string } }).anchor?.blockId), 'line', 'the finger takes it');
+});
+
+await check('a picture at the foot of its page stands there on the sheet, on the pages and in print, what follows with it, the next page where it was', async () => {
+  const lines = (count: number, name: string) => Array.from({ length: count }, (_, index) => `${name} ${index + 1}`);
+  const picture = { id: 'low', kind: 'image' as const, src: SQUARE, width: 30, ratio: 2, align: 'right' as const, foot: true as const, border: { width: 3, color: '000000', shadow: true as const } };
+  const value = doc([text('a', lines(10, 'Ligne')), picture, text('b', ['Dessous']), text('c', lines(5, 'Suite'), { layout: [{ index: 0, pageBreak: true }] })]);
+  const plain = { ...value, blocks: value.blocks.map((block) => (block.kind === 'image' ? { ...block, foot: undefined } : block)) };
+  await show({ a: { value: JSON.parse(JSON.stringify(plain)), ribbon: true } });
+  await paged(2);
+  const tops = async () => (await settled(), page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll('#a .ne-sheet > [data-block]'), (item) => [(item as HTMLElement).dataset.block, (item.querySelector('.ne-frame, [data-paragraph]') ?? item).getBoundingClientRect().top]))));
+  const before = await tops();
+  await show({ a: { value, ribbon: true } });
+  await paged(2);
+  const after = await tops();
+  assert.ok(after.low - before.low > 100, `${before.low} then ${after.low}`);
+  // What follows it goes with it; the next page has not moved.
+  assert.ok(Math.abs((after.b - after.low) - (before.b - before.low)) < 1.5, JSON.stringify([before, after]));
+  assert.ok(Math.abs(after.c - before.c) < 1.5, JSON.stringify([before, after]));
+  // On the page as printed, it ends at the last of the writing's height, inside its page.
+  await showPages(value);
+  await previewed(2);
+  const measured = await page.evaluate(() => {
+    const sheet = document.querySelector('.ne-page[data-page="1"]')!;
+    const box = sheet.getBoundingClientRect();
+    const foot = parseFloat(getComputedStyle(sheet).paddingBottom);
+    const last = sheet.querySelector('[data-block=b]')!.getBoundingClientRect();
+    const frame = getComputedStyle(sheet.querySelector('.ne-frame')!);
+    return { left: box.bottom - foot - last.bottom, tall: box.height, ratio: 297 * 96 / 25.4, line: frame.outlineWidth, shadow: frame.boxShadow };
+  });
+  assert.ok(measured.left >= 0 && measured.left < 20, JSON.stringify(measured));
+  assert.ok(Math.abs(measured.tall - measured.ratio) < 1, JSON.stringify(measured));
+  assert.equal(measured.line, '4px');
+  // All of the line is seen, the half over the picture too: read from what is drawn, 3 pt high over its top edge.
+  const top = await page.locator('.ne-page .ne-frame').evaluate((frame) => { const box = frame.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y }; });
+  const strip = await page.screenshot({ clip: { x: Math.round(top.x), y: Math.round(top.y) - 6, width: 1, height: 12 } });
+  const dark = await page.evaluate(async (data) => {
+    const image = new Image(); image.src = `data:image/png;base64,${data}`; await image.decode();
+    const canvas = Object.assign(document.createElement('canvas'), { width: 1, height: 12 }); const draw = canvas.getContext('2d', { willReadFrequently: true })!; draw.drawImage(image, 0, 0);
+    return Array.from({ length: 12 }, (_, y) => draw.getImageData(0, y, 1, 1).data.slice(0, 3).every((part) => part < 90)).filter(Boolean).length;
+  }, strip.toString('base64'));
+  assert.ok(dark >= 3 && dark <= 5, `${dark} px of the line are seen`);
+  assert.notEqual(measured.shadow, 'none');
+  // Its tools say it, and take it back up in one step.
+  await show({ a: { value, ribbon: true } });
+  await paged(2);
+  await page.locator('#a .ne-sheet [data-block=low] img').click();
+  const tool = ribbon().getByRole('button', { name: 'At the foot of the page', exact: true });
+  assert.equal(await tool.getAttribute('aria-pressed'), 'true');
+  await tool.click();
+  assert.equal((await block<ImageBlock>('low')).foot, undefined);
+  assert.ok(Math.abs((await tops()).c - (await tops()).b) > 100);
+  await ribbon().getByRole('button', { name: 'Frame around the picture', exact: true }).click();
+  assert.equal((await block<ImageBlock>('low')).border, undefined);
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  assert.deepEqual(await block('low'), picture);
+});
+
+await check('a table with a look has its own lines, margins and heights, on the sheet and on its pages; another is as before', async () => {
+  const grid = { kind: 'table' as const, align: ['left' as const, 'left' as const], rows: [['Titre', 'Deux'], ['Un\nmot', 'x']], header: true };
+  const looked = {
+    ...grid, id: 'g', look: { outside: { width: 3, color: 'ff0000' }, inside: { width: 1.5, color: '0000ff' }, padding: { top: 1, end: 2, bottom: 3, start: 4 }, vertical: 'middle' as const },
+    cellLooks: [{ row: 1, column: 0, lines: { end: null } }, { row: 1, column: 1, lines: { start: null }, vertical: 'bottom' as const }],
+  };
+  const value = doc([looked, { ...grid, id: 'h' }]);
+  const seen = (scope: string) => page.locator(`${scope} [data-block=g] :is(th,td)`).evaluateAll((cells) => cells.map((cell) => {
+    const { borderTopWidth, borderTopColor, borderRightStyle, borderLeftStyle, paddingTop, paddingLeft, paddingRight, paddingBottom, verticalAlign, backgroundColor } = getComputedStyle(cell);
+    return [Math.round(parseFloat(borderTopWidth) * 0.75 * 10) / 10, borderTopColor, borderLeftStyle, borderRightStyle, [paddingTop, paddingRight, paddingBottom, paddingLeft].map((side) => Math.round(parseFloat(side) * 25.4 / 96)).join(' '), verticalAlign, backgroundColor];
+  }));
+  const [red, blue, clear] = ['rgb(255, 0, 0)', 'rgb(0, 0, 255)', 'rgba(0, 0, 0, 0)'];
+  const wanted = [
+    [3, red, 'solid', 'solid', '1 2 3 4', 'middle', clear], [3, red, 'solid', 'solid', '1 2 3 4', 'middle', clear],
+    [1.5, blue, 'solid', 'none', '1 2 3 4', 'middle', clear], [1.5, blue, 'none', 'solid', '1 2 3 4', 'bottom', clear],
+  ];
+  await show({ a: { value } });
+  assert.deepEqual(await seen('#a .ne-sheet'), wanted);
+  assert.deepEqual(await page.locator('#a [data-block=h] th').first().evaluate((cell) => [getComputedStyle(cell).borderTopColor, getComputedStyle(cell).backgroundColor]), ['rgb(71, 85, 105)', 'rgb(241, 245, 249)']);
+  await showPages(value);
+  await previewed(1);
+  assert.deepEqual(await seen('#preview .ne-pages'), wanted);
+});
+
+await check('a page is as tall on paper as it was measured, with a table placed on another page: a full one takes one sheet', async () => {
+  const picture = { id: 'low', kind: 'image' as const, src: SQUARE, width: 30, ratio: 2, align: 'right' as const, foot: true as const };
+  const grid = { id: 'g', kind: 'table' as const, header: false, align: ['left' as const], rows: [['Une case']], placement: { left: 10, width: 60, padding: 1 } };
+  const some = (id: string, first = false): Block[] => [text(id, [`Ligne ${id}`], first ? { layout: [{ index: 0, pageBreak: true }] } : {}), { ...picture, id: `${id}x`, foot: undefined }].map((block) => JSON.parse(JSON.stringify(block)));
+  await showPages(doc([text('a', ['Avant']), grid, ...some('b', true), ...some('c'), ...some('d'), ...some('e'), picture]));
+  await previewed(2);
+  const tall = await page.locator('.ne-page').evaluateAll((sheets) => sheets.map((sheet) => sheet.getBoundingClientRect().height * 25.4 / 96));
+  assert.ok(tall.every((height) => Math.abs(height - 297) < 0.5), `The sheets are ${tall.join(' and ')} mm tall`);
+});
+
+await check('a paragraph kept with the next goes to its page with it, written, read and printed; ticked in the paragraph options, one step, never in a cell', async () => {
+  const long = Array.from({ length: 34 }, (_, index) => `Ligne ${index + 1}`);
+  const value = doc([
+    text('a', [...long, '6) Je trace :', 'La droite (d1).', ''], { layout: [{ index: 34, keepNext: true }, { index: 35, keepNext: true }, { index: 36, keepNext: true }] }),
+    { id: 'drawn', kind: 'image', src: SQUARE, width: 90, ratio: 1, align: 'center' }, text('z', ['Fin']),
+    { id: 'g', kind: 'table', header: false, align: ['left'], rows: [['Une case']] },
+  ]);
+  await show({ a: { value, ribbon: true } });
+  await paged(2);
+  const offset = long.join('\n').length + 1;
+  const parts = (pages: readonly (readonly { blockId: string; from: number; to: number | null }[])[]) => pages.map((page) => page.map(({ blockId, from, to }) => [blockId, from, to]));
+  assert.deepEqual(parts((await layoutOf()).pages), [[['a', 0, offset]], [['a', offset, null], ['drawn', 0, null], ['z', 0, null], ['g', 0, null]]]);
+  await showPages(value);
+  await previewed(2);
+  assert.match(await page.locator('.ne-page[data-page="2"]').innerText(), /^\s*6\) Je trace/u);
+  assert.doesNotMatch(await page.locator('.ne-page[data-page="1"]').innerText(), /Je trace/u);
+  await show({ a: { value, ribbon: true } });
+  await paged(2);
+
+  // Unticked for all three, the title stays where the page has room; undone in one step.
+  await focus('a', offset + 1, offset + 25);
+  const open = async () => { await ribbon().getByRole('tab', { name: 'Layout', exact: true }).click(); await ribbon().getByRole('button', { name: 'Paragraph options…' }).click(); };
+  const dialog = page.locator('#a dialog[open]');
+  const keep = dialog.getByRole('checkbox', { name: 'Keep with next' });
+  await open();
+  assert.ok(await keep.isChecked());
+  await keep.uncheck();
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  assert.deepEqual((await block('a')).layout, [{ index: 36, keepNext: true }]);
+  assert.ok((await layoutOf()).pages[1][0].from > offset);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await block('a')).layout?.map(({ index }) => index), [34, 35, 36]);
+  // Some of them: neither, until it is ticked.
+  await focus('a', offset - 3, offset + 3);
+  await open();
+  assert.equal(await keep.evaluate((box: HTMLInputElement) => box.indeterminate), true);
+  await keep.check();
+  await dialog.getByRole('button', { name: 'Apply' }).click();
+  assert.deepEqual((await block('a')).layout?.map(({ index }) => index), [33, 34, 35, 36]);
+  // Enter at its end: the next paragraph is not kept too.
+  await focus('a', offset + '6) Je trace :'.length);
+  await page.keyboard.press('Enter');
+  assert.deepEqual((await block('a')).layout?.map(({ index }) => index), [33, 34, 36, 37]);
+  await select({ blockId: 'g', cell: { row: 0, column: 0 }, start: 0, end: 0 });
+  await open();
+  assert.equal(await keep.count(), 0);
+  await page.keyboard.press('Escape');
+});
+
+await check('indents typed in centimetres: left, right, first line and hanging as Word says them; the preview as it is typed; one step; several paragraphs keep what is not typed; Arabic; a cell; a phone', async () => {
+  const cm = 72 / 2.54;
+  const near = (value: number | undefined, wanted: number, what: string) => assert.ok(value !== undefined && Math.abs(value - wanted * cm) <= 0.026, `${what}: ${value} for ${wanted * cm}`);
+  const long = 'Une phrase assez longue pour aller sur plusieurs lignes de la page, et montrer où chacune commence et où elle finit, comme dans une lettre.';
+  await show({ a: { value: doc([text('p', [long, 'Deux.', 'Trois.'], { layout: [{ index: 1, indent: 1, before: 6 }] }), text('ar', ['جملة عربية طويلة بما يكفي لتمتد على أكثر من سطر واحد في الصفحة حتى نرى أين تبدأ وأين تنتهي.']), text('e', ['']), { id: 'g', kind: 'table', header: false, align: ['left', 'left'], rows: [['a', 'b']] }]), ribbon: true } });
+  const dialog = page.locator('#a dialog[open]');
+  const open = async () => { await ribbon().getByRole('tab', { name: 'Layout', exact: true }).click(); await ribbon().getByRole('button', { name: 'Paragraph options…' }).click(); };
+  const input = (name: string) => dialog.locator(`input[name=${name}]`);
+  const apply = dialog.getByRole('button', { name: 'Apply' });
+  const layoutOf = async (index: number, id = 'p') => (await block(id)).layout?.find((item) => item.index === index);
+  // Where the lines of a paragraph begin and end, in points of the page, whatever it is drawn at.
+  const lines = (scope: string) => page.evaluate((where) => {
+    const box = document.querySelector<HTMLElement>(where)!;
+    const scale = box.getBoundingClientRect().width / box.offsetWidth;
+    const style = getComputedStyle(box);
+    return { start: parseFloat(style.marginInlineStart) * 0.75, end: parseFloat(style.marginInlineEnd) * 0.75, first: parseFloat(style.textIndent) * 0.75, before: parseFloat(style.marginBlockStart) * 0.75, scale };
+  }, scope);
+  const PREVIEW = '#a dialog[open] .ne-preview [data-paragraph]';
+
+  await focus('p', 5);
+  await open();
+  assert.deepEqual(await Promise.all(['outer', 'end', 'by', 'before', 'after'].map((name) => input(name).inputValue())), ['0', '0', '', '0', '0']);
+  assert.deepEqual([await dialog.locator('select[name=special]').inputValue(), await input('by').isDisabled()], ['none', true]);
+  await dialog.locator('.ne-preview', { hasText: 'Une phrase assez longue' }).waitFor();
+  // Word's bibliography: left 0,5 and hanging 0,75, the first line at the one, the others past it.
+  await input('outer').fill('0,5');
+  await input('end').fill('1.25');
+  await dialog.locator('select[name=special]').selectOption('hanging');
+  assert.equal(await input('by').inputValue(), '1.27', 'Word’s length to begin with');
+  await input('by').fill('0,75');
+  await input('before').fill('4.5');
+  const seen = await lines(PREVIEW);
+  near(seen.start, 1.25, 'the preview’s start'); near(seen.end, 1.25, 'its end'); near(seen.first, -0.75, 'its first line');
+  assert.ok(seen.before === 4.5 && seen.scale < 0.6, JSON.stringify(seen));
+  assert.equal(await layoutOf(0), undefined, 'nothing changed yet');
+  await apply.click();
+  const typed = await layoutOf(0);
+  near(typed?.indentStart, 1.25, 'start'); near(typed?.indentEnd, 1.25, 'end'); near(typed?.firstLine, -0.75, 'first line');
+  assert.deepEqual([typed?.before, await layoutOf(1), await focused()], [4.5, { index: 1, indent: 1, before: 6 }, 'a']);
+  const drawn = await lines('#a .ne-sheet [data-block=p] [data-paragraph]');
+  assert.deepEqual([drawn.start, drawn.end, drawn.first].map(Math.round), [seen.start, seen.end, seen.first].map(Math.round), 'drawn as the preview was');
+  // Opened again: the same numbers. One step to undo.
+  await open();
+  assert.deepEqual(await Promise.all(['outer', 'end', 'by', 'before'].map((name) => input(name).inputValue())), ['0.5', '1.25', '0.75', '4.5']);
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  assert.equal(await layoutOf(0), undefined);
+  await page.keyboard.press('Control+y');
+  assert.deepEqual(await layoutOf(0), typed);
+
+  // Several, not alike: empty where they differ, and only what is typed is set.
+  await focus('p', 0, long.length + 12);
+  await open();
+  assert.deepEqual(await Promise.all(['outer', 'end', 'before', 'after'].map((name) => input(name).inputValue())), ['', '', '', '0']);
+  assert.deepEqual([await input('outer').getAttribute('placeholder'), await dialog.locator('select[name=special]').inputValue(), await apply.isEnabled()], ['—', 'mixed', true]);
+  await input('after').fill('9');
+  await apply.click();
+  assert.deepEqual([await layoutOf(0), await layoutOf(1), await layoutOf(2)], [{ ...typed, after: 9 }, { index: 1, indent: 1, before: 6, after: 9 }, { index: 2, after: 9 }]);
+  await open();
+  await input('outer').fill('1.27');
+  await apply.click();
+  const [one, two] = [await layoutOf(0), await layoutOf(1)];
+  near(one?.indentStart, 2.02, 'a hanging one keeps how far it hangs'); near(one?.firstLine, -0.75, 'and its first line');
+  assert.deepEqual(two, { index: 1, indent: 1, before: 6, after: 9 });
+
+  // Too far: said, and refused; the margin's edge is not.
+  await focus('p', 2);
+  await open();
+  await input('outer').fill('30');
+  assert.deepEqual([await apply.isDisabled(), await dialog.getByRole('alert').innerText()], [true, 'From -2.5 to 13']);
+  // The field that is wrong is the one said to be, whatever else was typed.
+  await input('by').fill('0,5');
+  assert.deepEqual([await dialog.getByRole('alert').count(), await input('by').getAttribute('aria-invalid')], [1, null]);
+  // Too much together: every one typed is part of it.
+  await input('outer').fill('8');
+  await input('end').fill('8');
+  assert.equal(await dialog.getByRole('alert').count(), 3);
+  await input('end').fill('1.25');
+  await input('outer').fill('-2,51');
+  assert.ok(await apply.isDisabled());
+  await input('outer').fill('-2,5');
+  assert.ok(await apply.isEnabled());
+  await input('outer').fill('un');
+  assert.ok(await apply.isDisabled());
+  await page.keyboard.press('Escape');
+  assert.deepEqual(await layoutOf(0), one);
+
+  // An Arabic paragraph: its start is the right of the sheet.
+  await focus('ar', 3);
+  await open();
+  assert.match(await dialog.locator('label:has(input[name=outer])').innerText(), /^Right indent \(cm\)/u);
+  await input('outer').fill('2');
+  await dialog.locator('select[name=special]').selectOption('first');
+  const right = await page.evaluate((where) => { const line = document.querySelector<HTMLElement>(where)!; const style = getComputedStyle(line); return [style.direction, parseFloat(style.marginRight) > 70, parseFloat(style.marginLeft)]; }, PREVIEW);
+  assert.deepEqual(right, ['rtl', true, 0]);
+  await apply.click();
+  near((await layoutOf(0, 'ar'))?.indentStart, 2, 'Arabic start');
+  assert.equal((await layoutOf(0, 'ar'))?.firstLine, 36);
+
+  // An empty paragraph: words to show it by, none written. A cell: the width it has.
+  await focus('e', 0);
+  await open();
+  // Drawn once the dialog, open, has its width.
+  await dialog.locator('.ne-preview', { hasText: 'Sample text' }).waitFor();
+  await input('outer').fill('1.27');
+  await apply.click();
+  assert.deepEqual([(await block('e')).paragraphs, await layoutOf(0, 'e')], [[''], { index: 0, indent: 1 }]);
+  await select({ blockId: 'g', cell: { row: 0, column: 1 }, start: 0, end: 0 });
+  await open();
+  await input('outer').fill('8');
+  assert.equal(await dialog.getByRole('alert').innerText(), 'From 0 to 6.66');
+  await input('outer').fill('7');
+  assert.ok(await apply.isDisabled(), 'the padding and borders leave less than a centimetre');
+  await input('outer').fill('1.27');
+  await apply.click();
+  assert.deepEqual((await block<TableBlock>('g')).formats, [{ row: 0, column: 1, layout: [{ index: 0, indent: 1 }] }]);
+
+  // On a phone the dialog and its preview are inside the screen.
+  await page.setViewportSize({ width: 360, height: 640 });
+  try {
+    await show({ a: { value: doc([text('p', [long])]), ribbon: false } });
+    await focus('p', 5);
+    await page.evaluate(() => (document.querySelector('#a') as HTMLElement).scrollIntoView());
+    await page.evaluate(() => window.page.places.a.editor.open('paragraph'));
+    await dialog.waitFor({ timeout: 3000 });
+    const fits = await dialog.evaluate((box) => { const { left, right, top, bottom } = box.getBoundingClientRect(); return [left >= 0, right <= innerWidth, top >= 0, bottom <= innerHeight, box.scrollWidth <= box.clientWidth]; });
+    assert.deepEqual(fits, [true, true, true, true, true]);
+    await page.keyboard.press('Escape');
+  } finally { await page.setViewportSize({ width: 1400, height: 1000 }); }
+});
+
+await check('paragraph limits use every cell and each paragraph’s own indents, including Arabic input', async () => {
+  const value = doc([text('p', ['One', 'Two'], { layout: [{ index: 0, indentEnd: 240 }, { index: 1, firstLine: 240 }] }), { ...table, widths: [80, 20] }]);
+  await show({ a: { value, ribbon: true } });
+  const dialog = page.locator('#a dialog[open]');
+  const open = async () => {
+    await ribbon().getByRole('tab', { name: 'Layout', exact: true }).click();
+    await ribbon().getByRole('button', { name: 'Paragraph options…' }).click();
+  };
+  const outer = dialog.locator('input[name=outer]');
+  const apply = dialog.getByRole('button', { name: 'Apply' });
+  await select({ blockId: 'grid', cells: { row: 0, column: 0, rows: 1, columns: 2 } });
+  await open();
+  await outer.fill('5');
+  assert.ok(await apply.isDisabled());
+  await outer.fill('١٫٥');
+  await apply.click();
+  assert.deepEqual((await block<TableBlock>('grid')).formats?.map((cell) => cell.layout?.[0].indentStart), [42.5, 42.5]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await valueOf()).blocks, value.blocks);
+
+  await focus('p', 0, 7);
+  await open();
+  await outer.fill('۱');
+  await apply.click();
+  assert.deepEqual((await block('p')).layout, [{ index: 0, indentStart: 28.35, indentEnd: 240 }, { index: 1, indentStart: 28.35, firstLine: 240 }]);
+  await page.keyboard.press('Control+z');
+  assert.deepEqual((await valueOf()).blocks, value.blocks);
 });
 
 await check('formatting marks: shown and hidden from the ribbon and Ctrl+Shift+8; the lines and the pages where they were; typed, selected, copied and printed as without', async () => {
@@ -3505,15 +4266,18 @@ await check('struck through, under and over the line: from the ribbon, the keys 
 await check('a picture’s tab keeps its size, crop, wrap and moves together, taking it away apart; a table’s takes away last', async () => {
   await show({ a: { value: sample(), ribbon: true } });
   await select({ anchor: { blockId: 'logo', whole: true }, focus: { blockId: 'logo', whole: true } });
+  // focus() requests the selection before React commits its contextual ribbon.
+  await ribbon().getByRole('tab', { name: 'Picture', selected: true, exact: true }).waitFor();
   const groups = () => ribbon().locator('.ne-panel > .ne-group').evaluateAll((all) => all.map((group) => `${group.getAttribute('aria-label') ?? group.querySelector('.ne-group-name, button span')?.textContent}:${[...group.querySelectorAll('button')].map((item) => item.getAttribute('aria-label')).filter(Boolean).join(',')}`));
   assert.deepEqual(await groups(), [
     'History:Undo,Redo',
     'Size:Smaller picture,Larger picture,Crop the picture',
-    'Position:Picture on the left,Picture in the middle,Picture on the right,Text beside the picture',
+    'Position:Picture on the left,Picture in the middle,Picture on the right,Text beside the picture,Over the text,At the foot of the page,Frame around the picture',
     'Arrange:Move up,Move down',
     'Delete:Delete the picture',
   ]);
   await select({ blockId: 'grid', cells: { row: 0, column: 0, rows: 1, columns: 1 } });
+  await ribbon().getByRole('tab', { name: 'Table', selected: true, exact: true }).waitFor();
   const names = (await groups()).map((group) => group.split(':')[0]);
   assert.deepEqual(names, ['History', 'Rows and columns', 'Merge cells', 'Size', 'Look', 'Arrange', 'Delete']);
 });
@@ -3616,6 +4380,73 @@ await check('a block of the host’s: drawn by it, changed as one step, with its
   assert.equal(new Set(blocks.map((item) => item.id)).size, blocks.length);
 });
 
+await check('the host’s tools stand in the groups they name, two to a column, a number set by steps or as it is typed', async () => {
+  const labelOf = async () => ((await block('box')) as unknown as { data: Box }).data.label;
+  const ran = () => page.evaluate(() => window.page.places.a.ran.splice(0));
+  await show({ a: { value: boxes('2'), ribbon: true, extended: 'grouped', locale: 'fr' } });
+  await page.locator('#a .ne-sheet .box-view').click({ position: { x: 2, y: 2 } });
+  await ribbon().getByRole('tab', { name: 'Box', selected: true, exact: true }).waitFor();
+  assert.deepEqual(await ribbon().locator('.ne-group-name').allInnerTexts(), ['Historique', 'Content', 'Settings', 'Arrange', 'Box']);
+  // In line: the tools of a column start at one place, those of a row at one height.
+  const places = await ribbon().locator('.ne-group[aria-label=Content] button, .ne-group[aria-label=Arrange] button').evaluateAll((all) => Object.fromEntries(all.map((item) => { const box = item.getBoundingClientRect(); return [item.getAttribute('aria-label')!.split(' ')[0], [Math.round(box.left), Math.round(box.top), Math.round(box.width)]]; })));
+  for (const [upper, lower] of [['Fill', 'Empty'], ['Copy', 'Move']]) assert.deepEqual([places[upper][0], places[upper][2]], [places[lower][0], places[lower][2]], `${upper} over ${lower}`);
+  assert.ok(places.Fill[1] < places.Empty[1] && places.Colour[1] === places.Fill[1] && places.Colour[0] > places.Fill[0] && places.Store[1] === places.Copy[1]);
+  // The short name is written, the whole one said and in the tooltip; an icon alone says it too.
+  const store = tool('Store the box');
+  assert.deepEqual([await store.innerText(), await store.getAttribute('title'), await tool('Colour the box').innerText()], ['S\nKeep', 'Store the box', 'C']);
+  // A step each, to its bounds; the buttons keep the box selected.
+  const size = ribbon().getByRole('spinbutton', { name: 'Size of the box', exact: true });
+  await tool('Larger box').click();
+  assert.deepEqual([await labelOf(), await size.inputValue(), await ran()], ['2.5', '2,5', ['stepped']]);
+  // Typed, it is set at once, with a comma or a point, within its bounds; what is no number changes nothing.
+  await size.fill('7,5');
+  assert.deepEqual([await labelOf(), await ran()], ['7.5', ['typed']]);
+  await size.fill('');
+  await size.pressSequentially('x');
+  assert.equal(await labelOf(), '7.5');
+  await size.fill('99');
+  assert.equal(await labelOf(), '20');
+  assert.ok(await tool('Larger box').isDisabled());
+  // The keyboard stays in it while its digits are typed.
+  await size.fill('');
+  await page.keyboard.type('12');
+  assert.deepEqual([await labelOf(), await active()], ['12', 'Size of the box']);
+  // Escape: as it was before it was typed, and the keyboard goes back to the page.
+  await size.press('Escape');
+  assert.deepEqual([await labelOf(), await size.inputValue(), await page.evaluate(() => Boolean(document.activeElement!.closest('.ne-toolbar')))], ['2.5', '2,5', false]);
+  await size.focus();
+  await size.press('ArrowDown');
+  assert.equal(await labelOf(), '2');
+  // Typed, then a click elsewhere on the page: it stays with the box it was typed for.
+  await size.fill('4');
+  await field('p').click();
+  assert.equal(await labelOf(), '4');
+  // Narrower, the last groups are put away first, never the first one or one of a single tool.
+  await page.locator('#a .ne-sheet .box-view').click({ position: { x: 2, y: 2 } });
+  await ribbon().getByRole('tab', { name: 'Box', selected: true, exact: true }).waitFor();
+  await page.setViewportSize({ width: 680, height: 900 });
+  await page.waitForFunction(() => document.querySelectorAll('#a .ne-group[data-folded]').length > 0);
+  const folded = ribbon().locator('.ne-group[data-folded] > button');
+  assert.equal((await folded.last().innerText()).trim(), 'Arrange');
+  assert.ok(!(await folded.allInnerTexts()).some((name) => ['Content', 'Box'].includes(name.trim())));
+  // Its tab, the last one, is in sight where the tabs have no room for all their names.
+  const seen = await ribbon().locator('[role=tablist]').evaluate((list) => { list.style.maxWidth = '200px'; window.dispatchEvent(new Event('resize')); return list.scrollWidth > list.clientWidth; });
+  assert.ok(seen);
+  await ribbon().getByRole('tab', { name: 'Accueil', exact: true }).click();
+  await ribbon().getByRole('tab', { name: 'Box', exact: true }).click();
+  assert.ok(await ribbon().locator('[role=tablist]').evaluate((list) => list.querySelector('[aria-selected=true]')!.getBoundingClientRect().right <= list.getBoundingClientRect().right + 1), 'the tab chosen is in sight');
+  // On a phone they are at the foot in the same order, and by their whole names in the sheet.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const dock = page.locator('#a .ne-dock');
+  await dock.waitFor();
+  assert.equal(await dock.locator('.ne-dock-tools button').first().getAttribute('aria-label'), 'Fill the box');
+  assert.ok(await dock.locator('.ne-dock-tools').evaluate((row) => row.scrollWidth <= row.clientWidth + 1), 'the row fits');
+  await dock.locator('.ne-more').click();
+  assert.deepEqual([await dock.locator('h3').allInnerTexts(), (await dock.locator('.ne-drawer').getByRole('button', { name: 'Store the box', exact: true }).innerText()).endsWith('Store the box')], [['Content', 'Settings', 'Arrange', 'Box'], true]);
+  await dock.locator('.ne-drawer').getByRole('button', { name: 'Larger box', exact: true }).click();
+  assert.equal(await labelOf(), '4.5');
+});
+
 type Box = { label: string };
 await check('a block of the host’s is read, printed and previewed as drawn, and kept when it cannot be', async () => {
   await show({ a: { value: boxes(), extended: true, readOnly: true }, b: { value: boxes(), extended: true } });
@@ -3681,6 +4512,41 @@ await check('the font and its size: Escape gives the words back, selected as the
   assert.equal(await page.locator('.ne-list').count(), 0);
   assert.equal((await inWords())[0], false);
   assert.deepEqual(await valueOf(), before);
+});
+
+await check('words typed in a field of the host’s: the tools for words are theirs, the paragraph’s are not, and the document’s come back after', async () => {
+  await show({ a: { value: boxes(), ribbon: true, extended: true, hosted: true } });
+  const ran = () => page.evaluate(() => window.page.places.a.ran);
+  await page.locator('#a .ne-sheet .box-view').click({ position: { x: 2, y: 2 } });
+  assert.deepEqual(await ribbon().locator('[role=tab][aria-selected=true]').innerText(), 'Box');
+  const input = page.locator('#a .ne-sheet').getByLabel('Box label');
+  await input.dblclick();
+  // Home opens for its words, the box's tab still there; what is a paragraph's has nothing to act on.
+  assert.equal(await ribbon().locator('[role=tab][aria-selected=true]').innerText(), 'Home');
+  assert.ok((await tabs()).includes('Box'));
+  for (const name of ['Bold', 'Strikethrough', 'Highlight: Yellow', 'Font colour: Dark red', 'Clear formatting', 'Copy', 'Format painter']) assert.ok(await tool(name).first().isEnabled(), name);
+  for (const name of ['Bulleted list', 'Center', 'Increase indent']) assert.ok(!(await tool(name).first().isEnabled()), name);
+  await tool('Bold').first().click();
+  await tool('Highlight: Yellow').first().click();
+  await tool('Font colour: Dark red').first().click();
+  assert.equal(await active(), 'Box label', 'the field keeps the keyboard');
+  assert.deepEqual(await ran(), ['{"toggle":"bold"}', '{"highlight":"yellow"}', '{"color":"c00000"}']);
+  // A font chosen in its list, and the keyboard back in the field.
+  await combo('Font').click();
+  await page.keyboard.press('Control+a');
+  await page.keyboard.type('Arial');
+  await page.keyboard.press('Enter');
+  assert.equal((await ran()).at(-1), '{"font":"Arial"}');
+  assert.equal(await active(), 'Box label');
+  assert.equal(await combo('Font').inputValue(), 'Arial');
+  // Nothing of it is in the document or its steps.
+  assert.deepEqual([await valueOf(), (await placeOf()).operations], [boxes(), []]);
+  // Back in the document's words, they have the tools again.
+  await focus('q', 0, 3);
+  assert.ok(await tool('Center').first().isEnabled());
+  await tool('Bold').first().click();
+  assert.equal((await block('q')).runs?.[0]?.bold, true);
+  assert.equal((await ran()).length, 4);
 });
 
 await check('Grow and Shrink: through Word’s sizes from the size drawn, inherited or set, in a title too', async () => {
@@ -3899,6 +4765,40 @@ await check('writing and the A4 pages: in one long block, the paragraph read sta
   }
 });
 
+await check('an item’s number is as large as its first words, in their font, bold with them, in the same room: no word moves; in cells, in Arabic, in the preview and in print', async () => {
+  const words = ['Seize points', 'Usuel', 'عنصر بالعربية', 'Petit', 'Grand pas'];
+  const layout = words.map((_, index) => ({ index, list: index === 1 ? 'bullet' as const : 'number' as const }));
+  const at = (index: number) => { const start = words.slice(0, index).join('\n').length + (index ? 1 : 0); return { start, end: start + words[index].length }; };
+  const runs = [{ ...at(0), pt: 16, font: 'Courier New', bold: true as const }, { ...at(2), pt: 20 }, { ...at(3), pt: 7 }, { ...at(4), size: 'xlarge' as const }];
+  const grid: TableBlock = { id: 'g', kind: 'table', header: false, align: ['left'], rows: [['Case']], formats: [{ row: 0, column: 0, runs: [{ start: 0, end: 4, pt: 16 }], layout: [{ index: 0, list: 'number' }] }] };
+  const markers = (root: string) => page.evaluate((within) => Array.from(document.querySelectorAll<HTMLElement>(within + ' [data-marker]'), (item) => {
+    const [own, mark] = [getComputedStyle(item), getComputedStyle(item, '::before')];
+    return { size: parseFloat(mark.fontSize), weight: mark.fontWeight, font: mark.fontFamily.split(',')[0].replaceAll('"', ''), text: parseFloat(own.fontSize), width: parseFloat(mark.width), room: parseFloat(own.paddingInlineStart) };
+  }), root);
+  const sized = doc([text('p', words, { layout, runs }), grid]);
+  await show({ a: { value: sized } });
+  const drawn = await markers('#a .ne-sheet');
+  const px = (pt: number) => (pt * 4) / 3;
+  const near = (value: number, wanted: number, what: string) => assert.ok(Math.abs(value - wanted) < 0.1, `${what}: ${value} for ${wanted}`);
+  assert.equal(drawn.length, 6);
+  near(drawn[0].size, px(16), 'as its words');
+  assert.equal(drawn[0].font, 'Courier New');
+  assert.deepEqual(drawn.map(({ weight }) => weight), ['700', '400', '400', '400', '400', '400']);
+  near(drawn[1].size, drawn[1].text, 'the text’s own');
+  near(drawn[2].size, px(20), 'Arabic');
+  near(drawn[3].size, drawn[3].text, 'never less than the text');
+  assert.ok(drawn[4].size > drawn[4].text * 1.2, 'a step larger');
+  near(drawn[5].size, px(16), 'in a cell');
+  // The room it has is the text's, not its own: it ends before the words, whatever its size.
+  for (const [index, { width, text: own, room }] of drawn.entries()) { near(width, own * (index === 5 ? 1.4 : 2.25), 'its room'); near(room, own * (index === 5 ? 1.9 : 2.8), 'its words’ place'); }
+  // On its words' line: the same foot as a letter of theirs.
+  const shot = await page.locator('#a .ne-sheet [data-block=p]').first().screenshot();
+  if (process.env.MARK_SHOTS) await Bun.write(`${process.env.MARK_SHOTS}/marks.png`, shot);
+  await paged();
+  await showPages(sized);
+  assert.deepEqual(await markers('.ne-pages'), drawn);
+});
+
 await check('indent lengths: on the paragraph’s sides in either direction, the first line apart, a list’s marker moved, in cells; the same pages written, read and printed; one command one undo step; pasted from Word as said', async () => {
   const long = 'Une ligne de devoir assez longue pour aller à la ligne plusieurs fois sur la page, avec des mots et encore des mots. '.repeat(2).trim();
   const arabic = 'هذا سطر طويل من الواجب يمتد على عدة أسطر في الصفحة مع كلمات كثيرة وكلمات أخرى أيضا. '.repeat(2).trim();
@@ -4070,6 +4970,48 @@ await check('tabs at their stops, as Word: from, around, up to and on its decima
   const sent = await printed();
   assert.ok(Number.parseFloat(drawn) > 40, drawn);
   assert.ok(sent.includes(`width: ${drawn}`), 'printed as wide');
+});
+
+await check('a host’s mark of a paragraph: at its first line’s end, its words clear of it, either way; typed, copied, previewed and printed', async () => {
+  const long = 'Observe la figure puis écris la réponse sur les lignes, sans oublier les unités de chaque mesure. '.repeat(3).trim();
+  const noted = (index: number, value: number) => ({ index, annotations: { 'sample.mark': value } });
+  const value = doc([
+    text('t', [long, 'Sans marque', 'احسب المجموع'], { layout: [noted(0, 2), noted(2, 1)] }),
+  ]);
+  await show({ a: { value, noted: true } });
+  await settled();
+  const marks = (root: string) => page.evaluate((within) => Array.from(document.querySelectorAll<HTMLElement>(`${within} [data-note]`), (item) => {
+    const range = document.createRange();
+    range.selectNodeContents(item);
+    const box = item.getBoundingClientRect();
+    const rects = Array.from(range.getClientRects()).filter((rect) => rect.width > 0);
+    const rtl = getComputedStyle(item).direction === 'rtl';
+    // The words' nearest reach to the edge the mark stands at.
+    const clear = rtl ? Math.min(...rects.map((rect) => rect.left)) - box.left : box.right - Math.max(...rects.map((rect) => rect.right));
+    // In the sheet's own pixels: it may be seen smaller. A space at a line's end hangs past it, as anywhere.
+    const scale = box.width / item.offsetWidth;
+    return { note: item.dataset.note, drawn: getComputedStyle(item, '::after').content, rtl, clear: clear / scale > 48, height: item.offsetHeight, words: item.textContent };
+  }), root);
+  const seen = await marks('#a .ne-sheet');
+  assert.deepEqual(seen.map(({ note, drawn, rtl, clear }) => [note, drawn, rtl, clear]), [['(2 t0)', '"(2 t0)"', false, true], ['(1 t2)', '"(1 t2)"', true, true]]);
+  // No part of the words, typed in or copied.
+  await focus('t', long.length);
+  await page.keyboard.type(' ok');
+  assert.equal((await block('t')).paragraphs[0], `${long} ok`);
+  await page.keyboard.press('Control+a');
+  await page.keyboard.press('Control+c');
+  const copied = await page.evaluate(async () => { const [item] = await navigator.clipboard.read(); return `${await (await item.getType('text/plain')).text()}`; });
+  assert.ok(copied.includes('Sans marque'));
+  assert.doesNotMatch(copied, /\(2 t0\)/u);
+  // Printed with it, and on the pages alone as on the sheet.
+  assert.equal(await page.evaluate(() => window.page.places.a.editor.print()), true);
+  assert.match(await printed(), /data-note="\(2 t0\)"/u);
+  await page.evaluate((given) => window.page.showPages({ value: JSON.parse(given), noted: true }), JSON.stringify(value));
+  await page.waitForFunction(() => document.querySelectorAll('#preview .ne-page [data-note]').length === 2);
+  assert.deepEqual((await marks('#preview .ne-page')).map(({ note, clear, height }) => [note, clear, height]), seen.map(({ note, clear, height }) => [note, clear, height]));
+  // None asked for, none drawn.
+  await show({ a: { value } });
+  assert.equal(await page.locator('#a [data-note]').count(), 0);
 });
 
 const react = await page.evaluate(() => window.page.react);

@@ -1,4 +1,4 @@
-import { INDENT_STEP_PT, TEXT_SIZES, indentFields, paragraphIndents, type Highlight, type ParagraphLayout, type TextBlock, type TextRun, type TextStyle } from '../document/model';
+import { INDENT_STEP_PT, TEXT_SIZES, indentFields, paragraphIndents, type Highlight, type ParagraphLayout, type TextBlock, type TabStop, type TextRun, type TextStyle } from '../document/model';
 import { caretStop, paragraphsOf, textOf } from '../document/text';
 
 export type TextRange = { start: number; end: number };
@@ -40,8 +40,20 @@ export type TextCommand =
    * Set on every paragraph reached; undefined takes a field away. An indent
    * length said takes the place of `indent`, and the other way round; a whole
    * step comes out as `indent`, a zero as nothing (`indentFields`).
+   *
+   * `indents`: the start as Word's paragraph dialog says it, worked out on
+   * each paragraph from its own, what is not said kept. `outer`: where the line
+   * furthest out begins, the first of a hanging indent, else the others.
+   * `firstLine`: how far in the first line begins from the others, below zero
+   * hanging, the furthest out staying where it is.
    */
-  | { paragraph: Omit<ParagraphLayout, 'annotations'> };
+  | { paragraph: Omit<ParagraphLayout, 'annotations'>; indents?: { outer?: number; firstLine?: number } }
+  /**
+   * One tab stop, as Word's ruler places it: `to` alone, set on every
+   * paragraph reached, over any at its place; `from` alone, the stop there
+   * taken away; both, moved. Each paragraph keeps its other stops.
+   */
+  | { tabStop: { from?: number; to?: TabStop } };
 
 export type StyleKey = keyof TextStyle;
 export type Toggle = 'bold' | 'italic' | 'underline' | 'strike' | 'subscript' | 'superscript';
@@ -85,9 +97,39 @@ function steppedIndent(now: ParagraphLayout, by: -1 | 1): ParagraphLayout {
   return { indent: to || undefined, indentStart: undefined };
 }
 
-type CharacterCommand = Exclude<TextCommand, { indent: unknown } | { paragraph: unknown } | { preset: unknown }>;
+/** Where a paragraph's furthest line out begins, in points: Word's « Left » in its paragraph dialog. */
+export function outerIndent(layout: ParagraphLayout): number {
+  const { start, firstLine } = paragraphIndents(layout);
+  return start + Math.min(0, firstLine);
+}
+
+/** A paragraph's start indent and first line, as the command's `indents` say them. */
+function dialogIndents(now: ParagraphLayout, { outer = outerIndent(now), firstLine = paragraphIndents(now).firstLine }: { outer?: number; firstLine?: number }): ParagraphLayout {
+  const { indent, indentStart, firstLine: first } = indentFields({ start: outer - Math.min(0, firstLine), end: 0, firstLine });
+  return { indent, indentStart, firstLine: first };
+}
+
+/** The paragraphs a command on this range reaches, by their place in the block. */
+export function paragraphsReached(block: TextBlock, { start, end }: TextRange): number[] {
+  const text = textOf(block.paragraphs);
+  const first = paragraphAt(text, start);
+  return Array.from({ length: paragraphAt(text, Math.max(start, end - 1)) - first + 1 }, (_, at) => first + at);
+}
+
+/** A paragraph's stops once one is placed, moved or taken away, in order; none left, nothing said. */
+function changedStops(tabs: readonly TabStop[] = [], { from, to }: { from?: number; to?: TabStop }): TabStop[] | undefined {
+  const others = tabs.filter(({ at }) => at !== from && at !== to?.at);
+  // The ruler represents many paragraphs with one marker. Moving it changes
+  // only the position of each existing stop, including its own leader.
+  const source = from === undefined ? undefined : tabs.find(({ at }) => at === from);
+  const placed = source && to ? { ...source, at: to.at } : to;
+  const next = placed ? [...others, placed].sort((one, other) => one.at - other.at) : others;
+  return next.length ? next : undefined;
+}
+
+type CharacterCommand = Exclude<TextCommand, { indent: unknown } | { paragraph: unknown } | { preset: unknown } | { tabStop: unknown }>;
 /** A command on the words themselves: with no selection, the next words typed take it. */
-export const isCharacterCommand = (command: TextCommand): command is CharacterCommand => !('indent' in command || 'paragraph' in command || 'preset' in command);
+export const isCharacterCommand = (command: TextCommand): command is CharacterCommand => !('indent' in command || 'paragraph' in command || 'preset' in command || 'tabStop' in command);
 
 const paragraphAt = (text: string, offset: number) => text.slice(0, offset).split('\n').length - 1;
 /** Without the fields that say nothing. */
@@ -302,12 +344,13 @@ export function formatText(block: TextBlock, range: TextRange, command: TextComm
       const from = text.split('\n').slice(0, index).reduce((at, line) => at + line.length + 1, 0);
       return textState(block, { start: from, end: from + text.split('\n')[index].length }).style;
     };
-    for (let index = paragraphAt(text, start); index <= paragraphAt(text, Math.max(start, end - 1)); index++) {
+    for (const index of paragraphsReached(block, { start, end })) {
       const now: ParagraphLayout = layouts.get(index) ?? {};
-      const change: ParagraphLayout = 'paragraph' in command ? command.paragraph
+      const change: ParagraphLayout = 'paragraph' in command ? { ...command.paragraph, ...(command.indents ? dialogIndents(now, command.indents) : {}) }
         // Only what the style says: the rest of the paragraph's layout stays.
         : 'preset' in command ? (command.among ? restyledLayout(now, command.preset, had ?? hadStyle(command.among, now, wordsOf(index))) : command.preset.paragraph ?? {})
         : 'indent' in command ? steppedIndent(now, command.indent)
+        : 'tabStop' in command ? { tabs: changedStops(now.tabs, command.tabStop) }
           : Object.fromEntries(PARAGRAPH_LOOK.map((key) => [key, undefined]));
       // A line height is said one way: a step said takes the exact one away, and the other way round.
       const one = 'lineSpacing' in change && change.lineSpacing ? { spacing: undefined } : 'spacing' in change && change.spacing ? { lineSpacing: undefined } : {};
@@ -378,13 +421,13 @@ export function replaceText(block: TextBlock, { start, end }: TextRange, input: 
     if (host.annotations && !goesOn && start === end && !leaves) looks.set(0, { ...looks.get(0), annotations: { ...host.annotations, ...looks.get(0)?.annotations } });
     for (const [index, item] of looks) layouts.set(first + index, item);
   } else if (added) {
-    const { title, pageBreak, annotations, ...shared } = layouts.get(first) ?? {};
+    const { title, pageBreak, keepNext, annotations, ...shared } = layouts.get(first) ?? {};
     // A heading cut in two, or pushed down by Enter at its start, is one on both sides, as in Word; Enter at its end goes on in plain words.
     const atEnd = end === old.length || old[end] === '\n';
-    for (let index = first + 1; index <= first + added; index++) layouts.set(index, atEnd ? { ...shared } : said({ ...shared, title }));
+    for (let index = first + 1; index <= first + added; index++) layouts.set(index, atEnd ? { ...shared } : said({ ...shared, title, keepNext }));
     // Enter at a paragraph's very start leaves an empty one over it: what was said of its words goes down with them.
     if (annotations && (!start || old[start - 1] === '\n')) {
-      layouts.set(first, said({ ...shared, title, pageBreak }));
+      layouts.set(first, said({ ...shared, title, pageBreak, keepNext }));
       layouts.set(first + added, { ...layouts.get(first + added), annotations });
     }
   }

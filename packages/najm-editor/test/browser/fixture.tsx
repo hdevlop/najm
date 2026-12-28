@@ -7,6 +7,8 @@ import { flushSync } from 'react-dom';
 import { createRoot, type Root } from 'react-dom/client';
 import type { EditorDocument, EditorHost } from '../../src';
 import { keepHistory, openHistory, type HistoryKey } from '../../src';
+import { redrawPicture, type HostWords } from '../../src/react';
+import { importDocx } from '../../src/docx';
 import { NDocumentEditor, NDocumentPages, useAutosave, type EditorExtension, type Autosave, type DocumentChange, type NDocumentEditorHandle, type NDocumentEditorProps, type NDocumentPagesHandle, type NDocumentPagesProps, type PageLayout } from '../../src/react';
 
 export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissions' | 'locale' | 'messages' | 'toolbar' | 'ribbon' | 'fonts' | 'find' | 'view' | 'zoom' | 'title' | 'documentId' | 'layout' | 'status' | 'styles' | 'ruler' | 'marks' | 'outline'> {
@@ -32,12 +34,17 @@ export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissi
   math?: boolean;
   /** The host draws a word across each page. */
   mark?: boolean;
+  /** The host marks the paragraphs it noted (`sample.mark`), in brackets. */
+  noted?: boolean;
   /** The host wants no running header on the first page. */
   plainFirst?: boolean;
   /** The bar is the host's own: one button, and a field of its own. */
   ownBar?: boolean;
   /** The host draws its boxes, and adds their tools. */
-  extended?: boolean;
+  /** The host's boxes; `grouped`: their tools in groups, a number among them. */
+  extended?: boolean | 'grouped';
+  /** The words typed in a box's field are the host's, given to the ribbon (`words`): each command run on them is in `ran`. */
+  hosted?: boolean;
   /** A File menu of the host's: its actions, and its recent documents and templates when said. Each one run is in `ran`. */
   fileMenu?: { recent?: boolean; templates?: boolean; print?: boolean };
   /** Checks of the host's in the Review tab, run into `ran`. */
@@ -80,7 +87,24 @@ const BOXES: readonly EditorExtension[] = [{
   ],
 }];
 
-function Editor({ name, shown: { value: first, documentId: firstId, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, extended, remount, height, fileMenu, checks, ...props } }: { name: string; shown: Shown }) {
+/** The same boxes, their tools in the groups they name: `total` is a number, kept as the box's label. */
+const GROUPED: readonly EditorExtension[] = BOXES.map((box) => {
+  const size = (state: { extension: { data: unknown } | null }) => (state.extension ? Number((state.extension.data as Box).label) : null);
+  const plain = (id: string, group: string, caption?: string | null) => ({ id, label: `${id} the box`, caption, icon: <i>{id.slice(0, 1)}</i>, group, tab: 'selected' as const, run: () => { places.a.ran.push(id); } });
+  return {
+    ...box, tools: [
+      plain('Fill', 'Content'), plain('Empty', 'Content'), plain('Colour', 'Content', null),
+      {
+        id: 'size', label: 'Size of the box', caption: 'Size', group: 'Settings', tab: 'selected',
+        number: (state) => { const value = size(state); return value === null ? null : { value, min: 0, max: 20, step: 0.5, less: 'Smaller box', more: 'Larger box' }; },
+        run: (editor, { extension }, asked) => { if (extension && asked) { places.a.ran.push(asked.typed ? 'typed' : 'stepped'); editor.run({ type: 'extension', blockId: extension.blockId, data: { label: String(asked.value) } }); } },
+      },
+      plain('Options', 'Settings'), plain('Copy', 'Arrange'), plain('Move', 'Arrange'), plain('Store', 'Arrange', 'Keep'), plain('Remove', 'Box'),
+    ],
+  };
+});
+
+function Editor({ name, shown: { value: first, documentId: firstId, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, noted, extended, remount, height, fileMenu, checks, hosted, ...props } }: { name: string; shown: Shown }) {
   const [value, setValue] = useState(first);
   const [documentId, setDocumentId] = useState(firstId);
   const editor = useRef<NDocumentEditorHandle>(null);
@@ -107,9 +131,26 @@ function Editor({ name, shown: { value: first, documentId: firstId, answer = 'ke
     } } : {}),
     ...(checks ? { checks: [{ key: 'points', label: 'Check the points', run: ran('check:points') }] } : {}),
   } : props.ribbon;
+  // The box's field typed in, the look of its words, and whether some are selected.
+  const field = useRef<HTMLInputElement | null>(null);
+  const [typing, setTyping] = useState<{ ranged: boolean } | null>(null);
+  const [look, setLook] = useState<HostWords['text']['style']>({});
+  const words: HostWords | null = hosted && typing ? {
+    text: { style: look }, ranged: typing.ranged,
+    format: (command) => {
+      place.ran.push(JSON.stringify(command));
+      if ('color' in command) setLook({ ...look, color: command.color ?? undefined });
+      if ('font' in command) setLook({ ...look, font: command.font ?? undefined });
+      return true;
+    },
+    insert: (text) => place.ran.push(`insert:${text}`), focus: () => field.current?.focus(),
+  } : null;
+  const inBar = (target: EventTarget | null) => target instanceof Element && Boolean(target.closest('.ne-ribbon'));
   return (
-    <section id={name} style={height ? { height } : undefined}>
-      <NDocumentEditor key={remount ? documentId : undefined} {...props} ribbon={ribbon} view={view} documentId={documentId} host={host} value={value} extensions={extended ? BOXES : undefined}
+    <section id={name} style={height ? { height } : undefined}
+      onSelect={({ target }) => { if (hosted && target instanceof HTMLInputElement && target.ariaLabel === 'Box label') { field.current = target; setTyping({ ranged: target.selectionStart !== target.selectionEnd }); } }}
+      onBlur={({ target, relatedTarget }) => { if (target === field.current && !inBar(relatedTarget)) setTyping(null); }}>
+      <NDocumentEditor key={remount ? documentId : undefined} {...props} ribbon={ribbon} view={view} documentId={documentId} host={host} value={value} extensions={extended === 'grouped' ? GROUPED : extended ? BOXES : undefined} words={words}
         history={ownSteps ? {
           canUndo: steps.past.length > 0, canRedo: steps.future.length > 0,
           undo: () => { setSteps({ past: steps.past.slice(0, -1), future: [value, ...steps.future] }); setValue(steps.past.at(-1)!); },
@@ -124,6 +165,7 @@ function Editor({ name, shown: { value: first, documentId: firstId, answer = 'ke
           <p className="own"><input aria-label="own" /><button type="button" disabled={!state.text} onClick={() => commands.format({ color: 'c00000' })}>red {String(state.canUndo)}</button></p>
         ) : props.toolbar}
         decoratePage={mark ? watermark : undefined}
+        paragraphMark={noted ? bracketed : undefined}
         onPages={(layout) => place.layouts.push(layout)}
         onRefused={({ reason }) => place.refused.push(reason)}
         onChange={(next, { base, ...change }) => {
@@ -138,11 +180,13 @@ function Editor({ name, shown: { value: first, documentId: firstId, answer = 'ke
 
 const watermark = (index: number, count: number) => <i className="own-mark">{`COPIE ${index + 1} of ${count}`}</i>;
 /** The same document on its pages, with no editor. */
-function Preview({ value: first, plainFirst, mark, extended, ...props }: Pick<Shown, 'plainFirst' | 'mark' | 'extended'> & NDocumentPagesProps) {
+const bracketed = (annotations: { readonly [type: string]: unknown }, { blockId, index }: { blockId: string; index: number }) => (annotations['sample.mark'] ? `(${annotations['sample.mark']} ${blockId}${index})` : null);
+
+function Preview({ value: first, plainFirst, mark, noted, extended, ...props }: Pick<Shown, 'plainFirst' | 'mark' | 'noted' | 'extended'> & NDocumentPagesProps) {
   const [value, setValue] = useState(first);
   const [host] = useState<EditorHost>(() => ({ ...known, ...(plainFirst ? { firstPageHeader: false } : {}) }));
   page.setPreview = (next) => flushSync(() => setValue(next));
-  return <section id="preview"><NDocumentPages {...props} extensions={extended ? BOXES : undefined} decoratePage={mark ? watermark : undefined} host={host} value={value} onPages={(layout) => page.layouts.push(layout)} ref={(handle) => { page.preview = handle; }} /></section>;
+  return <section id="preview"><NDocumentPages {...props} extensions={extended ? BOXES : undefined} decoratePage={mark ? watermark : undefined} paragraphMark={noted ? bracketed : undefined} host={host} value={value} onPages={(layout) => page.layouts.push(layout)} ref={(handle) => { page.preview = handle; }} /></section>;
 }
 
 /** Two documents saved by one hook, each with a `save` of its own that names it. */
@@ -167,6 +211,9 @@ function Saved({ now }: { now: Saving }) {
 }
 
 const page = {
+  async openWord(bytes: number[]) {
+    return (await importDocx(new Uint8Array(bytes), { preparePicture: redrawPicture })).document;
+  },
   /** Each box's `update`, by its label when it was last drawn. */
   boxUpdates: {} as Record<string, (data: { label: string }) => boolean>,
   saver: {
@@ -188,7 +235,7 @@ const page = {
   preview: null as NDocumentPagesHandle | null,
   setPreview: (() => {}) as (value: EditorDocument) => void,
   layouts: [] as PageLayout[],
-  showPages(props: Pick<Shown, 'plainFirst' | 'mark' | 'extended'> & NDocumentPagesProps) {
+  showPages(props: Pick<Shown, 'plainFirst' | 'mark' | 'noted' | 'extended'> & NDocumentPagesProps) {
     page.clear();
     root = createRoot(document.getElementById('root')!);
     flushSync(() => root!.render(<Preview {...props} />));

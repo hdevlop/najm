@@ -1,7 +1,7 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import { HIGHLIGHT_CSS, SIZE_SCALE, indentCss, lineHeightOf } from '../clipboard/look';
 import { wayOf } from '../document/direction';
-import type { TextBlock, TextRun } from '../document/model';
+import type { Json, TextBlock, TextRun } from '../document/model';
 import { leftToRight } from '../math/expressions';
 import { mathTokens, type MathPart, type MathToken } from '../math/tokens';
 import { textPieces } from '../text/edit';
@@ -35,7 +35,17 @@ export const fontFamily = (name: string, fonts: FontStacks = {}) => (Object.hasO
 
 type Content = Pick<TextBlock, 'paragraphs' | 'runs' | 'layout'>;
 /** How an editor draws all its words. Keep the same object from one draw to the next. */
+/**
+ * What a host writes at the end of a paragraph's first line for what it noted
+ * on it (`annotations`): an exercise's points, a reviewer's sign. Nothing: no
+ * mark. It is no part of the words: not selected, copied, searched or written
+ * in a Word file. `index`: the paragraph's place in its block.
+ */
+export type ParagraphMark = (annotations: { readonly [type: string]: Json }, at: { blockId: string; index: number }) => string | null | undefined;
+
 export interface ContentOptions {
+  /** The host's mark of a paragraph of the page. A table's cells have none. */
+  paragraphMark?: ParagraphMark;
   /** Said over a paragraph that begins a new page. */
   pageBreak?: string;
   fonts?: FontStacks;
@@ -63,8 +73,10 @@ export type TextPart = { from: number; to: number | null };
  * a table's cell as on the page. Each span names the offset it starts at, one
  * unit counted between paragraphs.
  */
-export function TextContent({ content, part, turns, listFrom = 0, pageBreak, fonts, math, marks }: {
+export function TextContent({ content, part, turns, listFrom = 0, blockId, pageBreak, fonts, math, marks, paragraphMark }: {
   content: Content;
+  /** The text block these are the words of, for its paragraphs' marks. None: a cell's. */
+  blockId?: string;
   /** A page's share of it. A paragraph it cuts has its number and its room before where it begins, its room after where it ends. */
   part?: TextPart;
   /** The pages that turn in it. */
@@ -89,16 +101,20 @@ export function TextContent({ content, part, turns, listFrom = 0, pageBreak, fon
     const tabbed = paragraph.includes('\t');
     const bars = layout.tabs?.filter((stop) => stop.kind === 'bar') ?? [];
     const indentStart = paragraphIndents(layout).start;
+    // An item's number or bullet is as large as its first words, in their font, and bold with them, as in Word.
+    const first = layout.list && begins && paragraph ? textPieces(content, { start, end: start + 1 })[0] : undefined;
+    const mark = begins && blockId !== undefined && layout.annotations ? paragraphMark?.(layout.annotations, { blockId, index }) : undefined;
     return (
-      <div key={index} ref={tabbed ? (element) => layTabsOf(element) : undefined} data-tabs={tabbed ? writeStops(stopsOf(layout)) : undefined} data-paragraph={from} data-marker={!begins ? undefined : number ? `${number}.` : layout.list ? '•' : undefined} data-list={layout.list} data-align={layout.align}
+      <div key={index} ref={tabbed ? (element) => layTabsOf(element) : undefined} data-tabs={tabbed ? writeStops(stopsOf(layout)) : undefined} data-paragraph={from} data-marker={!begins ? undefined : number ? `${number}.` : layout.list ? '•' : undefined} data-list={layout.list} data-align={layout.align} data-note={mark || undefined}
         // An empty paragraph goes the document's way: its words are not there yet to say theirs.
-        dir={layout.direction ?? (!paragraph ? undefined : begins ? 'auto' : wayOf(paragraph, math))} data-page-break={layout.pageBreak && begins ? pageBreak ?? '' : undefined}
+        dir={layout.direction ?? (!paragraph ? undefined : begins ? 'auto' : wayOf(paragraph, math))} data-page-break={layout.pageBreak && begins ? pageBreak ?? '' : undefined} data-keep-next={layout.keepNext ? '' : undefined}
         style={{
           textAlign: layout.align, textAlignLast: layout.align === 'justify' && !ends ? 'justify' : undefined, lineHeight: lineHeightOf(layout), fontWeight: layout.title ? 700 : undefined, fontSize: layout.title ? '1.35em' : undefined,
           // A page's share that does not begin the paragraph begins no first line.
           ...indentCss(begins ? layout : { ...layout, firstLine: undefined }),
           marginBlockStart: turn ? `${turn.push}px` : layout.before && begins ? `${layout.before}pt` : undefined, marginBlockEnd: layout.after && ends ? `${layout.after}pt` : undefined,
           position: bars.length ? 'relative' : undefined,
+          ...(first && markerCss(first, fonts)),
         }}>
         {/* Word's bar tabs: a line down the paragraph at each, from the writing room's start. First, so no tab counts them among the words after it. */}
         {bars.map((bar) => <span key={`b${bar.at}`} className="ne-tab-bar" contentEditable={false} aria-hidden="true" style={{ insetInlineStart: `${bar.at - indentStart}pt` }} />)}
@@ -126,6 +142,13 @@ const runStyle = (run: TextRun, fonts?: FontStacks) => {
     ...(run.script ? { position: 'relative' as const, top: SCRIPT_SHIFT[run.script], lineHeight: 0 } : {}),
   } as const;
 };
+
+/** The size, font and weight of an item's marker (styles.css), where its first words say theirs. */
+const markerCss = ({ pt, size, font, bold }: TextRun, fonts?: FontStacks) => ({
+  ...(pt ? { '--ne-mark-size': `${pt}pt` } : size ? { '--ne-mark-size': `${SIZE_SCALE[size]}em` } : {}),
+  ...(font ? { '--ne-mark-font': fontFamily(font, fonts) } : {}),
+  ...(bold ? { '--ne-mark-weight': '700' } : {}),
+}) as CSSProperties;
 
 const hasFraction = (tokens: readonly MathToken[]): boolean => tokens.some((token) => token.kind === 'fraction' || (token.kind === 'root' && hasFraction(token.radicand.inner)));
 

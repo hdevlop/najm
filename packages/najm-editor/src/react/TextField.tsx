@@ -115,7 +115,7 @@ export const TextField = memo(function TextField({ session, paster, id, block, c
         const at = selection();
         if (!composed.current && copyOut(session, event.clipboardData, at)) session.run({ type: 'delete' }, at);
       }}>
-      <TextContent key={written} content={block ?? { paragraphs }} listFrom={listFrom} turns={shift?.turns} {...options} />
+      <TextContent key={written} content={block ?? { paragraphs }} blockId={cell ? undefined : id} listFrom={listFrom} turns={shift?.turns} {...options} />
     </div>
   );
 });

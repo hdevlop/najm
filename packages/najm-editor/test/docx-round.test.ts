@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { strFromU8, unzipSync } from 'fflate';
 import { DocxError, exportDocx, importDocx } from '../src/docx';
 import { checkDocument } from '../src/document/check';
 import { createDocument } from '../src/document/document';
@@ -6,6 +7,7 @@ import { encodeAsset } from '../src/document/assets';
 import type { EditorDocument } from '../src/document/model';
 import { host, letter, totalBlock } from './letter';
 import { anyDocument, contents, jpeg, kinds, lookOf, png } from './word';
+import { formatText } from '../src/text/edit';
 import { draggedIndents, indentChange } from '../src/react/indentDrag';
 
 const src = { png: encodeAsset({ mediaType: 'image/png', bytes: png(40, 20) }), jpeg: encodeAsset({ mediaType: 'image/jpeg', bytes: jpeg(80, 40) }) };
@@ -19,6 +21,31 @@ describe('a document written to Word and read back', () => {
       expect(checkDocument(document)).toEqual([]);
       expect((await importDocx((await exportDocx(document)).bytes)).document.page.margins).toEqual(margins);
     }
+  });
+
+  it('writes an item’s number as large as its first words, in their font, and bold with them', async () => {
+    const document = french(text(['Seize', 'Usuel'], { runs: [{ start: 0, end: 5, pt: 16, font: 'Calibri', bold: true, underline: true }], layout: [{ index: 0, list: 'number' }, { index: 1, list: 'number' }] }));
+    const { bytes } = await exportDocx(document);
+    const xml = strFromU8(unzipSync(bytes)['word/document.xml']);
+    const marks = Array.from(xml.matchAll(/<w:pPr>(?:(?!<\/w:pPr>).)*<w:numPr>(?:(?!<\/w:pPr>).)*<\/w:pPr>/gu), ([props]) => props);
+    expect(marks).toHaveLength(2);
+    expect(marks[0]).toEndWith('<w:rPr><w:rFonts w:ascii="Calibri" w:hAnsi="Calibri" w:eastAsia="Calibri" w:cs="Calibri"/><w:b/><w:bCs/><w:sz w:val="32"/><w:szCs w:val="32"/></w:rPr></w:pPr>');
+    expect(marks[1]).not.toContain('<w:rPr>');
+    expect((await importDocx(bytes)).document.blocks).toMatchObject([{ paragraphs: ['Seize', 'Usuel'], layout: [{ index: 0, list: 'number' }, { index: 1, list: 'number' }] }]);
+  });
+
+  it('writes a school year of an Arabic line apart, from left to right: Word would turn its two years round', async () => {
+    const lines = ['السنة الدراسية : 2026/2027', 'الموسم 2026/2027 القسم 6', 'احسب 2027/2026 + 1'];
+    const document = { ...createDocument({ language: 'ar', blocks: [text(lines)] }) };
+    const { bytes } = await exportDocx({ ...document, page: { ...document.page, header: 'الموسم 2026/2027' } });
+    const files = unzipSync(bytes);
+    const runs = Object.keys(files).filter((name) => /^word\/(?:document|header\d*)\.xml$/u.test(name))
+      .flatMap((name) => Array.from(strFromU8(files[name]).matchAll(/<w:r>(?:(?!<\/w:r>).)*2026\/2027(?:(?!<\/w:r>).)*<\/w:r>/gu), ([found]) => found));
+    expect(runs.length).toBeGreaterThanOrEqual(3);
+    for (const found of runs) { expect(found).not.toContain('<w:rtl/>'); expect(found).toContain('>2026/2027<'); }
+    const back = (await importDocx(bytes)).document;
+    expect(back.blocks).toMatchObject([{ paragraphs: lines }]);
+    expect(back.page.header).toBe('الموسم 2026/2027');
   });
 
   it('keeps indents dragged on the ruler, in a French and an Arabic paragraph, to the twentieth of a point', async () => {
@@ -37,6 +64,35 @@ describe('a document written to Word and read back', () => {
     // The Arabic paragraph's direction comes back as its words say it, not as a field.
     const indents = (all: unknown) => (all as Record<string, unknown>[]).map(({ direction: _, ...rest }) => rest);
     expect(indents(back.layout)).toEqual(indents(layout));
+  });
+
+  it('keeps indents typed in centimetres, in a French and an Arabic paragraph', async () => {
+    const cm = 72 / 2.54;
+    const typed = formatText(text(['Un\tdeux', 'Trois']), { start: 0, end: 13 }, { paragraph: { indentEnd: -1.05 * cm, before: 4.5, after: 12 }, indents: { outer: 0.5 * cm, firstLine: -0.75 * cm } });
+    const arabic = { ...formatText(text(['أربعة']), { start: 0, end: 5 }, { paragraph: { indentEnd: 2 * cm }, indents: { outer: 1.27 * cm, firstLine: 1.25 * cm } }), id: 'q' };
+    const document = french(typed, arabic);
+    expect(checkDocument(document)).toEqual([]);
+    const back = (await importDocx((await exportDocx(document)).bytes)).document.blocks as { layout?: Record<string, unknown>[] }[];
+    const layouts = back.flatMap((each) => (each.layout ?? []).map(({ index: _, direction: __, ...rest }) => rest));
+    const first = { before: 4.5, after: 12, indentStart: 35.45, indentEnd: -29.75, firstLine: -21.25 };
+    expect(layouts).toEqual([first, first, { indent: 1, indentEnd: 56.7, firstLine: 35.45 }]);
+  });
+
+  it('keeps a paragraph with the next as Word does, but in a cell', async () => {
+    const document = french(text(['Je trace :', 'Une droite.', 'Un point.'], { layout: [{ index: 0, title: true }, { index: 1, keepNext: true, indent: 1 }] }));
+    expect(checkDocument(document)).toEqual([]);
+    const back = (await importDocx((await exportDocx(document)).bytes)).document.blocks[0] as { layout?: Record<string, unknown>[] };
+    expect(back.layout?.map(({ index, title, keepNext }) => [index, title, keepNext])).toEqual([[0, true, undefined], [1, undefined, true]]);
+    const grid = { id: 't', kind: 'table' as const, rows: [['a']], align: ['left' as const], header: false, formats: [{ row: 0, column: 0, layout: [{ index: 0, keepNext: true }] }] };
+    expect(checkDocument({ ...document, blocks: [grid] } as never)).not.toEqual([]);
+  });
+
+  it('keeps a picture at the foot of its page, and its frame', async () => {
+    const border = { width: 3, color: '1f2937', shadow: true as const };
+    const picture = { kind: 'image' as const, src: `data:image/png;base64,${btoa(String.fromCharCode(...png(400, 200)))}`, width: 30, ratio: 2 };
+    const document = french(text(['Avant']), { ...picture, id: 'x', align: 'right', foot: true, border }, { ...picture, id: 'y', align: 'center', border: { width: 0.5, color: '000000' } }, { ...text(['Après']), id: 'z' });
+    const back = (await importDocx((await exportDocx(document)).bytes)).document.blocks;
+    expect(back.filter((block) => block.kind === 'image').map(({ align, foot, border: line }) => [align, foot, line])).toEqual([['right', true, border], ['center', undefined, { width: 0.5, color: '000000' }]]);
   });
 
   it('looks the same, twice over, whatever is in it', async () => {

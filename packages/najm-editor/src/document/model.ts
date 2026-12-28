@@ -32,6 +32,11 @@ export interface DocumentPage {
   margins?: PageMargins;
   /** One line running at the top, and at the foot, of the pages. */
   header?: string;
+  /** A structured running header. The plain text is the fallback for text-only hosts. */
+  headerTable?: TableBlock;
+  headerOffset?: number;
+  /** Distance from each edge in points. */
+  frame?: { inset: number; width: number; color: string; double?: true };
   footer?: string;
   /** « 1 / 3 », « 1 », or none. Absent: « 1 / 3 » in a document of several pages only. */
   numbers?: 'total' | 'number' | 'none';
@@ -117,6 +122,13 @@ export interface CellParagraphLayout {
 export interface ParagraphLayout extends CellParagraphLayout {
   /** The paragraph begins a new page. */
   pageBreak?: true;
+  /**
+   * Word's « Keep with next »: never the last thing of a page, nor cut by its
+   * end, an instruction with what it is about. Several one after another go
+   * together with what follows the last; more than a page holds are cut all the
+   * same.
+   */
+  keepNext?: true;
   /** What a host adds to the paragraph, by namespaced name: `{ 'invoice.due': '2026-12-31' }`. */
   annotations?: { [type: string]: Json };
 }
@@ -149,6 +161,22 @@ export type CellPicture = {
   below?: true;
 };
 
+/** A table's line: its thickness in points and its colour, six hexadecimal digits in lower case. */
+export type TableLine = { width: number; color: string };
+/** What is at each side of a cell; `start` is where its columns begin: the left, or the right of a page read from there. */
+export type CellSides<T> = { top?: T; end?: T; bottom?: T; start?: T };
+/** How a table is drawn, as Word says it. With one, its header has no grey of its own. */
+export type TableLook = {
+  /** The lines around it, and those between its cells: how `borders` are drawn. */
+  outside?: TableLine; inside?: TableLine;
+  /** Between a cell's lines and its words, in millimetres. */
+  padding?: Required<CellSides<number>>;
+  /** Where a cell's words stand in its height; none: at the top. */
+  vertical?: 'middle' | 'bottom';
+};
+/** What one cell has over its table's: a line at a side (null: none there), and where its words stand. */
+export type CellLook = { row: number; column: number; lines?: CellSides<TableLine | null>; vertical?: 'top' | 'middle' | 'bottom' };
+
 export interface TableBlock {
   id: string;
   kind: 'table';
@@ -158,6 +186,8 @@ export interface TableBlock {
   /** The first row is a header, repeated on each page. */
   header: boolean;
   /** Each column's share of the table, in per cent, together 100. None: equal. */
+  /** Physical left edge and width in percent of the writing area, cell padding in mm. */
+  placement?: { left: number; width: number; padding: number; color?: string; boxes?: 'round' | 'bubble'; middle?: true };
   widths?: number[];
   /** Each row's least height in millimetres; null: as its words need. */
   heights?: (number | null)[];
@@ -165,11 +195,15 @@ export interface TableBlock {
   merges?: CellMerge[];
   borders?: 'all' | 'outside' | 'rows' | 'none';
   shading?: { row: number; column: number; color: string }[];
+  look?: TableLook;
+  /** In reading order, each cell once. */
+  cellLooks?: CellLook[];
   formats?: CellFormat[];
   pictures?: CellPicture[];
 }
 
 export type ImageCrop = { left: number; top: number; right: number; bottom: number };
+export type PictureBorder = { width: number; color: string; shadow?: true };
 export interface ImageBlock {
   id: string;
   kind: 'image';
@@ -180,8 +214,19 @@ export interface ImageBlock {
   /** Width over height of the part shown. */
   ratio: number;
   align: 'left' | 'center' | 'right';
+  /** Where it stands freely, over what `align` says: from the writing's left side in per cent of its width, and under the block before it in millimetres. */
+  inset?: { left: number; top: number };
+  /**
+   * Over the words after it, or behind them, taking no room of its own: `inset` says where, `top` then from the top of
+   * the block after it, over which it can begin (below zero). Not with words beside it, nor at the foot of its page.
+   */
+  over?: 'front' | 'behind';
+  /** At the foot of its page, with what follows it there. Not with words beside it. */
+  foot?: true;
   /** The text after it runs beside it, at its left or right side. */
   wrap?: true;
+  /** A line around it, half of it over its edge, its `width` in points. `shadow`: a soft one behind it, to the right and under. */
+  border?: PictureBorder;
   /** Cut from each side, in per cent of the whole picture, which `src` keeps. */
   crop?: ImageCrop;
 }

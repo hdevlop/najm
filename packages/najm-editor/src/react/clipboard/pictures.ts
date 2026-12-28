@@ -1,4 +1,5 @@
 import { hexBytes, rtfPictures, type RtfPicture } from '../../clipboard/rtf';
+import { drawingIn, withDrawing } from '../../document/drawing';
 import { decodeAsset, encodeAsset, type Asset, type AssetBytes } from '../../document/assets';
 import { DEFAULT_LIMITS } from '../../document/host';
 import type { ImageCrop } from '../../document/model';
@@ -112,7 +113,7 @@ const SIDES = [1600, 1200, 900, 700, 500, 300];
  * `crop`: cut from it for good; `longest`: the longest side tried, in pixels.
  * Throws when the browser cannot read it, or nothing fits.
  */
-export async function preparePicture(file: Blob, limit: number, document: Document, { crop = NO_CROP, longest = SIDES[0] }: { crop?: ImageCrop; longest?: number } = {}): Promise<{ src: string; width: number; height: number }> {
+export async function preparePicture(file: Blob, limit: number, document: Document, { crop = NO_CROP, longest = SIDES[0], shape }: { crop?: ImageCrop; longest?: number; shape?: ReturnType<typeof drawingIn> } = {}): Promise<{ src: string; width: number; height: number }> {
   const bitmap = await createImageBitmap(file);
   try {
     const { across, down } = shownShare(crop);
@@ -124,11 +125,14 @@ export async function preparePicture(file: Blob, limit: number, document: Docume
       canvas.height = Math.max(1, Math.round(high * scale));
       const context = canvas.getContext('2d');
       if (!context) break;
-      context.fillStyle = '#fff';
-      context.fillRect(0, 0, canvas.width, canvas.height);
+      if (!shape) {
+        context.fillStyle = '#fff';
+        context.fillRect(0, 0, canvas.width, canvas.height);
+      }
       context.drawImage(bitmap, left, top, wide, high, 0, 0, canvas.width, canvas.height);
-      const [png, jpeg] = [canvas.toDataURL('image/png'), canvas.toDataURL('image/jpeg', 0.85)];
-      const src = png.length <= jpeg.length ? png : jpeg;
+      const png = canvas.toDataURL('image/png');
+      const jpeg = shape ? '' : canvas.toDataURL('image/jpeg', 0.85);
+      const src = shape ? encodeAsset({ mediaType: 'image/png', bytes: withDrawing(decodeAsset(png)!.bytes, shape) }) : png.length <= jpeg.length ? png : jpeg;
       if (src.length <= limit && EMBEDDED.test(src)) return { src, width: wide, height: high };
     }
   } finally {
@@ -152,15 +156,17 @@ export async function redrawPicture({ mediaType, bytes }: Asset, { width, crop }
   const longest = Math.min(SIDES[0], Math.max(SIDES[5], Math.ceil(width / DOT_MM)));
   try {
     const plain = crop ? null : plainPicture(bytes);
+    // Restore only a validated drawing on the cleaned pixels. A crop changes its geometry.
+    const shape = plain?.type === 'png' && !plain.turn ? drawingIn(bytes) : null;
     if (plain && !plain.turn) {
-      const asset: AssetBytes = { mediaType: `image/${plain.type}`, bytes: plain.bytes };
+      const asset: AssetBytes = { mediaType: `image/${plain.type}`, bytes: shape ? withDrawing(plain.bytes, shape) : plain.bytes };
       const bitmap = await createImageBitmap(file);
       // A little over is not worth a drawing.
       const small = Math.max(bitmap.width, bitmap.height) <= longest * 1.25;
       bitmap.close();
       if (small && encodeAsset(asset).length <= limit) return asset;
     }
-    const { src } = await preparePicture(file, limit, document, { ...(crop ? { crop } : {}), longest });
+    const { src } = await preparePicture(file, limit, document, { ...(crop ? { crop } : {}), longest, shape });
     return decodeAsset(src);
   } catch { return null; }
 }

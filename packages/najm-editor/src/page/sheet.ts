@@ -18,7 +18,7 @@ export function pageRoom(page: DocumentPage, { head = 0, foot = 0, firstHeader =
   const { edge, gap } = RUNNING_MM;
   const below = page.footer ? edge + foot : page.numbers === 'none' ? 0 : NUMBER_MM.edge + NUMBER_MM.line;
   const bottom = below ? Math.max(margins.bottom, below + gap) : margins.bottom;
-  const top = page.header ? Math.max(margins.top, edge + head + gap) : margins.top;
+  const top = page.header || page.headerTable ? Math.max(margins.top, (page.headerTable && page.headerOffset !== undefined ? page.headerOffset : edge) + head + gap) : margins.top;
   const firstTop = firstHeader ? top : margins.top;
   return {
     width, height, textWidth, left: margins.left, right: margins.right, top, firstTop, bottom,

@@ -10,6 +10,7 @@ import { DocxError, excerpt, groupNotices, stopIfCancelled, work, type DocxNotic
 import { Writer, type WordParagraph } from './package';
 import { KEPT_TAG, KEPT_VARIABLE, blockWords, keptValue, type DocxExtensions } from './extensions';
 import { plainPicture, type Turn } from '../document/plain';
+import { drawingIn, withDrawing } from '../document/drawing';
 import { paragraphRuns, type PictureRun, type Run, type RunStyle } from './runs';
 import { CELL_MM, HEADER_SHADE, OWN, POINT_MM, USUAL, given, halfPoints, stepped } from './styles';
 
@@ -96,7 +97,8 @@ class DocumentWriter {
   }
 
   *write(): Steps<void> {
-    const { blocks } = this.document;
+    const { blocks, page } = this.document;
+    if (page.headerTable) this.writer.header(() => this.table(page.headerTable!));
     const starts = listStarts(blocks);
     for (let index = 0; index < blocks.length; index++) {
       yield index / blocks.length;
@@ -118,7 +120,17 @@ class DocumentWriter {
       const next = blocks[index + 1];
       const beside = block.wrap && next?.kind === 'text' && !next.layout?.some((layout) => layout.index === 0 && layout.pageBreak) ? next : undefined;
       const picture = this.picture(block);
-      if (beside && picture) { this.text(beside, starts[++index], picture); this.notes.push({ kind: 'wrappedPicture', near: beside.paragraphs.join(' '), blockId: block.id }); } else if (picture) this.writer.paragraph({ runs: [picture], rtl: false, align: block.align, line: 'single', after: CELL_MM / POINT_MM });
+      if (block.over && block.inset) {
+        // Anchored in the first paragraph of the words it stands over, with any other over them; or in one of its own.
+        if (picture) this.over.push({ ...picture, over: { layer: block.over, x: (block.inset.left / 100) * this.room.textWidth, y: block.inset.top } });
+        if (next?.kind !== 'text' && !(next?.kind === 'image' && next.over) && this.over.length) this.writer.paragraph({ runs: this.over.splice(0), rtl: false, align: 'left', style: OWN.gap, exact: 1 });
+        return index;
+      }
+      if (beside && picture) { this.text(beside, starts[++index], picture); this.notes.push({ kind: 'wrappedPicture', near: beside.paragraphs.join(' '), blockId: block.id }); } else if (picture) this.writer.paragraph({
+        runs: [picture], rtl: false, align: block.inset ? 'left' : block.align, line: 'single', after: CELL_MM / POINT_MM,
+        // Where it stands freely: Word's indent, in its twips, and the room over it.
+        ...(block.inset ? { indent: Math.round((block.inset.left / 100) * this.room.textWidth * (1440 / 25.4)), before: block.inset.top / POINT_MM } : {}),
+      });
     }
     return index;
   }
@@ -128,19 +140,22 @@ class DocumentWriter {
   }
 
   /** A picture as it is placed, what is cut from it kept out of sight; null, and said, when there is none to write. */
-  private picture({ src, width, ratio, crop, wrap, align, id }: ImageBlock): PictureRun | null {
+  private picture({ src, width, ratio, crop, wrap, align, id, foot, border }: ImageBlock): PictureRun | null {
     const found = this.pictures.get(src);
     if (!found) { this.lost(src, id, ''); return null; }
     const shown = (width / 100) * this.room.textWidth;
-    return { picture: found.index, width: shown, height: shown / ratio, ...(crop ? { crop } : {}), ...(wrap && align !== 'center' ? { wrap: align } : {}) };
+    return { picture: found.index, width: shown, height: shown / ratio, ...(crop ? { crop } : {}), ...(wrap && align !== 'center' ? { wrap: align } : foot ? { foot: align } : {}), ...(border ? { border } : {}) };
   }
   readonly missing = new Map<string, DocxNoticeKind>();
   private lost(src: string, blockId: string, near: string, cell?: { row: number; column: number }) { this.notes.push({ kind: this.missing.get(src) ?? 'picture', near, blockId, asset: assetOf(src), ...(cell ? { cell } : {}) }); }
 
+  /** The pictures over the words that come next. */
+  private readonly over: PictureRun[] = [];
   /** A text's paragraphs; `beside`: the picture they run beside. */
   private text(block: TextBlock, counted: number, beside?: PictureRun) {
     const paragraphs = this.paragraphs(block, counted);
     if (block.layout?.some(({ annotations }) => annotations && Object.keys(annotations).length)) this.notes.push({ kind: 'annotation', near: this.near(block), blockId: block.id });
+    paragraphs[0].runs.unshift(...this.over.splice(0));
     if (beside) {
       paragraphs[0].runs.unshift({ ...beside, wrap: beside.wrap });
       // Words too few to pass the picture: what follows still begins under it. Their lines are counted roughly, for Word lays them out.
@@ -188,7 +203,7 @@ class DocumentWriter {
       return {
         runs: paragraphRuns(paragraph, pieces, styleOf, { rtl, math: this.math }), rtl, ...(align ? { align } : {}),
         ...(cell ? { style: layout.title ? OWN.cellTitle : OWN.cell } : layout.title ? { style: OWN.title } : {}),
-        ...(layout.pageBreak ? { pageBreakBefore: true } : {}), ...(layout.lineSpacing ? ('pt' in layout.lineSpacing ? { exact: layout.lineSpacing.pt } : { lines: layout.lineSpacing.lines }) : layout.spacing ? { line: LINE_HEIGHT[layout.spacing] } : {}), ...(marked ? { list: marked } : {}),
+        ...(layout.pageBreak ? { pageBreakBefore: true } : {}), ...(layout.keepNext ? { keepNext: true } : {}), ...(layout.lineSpacing ? ('pt' in layout.lineSpacing ? { exact: layout.lineSpacing.pt } : { lines: layout.lineSpacing.lines }) : layout.spacing ? { line: LINE_HEIGHT[layout.spacing] } : {}), ...(marked ? { list: marked } : {}),
         ...indentTwips(layout), ...(layout.tabs ? { tabs: layout.tabs } : {}), ...(layout.before === undefined ? {} : { before: layout.before }), ...(layout.after === undefined ? {} : { after: layout.after }),
       };
     });
@@ -200,9 +215,11 @@ class DocumentWriter {
   }
 
   private table(table: TableBlock) {
-    const widths = table.align.map((_, column) => (this.room.textWidth * (table.widths?.[column] ?? 100 / table.align.length)) / 100);
+    const wide = this.room.textWidth * (table.placement?.width ?? 100) / 100;
+    const widths = table.align.map((_, column) => (wide * (table.widths?.[column] ?? 100 / table.align.length)) / 100);
     const merged = new Map(table.merges?.flatMap((merge) => Array.from({ length: merge.rows * merge.columns }, (_, index) => [`${merge.row + Math.floor(index / merge.columns)}:${merge.column + (index % merge.columns)}`, merge] as const)));
     const shades = new Map(table.shading?.map((item) => [`${item.row}:${item.column}`, item.color]));
+    const looks = new Map(table.cellLooks?.map((item) => [`${item.row}:${item.column}`, item]));
     const formats = new Set(table.formats?.map((item) => `${item.row}:${item.column}`));
     const rows = table.rows.map((row, at) => row.flatMap((words, column) => {
       const merge = merged.get(`${at}:${column}`);
@@ -210,7 +227,7 @@ class DocumentWriter {
       if (merge && merge.column !== column) return [];
       const heading = table.header && at === 0;
       const top = merge ?? { row: at, column };
-      const shading = shades.get(`${top.row}:${top.column}`) ?? (heading ? HEADER_SHADE : undefined);
+      const shading = shades.get(`${top.row}:${top.column}`) ?? (heading && !table.look ? HEADER_SHADE : undefined);
       const span = merge?.columns ?? 1;
       const width = widths.slice(column, column + span).reduce((sum, value) => sum + value, 0);
       const align = table.align[column];
@@ -219,7 +236,7 @@ class DocumentWriter {
         const runs = shown.flatMap((picture): Run[] => {
           const found = this.pictures.get(picture.src);
           if (!found) { this.lost(picture.src, table.id, words, { row: picture.row, column: picture.column }); return []; }
-          const wide = Math.min(picture.width, width - 2 * CELL_MM);
+          const wide = Math.min(picture.width, Math.max(1, width - 2 * CELL_MM));
           return [{ picture: found.index, width: wide, height: wide / picture.ratio }];
         });
         return runs.length ? [{ runs, rtl: false, align: shown[0].align ?? align, style: OWN.cell, line: 'single' }] : [];
@@ -227,9 +244,15 @@ class DocumentWriter {
       const [over, under] = [pictures(false), pictures(true)];
       // Without words, only a cell made ready for those to come keeps a line for them.
       const text = words || formats.has(`${at}:${column}`) || !(over.length + under.length) ? this.paragraphs(cellText(table, { row: at, column }), 0, { align, heading }) : [];
-      return [{ paragraphs: [...over, ...text, ...under], width, span, ...(shading ? { shading } : {}), ...(merge && merge.rows > 1 ? { vMerge: merge.row === at ? 'restart' as const : 'continue' as const } : {}) }];
+      const { lines, vertical } = looks.get(`${top.row}:${top.column}`) ?? {};
+      return [{
+        paragraphs: [...over, ...text, ...under], width, span, ...(shading ? { shading } : {}), ...(vertical ? { vertical } : {}),
+        // Of a cell joined down, each row has its sides, its first the line over it and its last the one under it.
+        ...(lines ? { lines: { ...lines, ...(at > top.row ? { top: null } : {}), ...(merge && at < merge.row + merge.rows - 1 ? { bottom: null } : {}) } } : {}),
+        ...(merge && merge.rows > 1 ? { vMerge: merge.row === at ? 'restart' as const : 'continue' as const } : {}),
+      }];
     }));
-    this.writer.table({ rows, widths, heights: table.heights, borders: table.borders ?? 'all', header: table.header, rtl: this.rtl });
+    this.writer.table({ rows, widths, placement: table.placement, look: table.look, room: this.room.textWidth, heights: table.heights, borders: table.borders ?? 'all', header: table.header, rtl: this.rtl });
   }
 
   /** A block of the application, as the content it gives for Word, or else as its words; kept whole in the file when it asks. */
@@ -314,6 +337,7 @@ export async function exportDocx(document: EditorDocument, { host = {}, title, l
   // Each picture once, at the widest it is shown.
   const wanted = new Map<string, number>();
   const want = (src: string, width: number) => wanted.set(src, Math.max(width, wanted.get(src) ?? 0));
+  for (const picture of page.headerTable?.pictures ?? []) want(picture.src, picture.width);
   for (const block of [...document.blocks, ...Array.from(written.values()).flat()]) {
     if (block.kind === 'image') want(block.src, ((block.width / 100) * textWidth * 100) / (100 - (block.crop ? block.crop.left + block.crop.right : 0)));
     else if (block.kind === 'table') for (const picture of block.pictures ?? []) want(picture.src, picture.width);
@@ -333,6 +357,11 @@ export async function exportDocx(document: EditorDocument, { host = {}, title, l
     let asset: Asset;
     try { asset = await loadAsset(src, host); } catch { return 'picture'; }
     let plain = plainPicture(asset.bytes);
+    // Keep only the validated shape description. Never carry arbitrary PNG metadata into Word.
+    if (plain?.type === 'png') {
+      const drawing = drawingIn(asset.bytes);
+      if (drawing) plain = { type: 'png', bytes: withDrawing(plain.bytes, drawing) };
+    }
     if ((!plain || plain.turn) && preparePicture) {
       const made = await preparePicture(asset, { width });
       plain = made && plainPicture(made.bytes);

@@ -4,7 +4,7 @@ import { DEFAULT_DOCX_LIMITS, DocxError, importDocx, type ImportOptions } from '
 import { checkDocument } from '../src/document/check';
 import { textOf } from '../src/document/text';
 import type { Block, EditorDocument, TableBlock, TextBlock } from '../src/document/model';
-import { LINES, STYLES, drawing, jpeg, kinds, list, opened, p, png, r, running, tbl, tc, tr, wordFile } from './word';
+import { LINES, SPACES, STYLES, drawing, jpeg, kinds, list, opened, p, png, r, running, tbl, tc, tr, wordFile } from './word';
 
 const texts = ({ blocks }: EditorDocument) => blocks.map((block) => (block.kind === 'text' ? block.paragraphs : block.kind));
 const only = <K extends Block['kind']>(document: EditorDocument, kind: K) => document.blocks.filter((block): block is Extract<Block, { kind: K }> => block.kind === kind);
@@ -159,6 +159,25 @@ describe('pictures', () => {
     expect(notices).toEqual([]);
   });
 
+  it('stay at the foot of their page when Word keeps them there and nothing follows, with their frame', async () => {
+    const low = (down: string, across = '<wp:posOffset>3219450</wp:posOffset>') => drawing('a', {
+      kind: 'anchor', extent: [1_800_000, 900_000],
+      open: `<wp:positionH relativeFrom="margin">${across}</wp:positionH><wp:positionV relativeFrom="margin">${down}</wp:positionV><wp:wrapSquare wrapText="bothSides"/>`,
+      xfrm: '<a:ln w="38100"><a:solidFill><a:srgbClr val="1F2937"/></a:solidFill></a:ln><a:effectLst><a:outerShdw/></a:effectLst>',
+    });
+    const at = (mm: number) => `<wp:posOffset>${mm * 36_000}</wp:posOffset>`;
+    const shape = async (body: string) => (await opened(body, parts)).document.blocks.map((block) => (block.kind === 'image' ? [block.align, block.foot ?? false, block.wrap ?? false, block.border] : block.kind === 'text' ? block.paragraphs.join('|') : block.kind));
+    const border = { width: 3, color: '1f2937', shadow: true as const };
+    // The writing is 247 mm high: a picture of 25 mm at 220 ends at its last line.
+    expect(await shape(p(r('Fin')) + p(low(at(220))) + p())).toEqual(['Fin', ['right', true, false, border]]);
+    // Held by the last words, it goes under them; before a page break, it ends its page.
+    expect(await shape(p(low('<wp:align>bottom</wp:align>', '<wp:align>center</wp:align>') + r('Fin')))).toEqual(['Fin', ['center', true, false, border]]);
+    expect(await shape(p(r('Un')) + p(low(at(220))) + p(r('Deux'), '<w:pageBreakBefore/>'))).toEqual(['Un', ['right', true, false, border], 'Deux']);
+    // Higher on the page, or with words after its own: where it was, with words beside it.
+    expect(await shape(p(low(at(60)) + r('Fin')))).toEqual([['right', false, true, border], 'Fin']);
+    expect(await shape(p(low(at(220)) + r('Un')) + p(r('Deux')))).toEqual([['right', false, true, border], 'Un|Deux']);
+  });
+
   it('are left out, and said, when they cannot be shown; nothing is fetched for them', async () => {
     const { fetch } = globalThis;
     const asked: unknown[] = [];
@@ -270,6 +289,24 @@ describe('the file itself', () => {
     expect(await why(wordFile(p(r('x')).repeat(50)), { limits: { elements: 100 } })).toBe('tooLarge');
     expect(await why(wordFile(p(r('ligne')).repeat(20)), { host: { limits: { paragraphs: 10 } } })).toBe('tooLong');
     expect(DEFAULT_DOCX_LIMITS.depth).toBe(200);
+  });
+
+  it('reads a school year of a right-to-left run as Word shows it, and leaves every other number as written', async () => {
+    const [bidi, rtl] = ['<w:bidi/>', '<w:rtl/>'];
+    const line = (text: string) => p(r(text, rtl), bidi);
+    const lines = ['السنة الدراسية : 2027/2026', '2027/2026', 'الموسم 2027/2026 القسم 6', '2027/2026 + 1', 'في 12/05/2026', 'احسب 3/4', 'السنة الدراسية : 2026/2027'];
+    const cut = p(r('السنة الدراسية : 20', rtl) + r('27', rtl) + r('/2026', rtl), bidi);
+    const apart = p(r('السنة الدراسية : ', rtl) + r('2027/2026'), bidi);
+    const header = `<w:hdr ${SPACES}>${p(r('الموسم الدراسي 2027/2026', rtl), bidi)}</w:hdr>`;
+    const { document } = await importDocx(wordFile(lines.map(line).join('') + cut + apart + p(r('Année scolaire : 2027/2026')) + tbl(tr(tc(line('السنة الدراسية : 2027/2026')))), {
+      files: { 'word/header1.xml': header }, relations: { h: { kind: 'header', target: 'header1.xml' } }, section: '<w:headerReference w:type="default" r:id="h"/>',
+    }));
+    expect(only(document, 'text').flatMap(({ paragraphs }) => paragraphs)).toEqual([
+      'السنة الدراسية : 2026/2027', '2026/2027', 'الموسم 2026/2027 القسم 6', '2027/2026 + 1', 'في 12/05/2026', 'احسب 3/4', 'السنة الدراسية : 2026/2027',
+      'السنة الدراسية : 2026/2027', 'السنة الدراسية : 2027/2026', 'Année scolaire : 2027/2026',
+    ]);
+    expect(only(document, 'table')[0].rows).toEqual([['السنة الدراسية : 2026/2027']]);
+    expect(document.page.header).toBe('الموسم الدراسي 2026/2027');
   });
 
   it('is not read again and again by frames inside frames', async () => {

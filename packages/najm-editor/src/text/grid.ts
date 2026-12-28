@@ -1,6 +1,7 @@
-import type { CellMerge, CellPicture, TableBlock } from '../document/model';
+import type { CellLook, CellMerge, CellPicture, TableBlock } from '../document/model';
 import { cellText, cellsIn, inside, withCellText, type CellArea, type CellPlace } from './cells';
 import { joinTexts } from './edit';
+import { turnedLines } from './lines';
 
 /**
  * A table's rows, columns and joined cells, changed with all that is said of
@@ -32,7 +33,7 @@ export function blankTable(id: string, rows: number, columns: number, align: Tab
 /** Each field only when it says something. */
 function tidy(table: TableBlock): TableBlock {
   const next = { ...table };
-  for (const key of ['merges', 'shading', 'formats', 'pictures'] as const) if (!next[key]?.length) delete next[key];
+  for (const key of ['merges', 'shading', 'cellLooks', 'formats', 'pictures'] as const) if (!next[key]?.length) delete next[key];
   if (!next.heights || next.heights.every((height) => height === null)) delete next.heights;
   if (!next.widths || next.widths.every((width) => Math.abs(width - 100 / next.widths!.length) < 0.05)) delete next.widths;
   if (!next.borders || next.borders === 'all') delete next.borders;
@@ -69,7 +70,7 @@ export function insertLine(table: TableBlock, axis: Axis, at: number): TableBloc
   const opened = <T extends CellPlace>(items: readonly T[] = []) => items.map((item) => (item[axis] >= at ? { ...item, [axis]: item[axis] + 1 } : item));
   const size = sizeOf[axis];
   const next: TableBlock = {
-    ...table, shading: opened(table.shading), formats: opened(table.formats), pictures: opened(table.pictures),
+    ...table, shading: opened(table.shading), cellLooks: opened(table.cellLooks), formats: opened(table.formats), pictures: opened(table.pictures),
     merges: (table.merges ?? []).map((merge) => (merge[axis] >= at ? { ...merge, [axis]: merge[axis] + 1 } : merge[axis] + merge[size] > at ? { ...merge, [size]: merge[size] + 1 } : merge)),
   };
   if (axis === 'row') return tidy({ ...next, rows: table.rows.toSpliced(at, 0, table.align.map(() => '')), heights: table.heights?.toSpliced(at, 0, null) });
@@ -103,7 +104,7 @@ export function removeLine(table: TableBlock, axis: Axis, at: number): TableBloc
     if (merge[axis] > at) return [{ ...merge, [axis]: merge[axis] - 1 }];
     return merge[size] > 1 ? [{ ...merge, [size]: merge[size] - 1 }] : [];
   }).filter((merge) => merge.rows * merge.columns > 1);
-  const next: TableBlock = { ...table, merges: left, shading: closed(table.shading), formats: closed(table.formats), pictures: closed(table.pictures) };
+  const next: TableBlock = { ...table, merges: left, shading: closed(table.shading), cellLooks: closed(table.cellLooks), formats: closed(table.formats), pictures: closed(table.pictures) };
   if (axis === 'column') {
     return tidy({ ...next, rows: rows.map((cells) => cells.toSpliced(at, 1)), align: table.align.toSpliced(at, 1), widths: table.widths && normalWidths(table.widths.toSpliced(at, 1)) });
   }
@@ -124,6 +125,20 @@ export function freeCell(table: TableBlock, axis: Axis, line: number, at: CellPl
 /** Whether cells can be one: two or more, and not the header with the rows under it. */
 export const canMerge = (table: TableBlock, { row, rows, columns }: CellArea) => rows * columns > 1 && !(table.header && row === 0 && rows > 1);
 
+/** What the cells had of their own, joined: the first one's place for its words, and the lines around them all. */
+function joinedLook(table: TableBlock, area: CellArea): CellLook[] {
+  const looks = table.cellLooks ?? [];
+  const at = (row: number, column: number) => looks.find((item) => item.row === row && item.column === column);
+  const [first, last] = [at(area.row, area.column), { row: area.row + area.rows - 1, column: area.column + area.columns - 1 }];
+  const lines = {
+    ...pickSide(first?.lines, 'top'), ...pickSide(at(area.row, last.column)?.lines, 'end'),
+    ...pickSide(at(last.row, area.column)?.lines, 'bottom'), ...pickSide(first?.lines, 'start'),
+  };
+  const own = { ...(Object.keys(lines).length ? { lines } : {}), ...(first?.vertical ? { vertical: first.vertical } : {}) };
+  return [...looks.filter((item) => !inside(area, item)), ...(Object.keys(own).length ? [{ row: area.row, column: area.column, ...own }] : [])].sort(inOrder);
+}
+const pickSide = (lines: CellLook['lines'], side: 'top' | 'end' | 'bottom' | 'start') => (lines?.[side] === undefined ? {} : { [side]: lines[side] });
+
 /** The cells as one, as Word joins them: their words in reading order, a paragraph each, with their look, and their pictures. */
 export function mergeCells(table: TableBlock, area: CellArea): TableBlock | null {
   if (!canMerge(table, area)) return null;
@@ -135,6 +150,7 @@ export function mergeCells(table: TableBlock, area: CellArea): TableBlock | null
     merges: [...others(table.merges), { row, column, rows: area.rows, columns: area.columns }].sort(inOrder), formats: others(table.formats),
     // Its first cell's colour.
     shading: (table.shading ?? []).filter((item) => !inside(area, item) || (item.row === row && item.column === column)),
+    cellLooks: joinedLook(table, area),
     pictures: table.pictures?.map((item) => (inside(area, item) ? { ...item, row, column } : item)).sort(inOrder),
   };
   return tidy(written.length ? withCellText(merged, area, written.reduce(joinTexts)) : merged);
@@ -187,7 +203,9 @@ export function alignColumns(table: TableBlock, { column, columns }: CellArea, s
   });
 }
 
-export const setBorders = (table: TableBlock, borders: NonNullable<TableBlock['borders']>) => tidy({ ...table, borders });
+/** Which lines are drawn, over those its cells had of their own. */
+export const setBorders = (table: TableBlock, borders: NonNullable<TableBlock['borders']>) =>
+  tidy({ ...table, borders, cellLooks: table.cellLooks?.flatMap(({ lines: _lines, ...item }) => (item.vertical ? [item] : [])) });
 export const evenWidths = ({ widths: _widths, ...table }: TableBlock): TableBlock => table;
 /** Whether the first row can be a header: no joined cell takes it with the rows under it. */
 export const headerAllowed = (table: TableBlock) => table.header || !table.merges?.some((merge) => merge.row === 0 && merge.rows > 1);
@@ -221,7 +239,7 @@ export function fillCells(table: TableBlock, at: CellPlace, source: TableBlock):
     [...mine.filter((item) => !inside(area, item)), ...theirs.map((item) => ({ ...item, row: item.row + at.row, column: item.column + at.column }))].sort(inOrder);
   return tidy({
     ...table, rows: table.rows.map((cells, row) => cells.map((words, column) => (inside(area, { row, column }) ? source.rows[row - at.row][column - at.column] : words))),
-    formats: shown(table.formats, source.formats), shading: shown(table.shading, source.shading), pictures: shown(table.pictures, source.pictures),
+    formats: shown(table.formats, source.formats), shading: shown(table.shading, source.shading), cellLooks: shown(table.cellLooks, source.cellLooks), pictures: shown(table.pictures, source.pictures),
   });
 }
 
@@ -236,7 +254,7 @@ export function mirrorTable(table: TableBlock): TableBlock {
     return { ...merge, column };
   }).sort(inOrder);
   const turned = <T extends CellPlace>(items?: readonly T[]) => items?.map((item) => ({ ...item, column: last - item.column - ((table.merges?.find((merge) => merge.row === item.row && merge.column === item.column)?.columns ?? 1) - 1) })).sort(inOrder);
-  return tidy({ ...table, rows, merges, align: table.align.toReversed(), widths: table.widths?.toReversed(), shading: turned(table.shading), formats: turned(table.formats), pictures: turned(table.pictures) });
+  return tidy({ ...table, rows, merges, align: table.align.toReversed(), widths: table.widths?.toReversed(), shading: turned(table.shading), cellLooks: turned(table.cellLooks)?.map((item) => (item.lines ? { ...item, lines: turnedLines(item.lines) } : item)), formats: turned(table.formats), pictures: turned(table.pictures) });
 }
 
 /**
@@ -251,7 +269,7 @@ export function tablePart(table: TableBlock, from: number, to: number | null): T
   const line = (row: number) => (row < head ? row : row >= start && row < end ? row - start + head : -1);
   const shown = <T>(list: readonly T[]) => list.filter((_, row) => line(row) >= 0);
   const moved = <T extends { row: number }>(list: readonly T[] | undefined) => list?.flatMap((item) => (line(item.row) < 0 ? [] : [{ ...item, row: line(item.row) }]));
-  const { rows, heights, merges, shading, formats, pictures, ...same } = table;
+  const { rows, heights, merges, shading, cellLooks, formats, pictures, ...same } = table;
   return tidy({
     ...same, rows: shown(rows), ...(heights ? { heights: shown(heights) } : {}),
     merges: merges?.flatMap((merge) => {
@@ -263,6 +281,10 @@ export function tablePart(table: TableBlock, from: number, to: number | null): T
     shading: [...(moved(shading) ?? []), ...(shading ?? []).flatMap(({ row, column, color }) => {
       const merge = merges?.find((item) => item.row === row && item.column === column);
       return merge && row >= head && row < start && row + merge.rows > start && start < end ? [{ row: head, column, color }] : [];
+    })],
+    cellLooks: [...(moved(cellLooks) ?? []), ...(cellLooks ?? []).flatMap((look) => {
+      const merge = merges?.find((item) => item.row === look.row && item.column === look.column);
+      return merge && look.row >= head && look.row < start && look.row + merge.rows > start && start < end ? [{ ...look, row: head }] : [];
     })],
     formats: moved(formats), pictures: moved(pictures),
   });

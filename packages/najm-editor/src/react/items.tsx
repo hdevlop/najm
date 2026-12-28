@@ -6,7 +6,7 @@ import { isGapSelection, isTextSelection } from '../document/selection';
 import { DEFAULT_MARGINS, HIGHLIGHTS, paragraphIndents, type EditorDocument, type DocumentPage, type LineSpacing, type PageMargins, type ParagraphLayout } from '../document/model';
 import { SIZES, sameSize } from './PageDialog';
 import { heldStyle, PT_STEPS, toggledOn, type ParagraphStyle, type Toggle } from '../text/edit';
-import { ChoiceButton, ComboField, GridButton, MenuButton, PaletteButton, type ChoiceProps, type ComboProps, type GridProps, type MenuProps, type PaletteProps } from './controls';
+import { ChoiceButton, ComboField, GridButton, MenuButton, NumberField, PaletteButton, type ChoiceProps, type ComboProps, type GridProps, type MenuProps, type NumberProps, type PaletteProps } from './controls';
 import { ICONS } from './icons';
 import { SHADES, TEXT_COLORS, type EditorMessages } from './messages';
 import { fontFamily, type FontStacks } from './TextContent';
@@ -15,10 +15,12 @@ import type { EditorCommands } from './Toolbar';
 
 /** One control of a bar. `wide`: its name is shown beside its icon. */
 export type ToolItem =
+  | { kind: 'gallery'; label: string; node: ReactNode }
   /** `keys`: its shortcut, said beside its name; `why`: why it cannot be used now; `mirror`: its picture turned in right-to-left. */
-  | { kind: 'button'; label: string; icon?: ReactNode; run: () => void; pressed?: boolean; enabled?: boolean; wide?: boolean; keys?: string; why?: string; mirror?: boolean }
+  | { kind: 'button'; label: string; caption?: string; icon?: ReactNode; run: () => void; pressed?: boolean; enabled?: boolean; wide?: boolean; keys?: string; why?: string; mirror?: boolean }
   | ({ kind: 'combo' } & ComboProps)
   | ({ kind: 'palette' } & PaletteProps)
+  | ({ kind: 'number' } & NumberProps)
   | ({ kind: 'menu' } & MenuProps)
   /** A table's size, chosen on a grid. */
   | ({ kind: 'grid' } & GridProps)
@@ -31,9 +33,11 @@ export type ToolItem =
 
 /** A control as every bar draws it: pressed without taking the focus from the words it is for. */
 export function ToolControl({ item }: { item: ToolItem }) {
+  if (item.kind === 'gallery') return item.node;
   if (item.kind === 'output') return <output aria-label={item.label}>{item.text}</output>;
   if (item.kind === 'combo') return <ComboField {...item} />;
   if (item.kind === 'palette') return <PaletteButton {...item} />;
+  if (item.kind === 'number') return <NumberField {...item} />;
   if (item.kind === 'menu') return <MenuButton {...item} />;
   if (item.kind === 'grid') return <GridButton {...item} />;
   if (item.kind === 'choices') return <ChoiceButton {...item} />;
@@ -60,7 +64,7 @@ export function ToolControl({ item }: { item: ToolItem }) {
   return (
     <button type="button" title={title} aria-label={label} aria-keyshortcuts={keys} aria-pressed={pressed} disabled={!enabled} data-wide={wide ? '' : undefined} data-mirror={mirror ? '' : undefined}
       onMouseDown={(event) => event.preventDefault()} onClick={run}>
-      {icon}{(wide || !icon) && <span>{label}</span>}
+      {icon}{(wide || !icon) && <span>{item.caption ?? label}</span>}
     </button>
   );
 }
@@ -156,19 +160,22 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
   const { text, selection } = state;
   const { style = {}, paragraph = {}, mixed = [], mixedSize } = text ?? {};
   const on = Boolean(text);
+  // Words of the host's own have no paragraph of the document's to set.
+  const lines = on && !state.hosted;
   // In a table of one cell, a frame; in words outside any table, paragraphs to frame.
   const framed = Boolean(state.table && state.table.rows === 1 && state.table.columns === 1);
   const framing = !state.table && isTextSelection(selection);
   const shades = m.shades.split('|');
   const why = on ? undefined : m.needsText;
+  const whyLines = lines ? undefined : m.needsText;
   const button = (label: string, icon: ReactNode, run: () => void, more: { pressed?: boolean; enabled?: boolean; wide?: boolean; keys?: string; why?: string; mirror?: boolean } = {}): ToolItem => ({ kind: 'button', label, icon, run, enabled: on, why, ...more });
   const toggle = (name: Toggle, letter: ReactNode) => button(m[name], letter, () => commands.format({ toggle: name }), { pressed: toggledOn(style, name), keys: name === 'strike' ? undefined : SHORTCUT[name] });
   const align = (value: 'left' | 'center' | 'right' | 'justify', label: string) =>
-    button(label, ICONS[value], () => commands.format({ paragraph: { align: paragraph.align === value ? undefined : value } }), { pressed: paragraph.align === value });
+    button(label, ICONS[value], () => commands.format({ paragraph: { align: paragraph.align === value ? undefined : value } }), { pressed: paragraph.align === value, enabled: lines, why: whyLines });
   const list = (value: 'bullet' | 'number', label: string, icon: ReactNode) =>
-    button(label, icon, () => commands.format({ paragraph: { list: paragraph.list === value ? undefined : value } }), { pressed: paragraph.list === value, mirror: true });
+    button(label, icon, () => commands.format({ paragraph: { list: paragraph.list === value ? undefined : value } }), { pressed: paragraph.list === value, mirror: true, enabled: lines, why: whyLines });
   const direction = (value: 'ltr' | 'rtl', label: string) =>
-    button(label, ICONS[value], () => commands.format({ paragraph: { direction: paragraph.direction === value ? undefined : value } }), { pressed: paragraph.direction === value });
+    button(label, ICONS[value], () => commands.format({ paragraph: { direction: paragraph.direction === value ? undefined : value } }), { pressed: paragraph.direction === value, enabled: lines, why: whyLines });
   const side = (value: DocumentPage['orientation'], label: string, icon: ReactNode) =>
     button(label, icon, () => { commands.run({ type: 'page', page: { orientation: value } }); }, { pressed: page.orientation === value, enabled: !state.readOnly, wide: true });
   const back = home?.back ?? (() => {});
@@ -183,7 +190,7 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
   const lights = m.highlights.split('|');
   const styles = home?.styles ?? BUILT_IN_STYLES(m);
   // Something to copy: more than a caret.
-  const ranged = Boolean(selection) && !isGapSelection(selection) && !(isTextSelection(selection) && selection.start === selection.end);
+  const ranged = state.hosted ? state.hosted.ranged : Boolean(selection) && !isGapSelection(selection) && !(isTextSelection(selection) && selection.start === selection.end);
   // The one the caret's paragraph has: all it sets, set.
   const current = heldStyle(styles, paragraph, style)?.key ?? (styles.some((each) => each.key === 'normal') ? 'normal' : undefined);
   /**
@@ -197,7 +204,7 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
   return {
     undo: button(m.undo, ICONS.undo, commands.undo, { enabled: state.canUndo, keys: SHORTCUT.undo, why: undefined, mirror: true }),
     redo: button(m.redo, ICONS.redo, commands.redo, { enabled: state.canRedo, keys: SHORTCUT.redo, why: undefined, mirror: true }),
-    title: button(m.title, <b>T</b>, () => commands.format({ paragraph: { title: paragraph.title ? undefined : true } }), { pressed: Boolean(paragraph.title) }),
+    title: button(m.title, <b>T</b>, () => commands.format({ paragraph: { title: paragraph.title ? undefined : true } }), { pressed: Boolean(paragraph.title), enabled: lines, why: whyLines }),
     smaller: button(m.smaller, <small>A−</small>, () => commands.format({ size: -1 }), { keys: SHORTCUT.smaller }),
     larger: button(m.larger, 'A+', () => commands.format({ size: 1 }), { keys: SHORTCUT.larger }),
     grow: button(m.larger, ICONS.grow, () => commands.format(stepPt(1)), { keys: SHORTCUT.larger }),
@@ -230,7 +237,7 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
       apply: (value) => { commands.format({ color: value }); },
     } satisfies ToolItem as ToolItem,
     paste: {
-      kind: 'menu', label: m.paste, optionsLabel: m.pasteOptions, icon: ICONS.paste, keys: SHORTCUT.paste, enabled: Boolean(selection) && !state.readOnly,
+      kind: 'menu', label: m.paste, optionsLabel: m.pasteOptions, icon: ICONS.paste, keys: SHORTCUT.paste, enabled: (Boolean(selection) || Boolean(state.hosted)) && !state.readOnly,
       run: () => { void commands.paste(); },
       items: [
         { label: m.pasteKeep, run: () => { void commands.paste(); } },
@@ -245,18 +252,18 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
       run: () => home?.paint(false),
     } satisfies ToolItem as ToolItem,
     styles: {
-      kind: 'tiles', label: m.styles, enabled: on,
-      tiles: styles.map((each) => ({ key: each.key, label: each.label, style: each.preview, pressed: on && each.key === current, run: () => { commands.format({ preset: each.preset, among }); } })),
+      kind: 'tiles', label: m.styles, enabled: lines,
+      tiles: styles.map((each) => ({ key: each.key, label: each.label, style: each.preview, pressed: lines && each.key === current, run: () => { commands.format({ preset: each.preset, among }); } })),
     } satisfies ToolItem as ToolItem,
     bold: toggle('bold', <b>B</b>), italic: toggle('italic', <i>I</i>), underline: toggle('underline', <u>U</u>),
     strike: toggle('strike', <s>ab</s>), subscript: toggle('subscript', <span>x<sub>2</sub></span>), superscript: toggle('superscript', <span>x<sup>2</sup></span>),
     bullets: list('bullet', m.bullets, ICONS.bullets), numbers: list('number', m.numbers, ICONS.numbers),
-    outdent: button(m.outdent, ICONS.outdent, () => commands.format({ indent: -1 }), { enabled: paragraphIndents(paragraph).start > 0, why: on ? m.noIndent : why, mirror: true }),
-    indent: button(m.indent, ICONS.indent, () => commands.format({ indent: 1 }), { mirror: true }),
+    outdent: button(m.outdent, ICONS.outdent, () => commands.format({ indent: -1 }), { enabled: lines && paragraphIndents(paragraph).start > 0, why: lines ? m.noIndent : whyLines, mirror: true }),
+    indent: button(m.indent, ICONS.indent, () => commands.format({ indent: 1 }), { mirror: true, enabled: lines, why: whyLines }),
     alignLeft: align('left', m.alignLeft), alignCenter: align('center', m.alignCenter), alignRight: align('right', m.alignRight), justify: align('justify', m.justify),
     leftToRight: direction('ltr', m.leftToRight), rightToLeft: direction('rtl', m.rightToLeft),
     spacing: {
-      kind: 'select', label: m.spacing, enabled: on, value: spacingValue(paragraph),
+      kind: 'select', label: m.spacing, enabled: lines, value: spacingValue(paragraph),
       // The editor's steps, Word's lines, the one said here when it is none of them, and the dialog for any other.
       options: [
         { value: '', label: m.spacingAuto }, { value: 'compact', label: m.compact }, { value: 'normal', label: m.normal }, { value: 'airy', label: m.airy },
@@ -270,7 +277,7 @@ export function writingTools(state: EditorState, commands: EditorCommands, m: Ed
         commands.format({ paragraph: lines ? { lineSpacing: { lines } } : { spacing: (value || undefined) as typeof paragraph.spacing, lineSpacing: undefined } });
       },
     } satisfies ToolItem as ToolItem,
-    paragraphSpacing: button(m.spacingOptions, ICONS.lineSpacing, () => commands.open('paragraph'), { enabled: on }),
+    paragraphSpacing: button(m.paragraphOptions, ICONS.lineSpacing, () => commands.open('paragraph'), { enabled: lines }),
     // A frame is a table of one cell, as Word's boxed paragraphs are read: put around the paragraphs, or taken away.
     frame: button(m.frame, ICONS.frame, () => commands.run({ type: 'frame', on: !framed }), { pressed: framed, enabled: !state.readOnly && (framed || framing) }),
     frameShade: {
@@ -379,8 +386,8 @@ export function pictureTools({ picture }: EditorState, commands: EditorCommands,
   if (!picture) return null;
   const button = (label: string, icon: ReactNode, run: () => void, { pressed, enabled = true }: { pressed?: boolean; enabled?: boolean } = {}): ToolItem => ({ kind: 'button', label, icon, run, pressed, enabled });
   const turn = (change: PictureChange) => () => { commands.run({ type: 'picture', change }); };
-  const { align, cell, wrap, canWrap, below } = picture;
-  const side = (value: typeof align, label: string) => button(label, ICONS[value], turn({ align: value }), { pressed: align === value });
+  const { align, cell, wrap, canWrap, below, free, over, foot, border } = picture;
+  const side = (value: typeof align, label: string) => button(label, ICONS[value], turn({ align: value }), { pressed: !free && align === value });
   return {
     smaller: button(m.pictureSmaller, '−', turn({ step: -1 })),
     width: { kind: 'output', label: m.picture, text: cell ? `${picture.width} mm` : `${Math.round(picture.width)} %` } satisfies ToolItem as ToolItem,
@@ -388,6 +395,9 @@ export function pictureTools({ picture }: EditorState, commands: EditorCommands,
     left: side('left', m.pictureLeft), center: side('center', m.pictureCenter), right: side('right', m.pictureRight),
     below: cell ? button(m.pictureBelow, ICONS.below, turn({ below: !below }), { pressed: below }) : null,
     wrap: cell ? null : button(m.pictureWrap, ICONS.wrap, turn({ wrap: !wrap }), { pressed: wrap, enabled: wrap || canWrap }),
+    foot: cell ? null : button(m.pictureFoot, ICONS.foot, turn({ foot: !foot }), { pressed: Boolean(foot) }),
+    over: cell ? null : button(m.pictureOver, ICONS.over, turn({ over: !over }), { pressed: Boolean(over) }),
+    border: cell ? null : button(m.pictureBorder, ICONS.border, turn({ border: border ? null : { width: 1, color: '000000' } }), { pressed: Boolean(border) }),
     crop: cell ? null : button(m.crop, ICONS.crop, () => commands.open('crop'), { pressed: picture.crop !== null }),
     remove: button(m.deletePicture, ICONS.remove, () => { commands.run({ type: 'delete' }); }),
     ...(cell ? { moveUp: null, moveDown: null } : moving(commands, m)),

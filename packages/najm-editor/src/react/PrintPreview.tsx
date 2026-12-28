@@ -13,7 +13,7 @@ const SEEN = 0.3;
  * what is shown in the editor since changes nothing here.
  */
 export function PrintPreview({ drawn, label, printer, found, onPrint, onShow, onCancel, messages: m }: {
-  drawn: Pick<NDocumentPagesProps, 'value' | 'host' | 'fonts' | 'locale' | 'messages' | 'decoratePage' | 'title' | 'extensions'>;
+  drawn: Pick<NDocumentPagesProps, 'value' | 'host' | 'fonts' | 'locale' | 'messages' | 'decoratePage' | 'title' | 'extensions' | 'paragraphMark'>;
   label?: string; printer: Ref<NDocumentPagesHandle>;
   /** What printing itself found. */
   found: readonly PageProblem[] | null;

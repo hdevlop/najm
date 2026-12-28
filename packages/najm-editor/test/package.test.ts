@@ -98,11 +98,11 @@ describe('the built package', () => {
     expect(output).toBe(JSON.stringify({
       names: [
         'DEFAULT_LIMITS', 'DEFAULT_MARGINS', 'DocumentError', 'EMPTY_HISTORY', 'HIGHLIGHTS', 'INDENT_MOST_PT', 'INDENT_STEP_PT', 'MOST_TABS', 'SCHEMA_VERSION', 'TAB_KINDS', 'TAB_LEADERS', 'TEXT_SIZES', 'addBrackets', 'addStructure',
-        'addWords', 'applyCommand', 'assetsIn', 'caretStop', 'checkBlocks', 'checkChange', 'checkDocument', 'clipboardText', 'copyBlocks', 'copySelection',
-        'countSelection', 'createDocument', 'dealPages', 'decodeAsset', 'encodeAsset', 'equationAt', 'equationProblem', 'eraseBefore', 'findInDocument', 'indentFields', 'keepHistory', 'leftToRight', 'loadAsset', 'lockedBlocks',
+        'addWords', 'applyCommand', 'assetsIn', 'caretStop', 'cellSides', 'checkBlocks', 'checkChange', 'checkDocument', 'clipboardText', 'copyBlocks', 'copySelection',
+        'countSelection', 'createDocument', 'dealPages', 'decodeAsset', 'describeLook', 'encodeAsset', 'equationAt', 'equationProblem', 'eraseBefore', 'findInDocument', 'indentFields', 'joinedLines', 'keepHistory', 'leftToRight', 'linesAt', 'loadAsset', 'lockedBlocks',
         'matchFrom', 'mathExpressions', 'mathTokens', 'openDocument', 'openHistory', 'pageGeometry', 'pageNumber', 'pageRoom', 'paragraphIndents', 'paragraphsOf', 'pictureSize', 'pictureState', 'placeEquation', 'readEquation',
         'recordStep', 'redoStep', 'resolveAsset', 'selectAll', 'selectionState', 'serializeDocument', 'settleSelection', 'stepSelection', 'tableState', 'textOf',
-        'typeWords', 'undoStep', 'writeEquation',
+        'turnedLines', 'typeWords', 'undoStep', 'writeEquation',
       ],
       browser: 'undefined undefined', tokens: [['power', 1, 3], ['fraction', 6, 9]],
       same: true, locked: [{ blockId: 'sum', type: 'invoice.total', reason: 'unknown' }],

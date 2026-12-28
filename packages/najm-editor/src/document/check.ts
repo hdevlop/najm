@@ -1,4 +1,5 @@
 import { DEFAULT_LIMITS, defined, lockedBlocks, resolveAsset, sameJson, type DocumentLimits, type EditorHost, type PayloadProblem } from './host';
+import { INSET_MOST } from './picture';
 import { HIGHLIGHTS, INDENT_MOST_PT, MOST_TABS, SCHEMA_VERSION, TAB_KINDS, TAB_LEADERS, TEXT_SIZES, pageGeometry, type Block, type DocumentPage, type EditorDocument, type Json, type TableBlock } from './model';
 
 export type ProblemCode =
@@ -237,7 +238,7 @@ class Check {
         direction: this.one(['ltr', 'rtl']), list: this.one(['bullet', 'number']), indent: this.number(1, 6, 1),
         indentStart: this.indentLength, indentEnd: this.indentLength, firstLine: this.indentLength, tabs: this.tabs,
         before: this.number(0, 400), after: this.number(0, 400),
-        ...(inCell ? {} : { pageBreak: this.on, annotations: this.annotations }),
+        ...(inCell ? {} : { pageBreak: this.on, keepNext: this.on, annotations: this.annotations }),
       })) return;
       const { index } = item as { index: number };
       if (index >= paragraphs) this.say(`${at}.index`, 'range', `names a paragraph past the last, ${paragraphs - 1}`);
@@ -287,7 +288,10 @@ class Check {
   private imageBlock(value: Record<string, unknown>, path: string, own: Fields) {
     const cut = this.number(0, 95);
     if (!this.object(value, path, { ...own, src: this.asset, width: this.number(0.1, 100), ratio: this.number(0.05, 20), align: this.side }, {
-      wrap: this.on,
+      wrap: this.on, foot: this.on,
+      border: (border, at) => { this.object(border, at, { width: this.number(0.25, 12), color: this.color }, { shadow: this.on }); },
+      inset: (position, at) => { this.object(position, at, { left: this.number(0, 100), top: this.number(value.over ? -INSET_MOST : 0, INSET_MOST) }); },
+      over: this.one(['front', 'behind']),
       crop: (crop, at) => {
         if (!this.object(crop, at, { left: cut, top: cut, right: cut, bottom: cut })) return;
         const { left, top, right, bottom } = crop as Record<string, number>;
@@ -295,6 +299,9 @@ class Check {
       },
     })) return;
     if (value.wrap && value.align === 'center') this.say(`${path}.wrap`, 'value', 'needs the picture at the left or at the right');
+    if (value.wrap && value.foot) this.say(`${path}.foot`, 'value', 'has no words beside it');
+    if (value.over && !value.inset) this.say(`${path}.over`, 'value', 'needs its place in `inset`');
+    if (value.over && (value.wrap || value.foot)) this.say(`${path}.over`, 'value', 'has no words beside it, and is not at the foot of its page');
   }
 
   private extensionBlock(value: Record<string, unknown>, path: string, own: Fields) {
@@ -308,7 +315,19 @@ class Check {
 
   private tableBlock(value: Record<string, unknown>, path: string, own: Fields) {
     if (!this.object(value, path, { ...own, rows: later, align: later, header: this.one([true, false]) }, {
-      widths: later, heights: later, merges: later, borders: this.one(['all', 'outside', 'rows', 'none']), shading: later, formats: later, pictures: later,
+      placement: (place, at) => {
+        if (this.object(place, at, { left: this.number(0, 100), width: this.number(1, 100), padding: this.number(0, 10) }, {
+          color: this.color, boxes: this.one(['round', 'bubble']), middle: this.on,
+        }) && Number(place.left) + Number(place.width) > 100.01) this.say(at, 'range', 'must fit the writing area');
+      },
+      widths: later, heights: later, merges: later, borders: this.one(['all', 'outside', 'rows', 'none']), shading: later, formats: later, pictures: later, cellLooks: later,
+      look: (look, at) => {
+        const room = this.number(0, 25);
+        this.object(look, at, {}, {
+          outside: this.tableLine, inside: this.tableLine, vertical: this.one(['middle', 'bottom']),
+          padding: (padding, place) => { this.object(padding, place, { top: room, end: room, bottom: room, start: room }); },
+        });
+      },
     })) return;
     if (!this.list(value.align, `${path}.align`, this.limits.tableColumns, this.side)) return;
     const columns = value.align.length;
@@ -325,6 +344,8 @@ class Check {
     this.grid(value as unknown as TableBlock, path);
   }
 
+  private readonly tableLine: Reader = (value, path) => { this.object(value, path, { width: this.number(0.25, 12), color: this.color }); };
+
   /** What a table says of its rows, columns and cells, its words being right. */
   private grid(table: TableBlock, path: string) {
     const [rows, columns] = [table.rows.length, table.align.length];
@@ -335,7 +356,7 @@ class Check {
       this.say(at, 'range', `is past the table, ${rows} rows by ${columns} columns`);
       return false;
     };
-    const { widths, heights, merges, shading, formats, pictures } = table;
+    const { widths, heights, merges, shading, cellLooks, formats, pictures } = table;
     if (widths !== undefined && this.list(widths, `${path}.widths`, columns, this.number(1, 100))) {
       if (widths.length !== columns) this.say(`${path}.widths`, 'value', `must be ${columns}, one a column`);
       else if (Math.abs(widths.reduce((sum, width) => sum + width, 0) - 100) > 0.5) this.say(`${path}.widths`, 'value', 'must make 100 together');
@@ -383,6 +404,10 @@ class Check {
       };
     };
     each(shading, `${path}.shading`, cells, { color: this.color }, {}, once());
+    const line: Reader = (value, at) => { if (value !== null) this.tableLine(value, at); };
+    each(cellLooks, `${path}.cellLooks`, cells, {}, {
+      vertical: this.one(['top', 'middle', 'bottom']), lines: (lines, at) => { this.object(lines, at, {}, { top: line, end: line, bottom: line, start: line }); },
+    }, once());
     const formatted = once();
     each(formats, `${path}.formats`, cells, {}, { runs: later, layout: later }, (format, at) => {
       formatted(format, at);
@@ -405,6 +430,14 @@ class Check {
       orientation: this.one(['portrait', 'landscape']),
     }, {
       margins: (margins, at) => { this.object(margins, at, { top: margin, right: margin, bottom: margin, left: margin }); },
+      headerTable: (table, at) => {
+        if (!isObject(table)) { this.say(at, 'type', 'must be a table'); return; }
+        const before = this.said;
+        this.tableBlock(table, at, { kind: this.one(['table']), id: this.text(ID, 'a block id') });
+        if (this.said === before) this.counted(table as unknown as TableBlock, at);
+      },
+      headerOffset: this.number(0, 100),
+      frame: (frame, at) => { this.object(frame, at, { inset: this.number(0, 96), width: this.number(0.125, 12), color: this.color }, { double: this.on }); },
       header: this.line, footer: this.line, numbers: this.one(['total', 'number', 'none']),
     })) return;
     const { textWidth, textHeight } = pageGeometry(value as unknown as DocumentPage);

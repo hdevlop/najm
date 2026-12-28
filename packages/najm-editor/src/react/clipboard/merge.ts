@@ -33,10 +33,10 @@ function restyle(runs: readonly TextRun[] = [], length: number, look: TextStyle)
   return out;
 }
 
-/** What a paragraph keeps: its list, indents, direction and page break; not its title, alignment or line spacing. */
-const kept = ({ list, indent, indentStart, indentEnd, firstLine, direction, pageBreak, annotations }: ParagraphLayout) => ({
+/** What a paragraph keeps: its list, indents, direction and place on the pages; not its title, alignment or line spacing. */
+const kept = ({ list, indent, indentStart, indentEnd, firstLine, direction, pageBreak, keepNext, annotations }: ParagraphLayout) => ({
   ...(list ? { list } : {}), ...(indent ? { indent } : {}), ...(indentStart ? { indentStart } : {}), ...(indentEnd ? { indentEnd } : {}), ...(firstLine ? { firstLine } : {}),
-  ...(direction ? { direction } : {}), ...(pageBreak ? { pageBreak } : {}), ...(annotations ? { annotations } : {}),
+  ...(direction ? { direction } : {}), ...(pageBreak ? { pageBreak } : {}), ...(keepNext ? { keepNext } : {}), ...(annotations ? { annotations } : {}),
 });
 
 function restyleText(block: TextBlock, look: TextStyle): TextBlock {

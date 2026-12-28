@@ -9,6 +9,7 @@ import {
 import { checkDocument } from '../src/document/check';
 import { createDocument } from '../src/document/document';
 import { exportDocx, importDocx } from '../src/docx';
+import { selectedParagraphs } from '../src/commands/commands';
 import { TextContent } from '../src/react/TextContent';
 import { cellText, formatCells } from '../src/text/cells';
 import { formatText, textState } from '../src/text/edit';
@@ -70,6 +71,22 @@ describe('indents said exactly', () => {
     expect(textState(set, { start: 2, end: 2 }).paragraph).toEqual({ indentEnd: 9, indentStart: 20, firstLine: -20 });
   });
 
+  it('are said as Word’s paragraph dialog says them, each paragraph keeping what is not said', () => {
+    const start = block(['a', 'b', 'c'], { layout: [{ index: 0, indent: 2, align: 'center' }, { index: 1, indentStart: 40, firstLine: -18, indentEnd: 9 }] });
+    const all = { start: 0, end: 5 };
+    const set = (indents: { outer?: number; firstLine?: number }, paragraph = {}) => formatText(start, all, { paragraph, indents }).layout;
+    // Where the furthest line out begins: a hanging paragraph's others stay as far in from it.
+    expect(set({ outer: 0 })).toEqual([{ index: 0, align: 'center' }, { index: 1, indentStart: 18, firstLine: -18, indentEnd: 9 }]);
+    // Hanging: the first line stays, the others go in.
+    expect(set({ firstLine: -36 })).toEqual([{ index: 0, indent: 3, align: 'center', firstLine: -36 }, { index: 1, indentStart: 58, firstLine: -36, indentEnd: 9 }, { index: 2, indent: 1, firstLine: -36 }]);
+    // None: they all begin where the first did.
+    expect(set({ firstLine: 0 })).toEqual([{ index: 0, indent: 2, align: 'center' }, { index: 1, indentStart: 22, indentEnd: 9 }]);
+    // With the other side and the room around, in one command.
+    expect(set({ outer: -10, firstLine: 20 }, { indentEnd: undefined, before: 6 })).toEqual([0, 1, 2].map((index) => ({ index, ...(index ? {} : { align: 'center' as const }), before: 6, indentStart: -10, firstLine: 20 })));
+    // Nothing said, nothing changed.
+    expect(set({})).toEqual(start.layout);
+  });
+
   it('go to the next whole step with the indent buttons, as in Word, and stop at the first and the last', () => {
     const at = (layout: TextBlock['layout'], by: -1 | 1) => formatText(block(['a'], { layout }), { start: 0, end: 0 }, { indent: by }).layout;
     expect(at([{ index: 0, indentStart: 20, firstLine: -10 }], 1)).toEqual([{ index: 0, indent: 1, firstLine: -10 }]);
@@ -102,6 +119,18 @@ describe('indents said exactly', () => {
     // In cells, as in words.
     const cells = formatCells(grid, { row: 0, column: 0, rows: 1, columns: 2 }, { paragraph: { firstLine: 14.2 } });
     expect([0, 1].map((column) => cellText(cells, { row: 0, column }).layout)).toEqual([[{ index: 0, firstLine: 14.2 }], [{ index: 0, firstLine: 14.2 }]]);
+  });
+
+  it('know every paragraph a dialog would change, a cell’s with the share of the width it has', () => {
+    const table: TableBlock = { ...grid, rows: [['a', 'b', ''], ['d\ne', 'f', 'g']], align: ['left', 'left', 'left'], widths: [50, 30, 20], merges: [{ row: 0, column: 1, rows: 1, columns: 2 }] };
+    const document = createDocument({ language: 'fr', blocks: [block(['un', 'deux', 'trois']), table] });
+    const read = (selection: DocumentSelection | null) => selectedParagraphs(document, selection, host).map(({ block: { paragraphs }, index, share }) => [paragraphs[index], share]);
+    expect(read({ blockId: 'p', start: 1, end: 6 })).toEqual([['un', undefined], ['deux', undefined]]);
+    // Up to the start of a paragraph is not in it, as for a command.
+    expect(read({ blockId: 'p', start: 0, end: 3 })).toEqual([['un', undefined]]);
+    expect(read({ blockId: 't', cell: { row: 1, column: 0 }, start: 2, end: 2 })).toEqual([['e', 0.5]]);
+    expect(read({ blockId: 't', cells: { row: 0, column: 0, rows: 2, columns: 2 } })).toEqual([['a', 0.5], ['b', 0.5], ['d', 0.5], ['e', 0.5], ['f', 0.3], ['g', 0.2]]);
+    expect(read(null)).toEqual([]);
   });
 
   it('are copied as any editor reads them', () => {

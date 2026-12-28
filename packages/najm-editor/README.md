@@ -89,6 +89,7 @@ receives the next one with what was done (`operation`, `base`, `selection`).
 | `extensions` | How the host's own blocks are drawn and the tools they add (below). Keep the same list between renders. |
 | `fonts` | The CSS of each font name your documents use. Their names, in order, are the ribbon's list of fonts. |
 | `styles` | Your own styles for the ribbon's gallery, after Normal and Title: `{ key, label, preset, next? }`, where `preset` sets a paragraph's layout and its words' look in one step, and `next` is the key of the style Enter at the end of one of its paragraphs goes on in (none: `normal`). The same `key` replaces a built-in one. Choosing a style replaces what a whole paragraph shares and keeps a format only some of its words have. The document keeps the formatting, never the style's name. |
+| `words` | The words being typed in a field of one of your own blocks (`HostWords`), `null` when there are none: `text` (their `style`, and what is `mixed`), `ranged` when some are selected, `format(command)`, `insert(text)` and `focus()`. The tools for words then act on them, through you. |
 | `find` | `false` leaves Ctrl+F and Ctrl+H to the browser. |
 | `history` | `steps` kept (100), the `pause` that parts two stretches of typing (1000 ms) and the steps to `start` from. Or `{ undo, redo, canUndo, canRedo }` of a host that keeps the steps itself. |
 | `storePicture` | Puts a pasted or chosen picture in your own store and gives its `src`. Without it, the picture is in the document. |
@@ -98,6 +99,7 @@ receives the next one with what was done (`operation`, `base`, `selection`).
 | `zoom` | The size the pages are seen at, 1 being paper's. Without it, as wide as there is room. Never changes what is printed. |
 | `title` | The name a PDF is saved under. |
 | `decoratePage` | Draws something on each page beside the document, such as a watermark. |
+| `paragraphMark` | `(annotations, { blockId, index }) => string \| null`: what is drawn at the end of a paragraph's first line for what you noted on it, such as an exercise's points. Here, in the preview and on paper, never in the words, a copy or a Word file. Its room is `--ne-note-room` (14 mm). A table's cells hold no annotations. Keep the same function until what it says changes. |
 | `onPages` | Told what each page holds, and what does not fit one. |
 
 A `ref` gives `focus`, `undo`, `redo`, `format`, `insertText`, `run` (any
@@ -105,6 +107,7 @@ command), `selectMore`, `find`, `print`, `getState` and `getHistory`: the same c
 as the bar and the keys.
 
 **Keys** are Word's: Ctrl+B, I and U, Ctrl+Z and Y, Ctrl+[ and ] for the size,
+Tab for a tab (over several paragraphs, a step in; Shift+Tab leaves the text),
 Ctrl+M for the indent, Ctrl+Space for plain words, Ctrl+Enter for a new page,
 Shift+Enter for a soft break, Ctrl+P to print, Ctrl+F and Ctrl+H to find and replace, Ctrl+Shift+V
 for words alone. Ctrl+A takes a text, and again the whole document. They work
@@ -147,8 +150,23 @@ an hour; in another tab or program it is words, tables and pictures.
 
 The bar inserts them. With one selected, its tools stand at the foot of the
 editor: rows and columns, merged cells, a header row, widths and heights,
-shading and borders; a picture's size, side, crop, and words beside it. A cell
+shading and borders; a picture's size, side, crop and frame, words beside
+it, or its place at the foot of the page or over the words. A cell
 holds words as a text does, with pictures over and under them.
+
+A picture over the words (`over: 'front'`, or `'behind'` them) takes no room.
+Its `inset` says where: `left` in per cent of the writing's width, `top` in mm
+from the top of the block after it, below zero to begin above. Where nothing of
+it is seen, a press writes in the words under it.
+
+A table says how it is drawn in `look`: the line around it and those inside it
+(`{ width, color }`, in points), the room in its cells (`padding`, in mm, each
+side) and where words stand in a taller cell (`vertical`). `cellLooks` has what
+one cell has of its own, `lines: { bottom: null }` for none there. Where two
+cells meet, the thicker of their two lines is drawn, as in Word. `borders` still
+says which lines there are. A Word file brings them and a copy to Word has them
+again; the bar has no tools for them yet, and choosing borders there takes the
+place of the cells' own lines.
 
 A table or a picture is dragged by its grip, and a line shows where it goes. A
 mouse takes a line between two columns or under a row, and a finger the grips
@@ -159,6 +177,27 @@ Everything dragged has a button and keys too. With a `toolbar` of your own,
 
 A crop keeps the whole picture: only what is shown changes. One that cannot be
 shown says so in its place, and is kept as it is.
+
+### Shapes and text boxes
+
+With `ribbon` enabled, choose **Insert → Shapes** or **Text Box**. Click for a
+default size or drag to size the drawing. Hold Shift for equal sides or to
+constrain a line to 45° steps. The editor places it in the document flow near
+the pointer and aligns it left, centre or right. Select **Lock Drawing Mode**
+before choosing a shape to repeat it. Escape ends drawing.
+
+Double-click a drawing or choose **Shape Format → Edit shape** to change the
+shape, text, rotation, fill, opacity and outline. The preview is local until
+Apply. Use the picture handles and arrangement tools for sizing, movement
+and wrapping. Recently used shapes last for the current editor session.
+
+A drawing uses an ordinary image block. Its PNG holds both the visible pixels
+and a small validated record of the editable settings, including its text.
+Keep the original PNG bytes to retain editing. Image optimisation or rewriting
+the image in another application may discard that record. The built-in DOCX
+exporter and importer preserve it. Word sees a picture. Text in the picture
+is not searchable document text, and independent floating layers are not
+supported.
 
 ### Pages and printing
 
@@ -228,7 +267,8 @@ default.
   italic, underline, strikethrough, subscript and superscript, highlight and
   font colour), Paragraph (lists, indents,
   direction, alignment, line spacing: the editor's steps, Word's 1.0, 1.15,
-  1.5 and 2.0, and « Line spacing options… »), Styles and Editing. The fields show
+  1.5 and 2.0, and « Line spacing options… », which opens the paragraph's
+  dialog), Styles and Editing. The fields show
   what is at the caret, and say when it is the document's own, several at once
   or a font not offered. Enter sets once, Escape leaves it as it was, and the
   words get the keyboard back. Words in a cell keep Home; the table's tab is
@@ -297,7 +337,11 @@ default.
   width, one page), the ruler, the navigation pane and the focus mode. Nothing
   in View changes the document. On the rulers, the margins are dragged at
   their edges and the paragraph's indents by Word's markers, each one step to
-  undo. The status bar has a zoom slider; the
+  undo. Where the two rulers meet, a button goes through Word's tab stops
+  (left, centred, right, decimal, bar); a press on the ruler places one, a stop
+  is dragged to move it and off the ruler to take it away, on every paragraph
+  selected. `run({ type: 'format', format: { tabStop: { from, to } } })` does the
+  same: `to` alone places, `from` alone takes away, both move. The status bar has a zoom slider; the
   percentage goes back to the page's width. Your own lines go in the
   navigation pane, each taking the reader to its block:
 
@@ -403,6 +447,20 @@ if (result.status === 'done') save(result.document);
   where its marker stands). `indentStart` is the one drawn where both are
   said; a whole step is always said as `indent`. `paragraphIndents(layout)`
   gives the three as drawn. Older documents, with steps only, are read as before.
+- `keepNext` is Word's « Keep with next »: the paragraph is never the last thing
+  of a page, nor cut by its end. Several one after another go to a page with the
+  first line, table or picture after the last; more than a page holds are cut all
+  the same. It is ticked in the paragraph's dialog, and goes to Word and back.
+  Enter at its end does not carry it on. A cell's paragraphs have none.
+- The paragraph's dialog (« Paragraph options… » on Layout, « Line spacing
+  options… » in the line spacing) says them in centimetres as Word's does:
+  left and right, then a first line or a hanging indent and by how much; the
+  room before and after in points; the line height; and a preview of the
+  paragraph's own words as they would be. Of several paragraphs, a field they
+  do not share is empty, and only what is typed is changed. Its command is
+  `{ paragraph: {…}, indents: { outer?, firstLine? } }`: `outer` is where the
+  line furthest out begins, Word's « Left », so that a left of 0 hanging by 36
+  begins its first line at the margin and the others 36 points in.
 - `format` takes a look for words (`bold`, `font`, `pt`, `highlight`…, and
   `{ toggle }` for `bold`, `italic`, `underline`, `strike`, `subscript` and
   `superscript`: on for all where it is on for some only), a
@@ -454,6 +512,13 @@ In the repository, `apps/playground` shows an invoice at `/editor/invoice`.
   is selected. With the small bar they
   are at its end, and those of `selected` at the bottom. `enabled` and `pressed`
   read the editor's state; `state.extension` is the block selected, if any.
+  Several stand in named groups when each says its `group`: the groups come in
+  the order they are first named, two tools to a column, and the last ones are
+  put away first where there is no room. `caption` writes a shorter name beside
+  the icon (`null`: the icon alone); the whole one is still said, in the tooltip,
+  and written in a phone's sheet. `number(state)` gives a number to set in place
+  of a button, `{ value, min, max, step, less, more }`: `run` is then told the
+  one `asked` for, by a step or as it is `typed`.
 - **Keys** need Ctrl or Alt. A type given twice, a type with no definition in
   `host.extensions`, a tool given twice, and keys already the editor's or
   another tool's throw an `ExtensionSetupError` that lists them all, before
@@ -531,9 +596,9 @@ One from Word keeps what a document can hold:
 
 | | Examples |
 | --- | --- |
-| **As it was** | Words, soft breaks, blank lines. Bold, italic, underline, strikethrough (double as single), words raised or lowered (« 1er », « Mme »), colours, highlight, fonts and sizes. Alignment, direction, indents, the room before and after paragraphs, line spacing as Word says it (lines, or exactly in points). Tab stops, drawn at their places, with their leaders and bars. Headings as bold words of their size. « 1. » and bulleted lists. Tables with joined cells, shading, column widths and rows. Pictures with their size, side and words beside them. Page size, margins, page breaks, one header and one footer line, page numbers. Fractions, powers, indices and roots, as `3/4` and `x^2` |
-| **Simplified, and said** | A document with upright and sideways pages takes the first section's sheet. Columns follow one another. « a) » or « Article 1 » numbers become words. A table in a table is joined to it. A text box follows its paragraph. A picture over the words stands after them. Tracked changes are read as accepted. A link keeps its words. A table style's colours are left out |
-| **Left out, and said** | Comments, footnotes, charts, drawn shapes, objects of other programs, equations beyond the above, linked pictures, headers of the first or even pages only. Where a thing stood among words, a mark stays: `[…]`, or what `mark` gives |
+| **As it was** | Words, soft breaks, blank lines. Bold, italic, underline, strikethrough (double as single), words raised or lowered (« 1er », « Mme »), colours, highlight, fonts and sizes. Alignment, direction, indents, the room before and after paragraphs, line spacing as Word says it (lines, or exactly in points). Tab stops, drawn at their places, with their leaders and bars. Headings as bold words of their size. « 1. » and bulleted lists. Tables with joined cells, shading, column widths and rows, the thickness and colour of their lines, the room in their cells and words at the top, middle or bottom of them. Pictures with their size, side and words beside them. Page size, margins, page breaks, a default header table with embedded pictures or one header line, one footer line, page numbers. Fractions, powers, indices and roots, as `3/4` and `x^2` |
+| **Simplified, and said** | A document with upright and sideways pages takes the first section's sheet. Columns follow one another. « a) » or « Article 1 » numbers become words. A table in a table is joined to it. Lines, arrows and shapes without words become pictures, a drawing to change where the editor has a tool for it. A text box follows its paragraph. Rows of supported rounded labels and callouts become styled cells. Page borders use one style on all four edges. Floating tables and pictures use the text flow; only drawn shapes, and pictures from the editor's own files, stay over the words or behind them. Another picture over the words stands after them. Tracked changes are read as accepted. A link keeps its words. A table style's shading is left out. Double and dashed lines become plain ones |
+| **Left out, and said** | Comments, footnotes, charts, unsupported drawn shapes, objects of other programs, equations beyond the above, linked pictures, headers of the first or even pages only. Where a thing stood among words, a mark stays: `[…]`, or what `mark` gives |
 | **Refused** | `.doc`, passwords, macros, damaged files, files past the limits |
 
 Two small things change without a notice. Two texts in a row come back as one,

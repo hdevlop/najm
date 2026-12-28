@@ -22,8 +22,8 @@ export function cellText(table: TableBlock, at: CellPlace): TextBlock {
   };
 }
 
-/** What a cell keeps of a paragraph: never a page break, nor a host's annotations. */
-const cellLayout = ({ pageBreak: _break, annotations: _annotations, ...layout }: ParagraphLayout): CellParagraphLayout => layout;
+/** What a cell keeps of a paragraph: nothing of its page, nor a host's annotations. */
+const cellLayout = ({ pageBreak: _break, keepNext: _keep, annotations: _annotations, ...layout }: ParagraphLayout): CellParagraphLayout => layout;
 
 export function withCellText(table: TableBlock, at: CellPlace, text: TextFragment): TableBlock {
   const looks = new Map(text.layout?.map(({ index, ...item }) => [index, cellLayout(item)]));
@@ -72,6 +72,13 @@ export function cellsIn(table: TableBlock, area: CellArea): CellPlace[] {
     .filter((at) => !table.merges?.some((merge) => inside(merge, at) && !isAt(at)(merge)));
 }
 
+/** The share of the table's width a cell has, a merged one all of its columns. */
+export function cellWidth(table: TableBlock, at: CellPlace): number {
+  const columns = table.merges?.find(isAt(at))?.columns ?? 1;
+  const widths = table.widths?.slice(at.column, at.column + columns);
+  return widths ? widths.reduce((sum, width) => sum + width, 0) / 100 : columns / table.rows[0].length;
+}
+
 const whole = (block: TextBlock) => ({ start: 0, end: textOf(block.paragraphs).length });
 
 export function cellsState(table: TableBlock, area: CellArea): TextState {
@@ -105,11 +112,11 @@ export function sliceCells(table: TableBlock, area: CellArea): TableBlock {
   const own = <T extends CellPlace>(items: readonly T[] | undefined) => items?.filter((item) => inside(area, item)).map((item) => ({ ...item, row: item.row - area.row, column: item.column - area.column }));
   const widths = table.widths?.slice(area.column, area.column + area.columns);
   const total = widths?.reduce((sum, width) => sum + width, 0) ?? 0;
-  const lists = { merges: own(table.merges), shading: own(table.shading), formats: own(table.formats), pictures: own(table.pictures) };
+  const lists = { merges: own(table.merges), shading: own(table.shading), cellLooks: own(table.cellLooks), formats: own(table.formats), pictures: own(table.pictures) };
   return {
     id: table.id, kind: 'table', rows: table.rows.slice(area.row, area.row + area.rows).map((cells) => cells.slice(area.column, area.column + area.columns)),
     align: table.align.slice(area.column, area.column + area.columns), header: table.header && area.row === 0,
     ...(widths ? { widths: widths.map((width) => (width / total) * 100) } : {}), ...(table.heights ? { heights: table.heights.slice(area.row, area.row + area.rows) } : {}),
-    ...(table.borders ? { borders: table.borders } : {}), ...Object.fromEntries(Object.entries(lists).filter(([, items]) => items?.length)),
+    ...(table.borders ? { borders: table.borders } : {}), ...(table.look ? { look: table.look } : {}), ...Object.fromEntries(Object.entries(lists).filter(([, items]) => items?.length)),
   };
 }

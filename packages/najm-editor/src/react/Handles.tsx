@@ -4,6 +4,8 @@ import { dragLine, dragSize, dragThing, freeSide, handledAt, lineAt, type Line }
 import { scaleOf } from './measure';
 import { CONTROLS } from './range';
 import { whole, type EditorSession } from './session';
+import { drawingOf } from '../document/drawing';
+import { ShapeHandles } from './ShapeHandles';
 import { blockOf, pictureOn, rowsOf } from './sheet';
 
 /**
@@ -39,15 +41,18 @@ export function Handles({ session, sheet, active }: { session: EditorSession; sh
     };
     const { picture, table, cell } = handledAt(session, on, selection);
     const only = isRangeSelection(selection) && selection.anchor.blockId === selection.focus.blockId && (selection.anchor.whole || selection.focus.whole) ? selection.anchor.blockId : null;
-    const thing = table?.blockId ?? only;
+    // A drawn shape has grips of its own, and is carried by itself.
+    const drawn = picture && !picture.crop && drawingOf(picture.src);
+    const thing = table?.blockId ?? (drawn && !picture.wrap ? null : only);
     const rightToLeft = getComputedStyle(on).direction === 'rtl';
 
     const element = thing === null ? null : blockOf(on, thing);
     const box = (element?.querySelector('.ne-frame, table') ?? element)?.getBoundingClientRect();
     put(move.current, box ? (rightToLeft && table ? box.right : box.left) : null, box?.top);
 
-    const frame = picture && shownPicture(on)?.getBoundingClientRect();
-    put(size.current, frame ? frame[freeSide(picture.align)] : null, frame?.bottom);
+    const sized = drawn ? null : picture;
+    const frame = sized && shownPicture(on)?.getBoundingClientRect();
+    put(size.current, frame ? frame[freeSide(sized.align)] : null, frame?.bottom);
     if (size.current && picture) size.current.dataset.side = freeSide(picture.align);
 
     let lines: { column: Line | null; row: Line | null } = { column: null, row: null };
@@ -118,6 +123,7 @@ export function Handles({ session, sheet, active }: { session: EditorSession; sh
   );
   return (
     <>
+      <ShapeHandles session={session} sheet={sheet} line={line} active={active} />
       {grip(move, 'move', (event, on) => { const { thing } = held.current; if (thing !== null && line.current) dragThing(session, on, event, thing, line.current); },
         () => { const { thing } = held.current; if (thing !== null) session.focus(whole(thing)); })}
       {grip(size, 'size', (event, on) => { const picture = shownPicture(on); if (picture) dragSize(session, on, event, picture, shown); })}

@@ -1,6 +1,6 @@
 import { copyBlocks, sameJson, type EditorHost } from '../document/host';
-import { pageGeometry, type Block, type CellPicture, type EditorDocument, type ImageBlock, type ImageCrop, type TableBlock, type TextBlock } from '../document/model';
-import { alignPicture, clampRatio, cropPicture, fullRatio, sizePicture, stepPicture, wrapPicture } from '../document/picture';
+import { pageGeometry, type Block, type CellPicture, type EditorDocument, type ImageBlock, type ImageCrop, type PictureBorder, type TableBlock, type TextBlock } from '../document/model';
+import { alignPicture, clampRatio, cropPicture, footPicture, fullRatio, insetPicture, overPicture, sizePicture, stepPicture, wrapPicture } from '../document/picture';
 import {
   flowOf, isCellSelection, isPictureSelection, isRangeSelection, isTextSelection, rangeIn, settleSelection, valueOf,
   type DocumentSelection, type Flow, type PictureSelection, type TextSelection,
@@ -35,6 +35,8 @@ export type TableChange =
 
 /** One change of the picture selected, on the page or in a cell. */
 export type PictureChange =
+  /** `width`, as below, and `inset`, on the page: its size and its place with it, in the same step. */
+  | { replace: { src: string; ratio: number; width?: number; inset?: { left: number; top: number } } }
   /** On the page in per cent of the writing width; in a cell, in millimetres. */
   | { width: number }
   | { step: 1 | -1 }
@@ -43,6 +45,12 @@ export type PictureChange =
   | { wrap: boolean; side?: 'left' | 'right' }
   /** The sides cut, in per cent of the whole picture; null brings it back whole. */
   | { crop: ImageCrop | null }
+  /** At the foot of its page, or back under what is before it. */
+  | { foot: boolean }
+  /** Over the words after it, taking no room; or on its own again. */
+  | { over: boolean }
+  /** The line around it; null for none. */
+  | { border: PictureBorder | null }
   /** In a cell: under its words. */
   | { below: boolean };
 
@@ -72,11 +80,19 @@ export interface PictureState {
   width: number;
   ratio: number;
   align: ImageBlock['align'];
+  /** It stands exactly where it was put (`inset`), at no side. */
+  free?: true;
+  /** It stands over the words after it, or behind them. */
+  over?: 'front' | 'behind';
   below?: boolean;
   wrap: boolean;
   /** Whether a text follows it, to go beside it. */
   canWrap: boolean;
   crop: ImageCrop | null;
+  /** At the foot of its page. */
+  foot?: true;
+  /** The line around it. */
+  border?: PictureBorder;
 }
 
 /** What becomes of a command: the next blocks, the same document with another selection, or why not. */
@@ -356,16 +372,41 @@ export function changePicture({ document, flow }: Context, selection: DocumentSe
   const done = (next: Block | null, where = selection): Outcome =>
     (!next ? 'place' : sameJson(next, flow.blocks[found.index]) ? { selection: where } : { blocks: flow.blocks.with(found.index, next), selection: where, operation: 'picture' });
   if ('image' in found) {
+    // One that stands freely stays on the page at any size.
+    const sized = (next: ImageBlock) => done(next.inset ? insetPicture(next, next.inset, room) : next);
     const { image } = found;
-    if ('width' in change) return done({ ...image, width: sizePicture(image, change.width, room) });
-    if ('step' in change) return done(stepPicture(image, change.step, room));
-    if ('align' in change) return done(alignPicture(image, change.align, room));
+    if ('replace' in change) {
+      const { crop: _crop, ...original } = image;
+      const { src, ratio, width = image.width, inset } = change.replace;
+      const next: ImageBlock = { ...original, src, ratio: clampRatio(ratio), ...(inset ? { inset } : {}) };
+      return sized({ ...next, width: sizePicture(next, width, room) });
+    }
+    if ('width' in change) return sized({ ...image, width: sizePicture(image, change.width, room) });
+    if ('step' in change) return sized(stepPicture(image, change.step, room));
+    if ('align' in change) {
+      const { inset: _inset, over: _over, ...plain } = image;
+      return done(alignPicture(plain, change.align, room));
+    }
     if ('crop' in change) return done(cropPicture(image, change.crop, room));
-    if ('wrap' in change) return change.wrap && flow.blocks[found.index + 1]?.kind !== 'text' ? 'place' : done(wrapPicture(image, change.wrap, change.side ?? 'left', room));
+    if ('foot' in change) return done(footPicture(image, change.foot, room));
+    if ('over' in change) return done(overPicture(image, change.over, room));
+    if ('border' in change) {
+      const { border: _border, ...plain } = image;
+      return done(change.border ? { ...plain, border: change.border } : plain);
+    }
+    if ('wrap' in change) {
+      const { inset: _inset, ...plain } = image;
+      return change.wrap && flow.blocks[found.index + 1]?.kind !== 'text' ? 'place' : done(wrapPicture(change.wrap ? plain : image, change.wrap, change.side ?? 'left', room));
+    }
     return 'place';
   }
   const { table, cell, picture, own } = found;
   const pictures: readonly OwnPicture[] = cellPictures(table, cell);
+  if ('replace' in change) {
+    const { ratio, src, width: asked = own.width } = change.replace;
+    const width = cellPictureWidth(asked, ratio, cellRoom(table, cell, room.textWidth), tallest(document));
+    return done(withCellPictures(table, cell, pictures.with(picture, { ...own, src, ratio, width })));
+  }
   const width = 'width' in change ? change.width : 'step' in change ? own.width + change.step * CELL_PICTURE.step : null;
   if (width !== null) return done(withCellPictures(table, cell, pictures.with(picture, { ...own, width: cellPictureWidth(width, own.ratio, cellRoom(table, cell, room.textWidth), tallest(document)) })));
   if ('align' in change) return done(withCellPictures(table, cell, pictures.map((item) => (Boolean(item.below) === Boolean(own.below) ? { ...item, align: change.align } : item))));
@@ -381,8 +422,8 @@ export function pictureState(document: EditorDocument, at: DocumentSelection | n
   const found = pictureAt(flow, settleSelection(document, at, host));
   if (!found) return null;
   if ('image' in found) {
-    const { id: blockId, src, width, ratio, align, wrap, crop } = found.image;
-    return { blockId, src, width, ratio, align, wrap: Boolean(wrap), canWrap: flow.blocks[found.index + 1]?.kind === 'text', crop: crop ?? null };
+    const { id: blockId, src, width, ratio, align, wrap, crop, inset, over, foot, border } = found.image;
+    return { blockId, src, width, ratio, align, ...(inset && !wrap ? { free: true as const } : {}), wrap: Boolean(wrap), canWrap: flow.blocks[found.index + 1]?.kind === 'text', crop: crop ?? null, ...(foot && !wrap ? { foot } : {}), ...(over ? { over } : {}), ...(border ? { border } : {}) };
   }
   const { table, cell, own } = found;
   return { blockId: table.id, cell, src: own.src, width: own.width, ratio: own.ratio, align: own.align ?? table.align[cell.column], below: Boolean(own.below), wrap: false, canWrap: false, crop: null };
@@ -411,8 +452,18 @@ export const wholeShape = ({ ratio, crop }: Pick<PictureState, 'ratio' | 'crop'>
 
 // ---- Moved ------------------------------------------------------------------
 
-/** A thing, or the paragraphs the selection is in, to another place. `side`: where a picture goes across the page. */
-export function move({ document, flow, newId }: Context, selection: DocumentSelection, { to, blockId, side }: { to: 1 | -1 | BlockPlace; blockId?: string; side?: ImageBlock['align'] }): Outcome {
+/** A picture at a side, or exactly where it is put; the same one when neither says otherwise. */
+export function placedPicture(image: ImageBlock, { side, inset }: { side?: ImageBlock['align']; inset?: { left: number; top: number } }, room: ReturnType<typeof roomOf>): ImageBlock {
+  if (!side && !inset) return image;
+  const { inset: _inset, foot: _foot, over, ...rest } = image;
+  const plain: ImageBlock = over && inset ? { ...rest, over } : rest;
+  const aligned = side ? alignPicture(plain, side, room) : plain;
+  const next = inset ? insetPicture(aligned, inset, room) : aligned;
+  return sameJson(next, image) ? image : next;
+}
+
+/** A thing, or the paragraphs the selection is in, to another place. `side`: where a picture goes across the page; `inset`: exactly where it stands there. */
+export function move({ document, flow, newId }: Context, selection: DocumentSelection, { to, blockId, side, inset }: { to: 1 | -1 | BlockPlace; blockId?: string; side?: ImageBlock['align']; inset?: { left: number; top: number } }): Outcome {
   const table = tableAt(flow, selection);
   const index = blockId === undefined ? table?.index ?? oneThing(flow, selection) : flow.blocks.findIndex((block) => block.id === blockId);
   if (index < 0) {
@@ -426,7 +477,7 @@ export function move({ document, flow, newId }: Context, selection: DocumentSele
   const place = typeof to === 'number' ? stepPlace(flow, index, to) : placeOf(flow, to);
   if (!place) return typeof to === 'number' ? { selection } : 'place';
   const moved = placeBlock(flow, index, place, newId);
-  const turned = block.kind === 'image' && side && side !== block.align ? alignPicture(block, side, roomOf(document)) : block;
+  const turned = block.kind === 'image' ? placedPicture(block, { side, inset }, roomOf(document)) : block;
   if (!moved && turned === block) return { selection };
   return { blocks: (moved ?? [...flow.blocks]).map((item) => (item.id === block.id ? turned : item)), selection, operation: 'move' };
 }

@@ -2,7 +2,7 @@ import { HIGHLIGHT_CSS } from '../clipboard/look';
 import { FONT } from '../document/check';
 import { naturalWay } from '../document/direction';
 import { HIGHLIGHTS, type Block, type CellFormat, type CellPicture, type Highlight, type ImageBlock, type TableBlock, type TextBlock, type TextRun, type TextStyle } from '../document/model';
-import { clampRatio, shownShare, sizePicture, PICTURE_SIZE, type PictureRoom } from '../document/picture';
+import { clampRatio, shownShare, insetPicture, sizePicture, PICTURE_SIZE, type PictureRoom } from '../document/picture';
 import { mirrorTable } from '../text/grid';
 import type { TextFragment } from '../text/edit';
 import type { DocxNoticeKind, Steps } from './common';
@@ -94,7 +94,7 @@ export class BlockWriter {
     let offset = 0;
     paragraphs.forEach((paragraph, index) => {
       const { marker, room } = paragraph;
-      let { title, align, spacing, lineSpacing, direction, indent, indentStart, indentEnd, firstLine, tabs, pageBreak, list } = paragraph.layout;
+      let { title, align, spacing, lineSpacing, direction, indent, indentStart, indentEnd, firstLine, tabs, pageBreak, keepNext, list } = paragraph.layout;
       let value = '';
       if (marker && !cell) {
         if ('bullet' in marker) list = 'bullet';
@@ -127,7 +127,7 @@ export class BlockWriter {
       else if (cell && !align && cell.align !== ((direction ?? natural) === 'rtl' ? 'right' : 'left')) align = (direction ?? natural) === 'rtl' ? 'right' : 'left';
       const beside = (at: number) => room.contextual && paragraphs[at]?.room.contextual && paragraphs[at].room.style === room.style;
       const [before, after] = [beside(index - 1) ? 0 : room.before, beside(index + 1) ? 0 : room.after].map((points) => Math.min(400, points) || undefined);
-      const props = given({ title, align, spacing, lineSpacing, direction, list, indent, indentStart, indentEnd, firstLine, tabs, before, after, pageBreak });
+      const props = given({ title, align, spacing, lineSpacing, direction, list, indent, indentStart, indentEnd, firstLine, tabs, before, after, pageBreak, ...(cell ? {} : { keepNext }) });
       if (Object.keys(props).length) layout.push({ index: texts.length, ...props });
       texts.push(text);
       offset = end + 1;
@@ -145,7 +145,7 @@ export class BlockWriter {
   }
 
   table(entry: TableEntry, ready: (use: PictureUse) => Ready): TableBlock {
-    const { cells, align, header, widths, heights, merges, borders, shading, pictures = [] } = entry;
+    const { cells, align, header, widths, heights, merges, borders, shading, look: drawn, cellLooks, pictures = [] } = entry;
     const { newId, rightToLeft, room } = this.look;
     const id = newId();
     this.placed.set(entry, id);
@@ -158,7 +158,7 @@ export class BlockWriter {
       return lines.join('\n');
     }));
     // The editor draws a heading row in that colour by itself.
-    const colors = shading?.filter((item) => !(header && item.row === 0 && item.color === HEADER_SHADE)) ?? [];
+    const colors = shading?.filter((item) => drawn || !(header && item.row === 0 && item.color === HEADER_SHADE)) ?? [];
     const joined = new Map(merges?.map((merge) => [`${merge.row}:${merge.column}`, merge]));
     const shown = pictures.flatMap(({ row, column, picture, width, ratio, crop, align: side, below }): CellPicture[] => {
       const span = joined.get(`${row}:${column}`)?.columns ?? 1;
@@ -171,7 +171,7 @@ export class BlockWriter {
       return [{ row, column, src: found.src, width: Math.round(asked * 10) / 10, ratio: clampRatio(whole ? found.ratio : ratio ?? found.ratio), ...(side ? { align: side } : {}), ...(below ? { below } : {}) }];
     });
     const table: TableBlock = {
-      id, kind: 'table', rows, align, header, ...(widths ? { widths } : {}), ...(heights ? { heights } : {}), ...(merges ? { merges } : {}), ...(borders ? { borders } : {}), ...(formats.length ? { formats } : {}),
+      id, kind: 'table', rows, align, header, ...(entry.placement ? { placement: entry.placement } : {}), ...(widths ? { widths } : {}), ...(heights ? { heights } : {}), ...(merges ? { merges } : {}), ...(borders ? { borders } : {}), ...(drawn ? { look: drawn } : {}), ...(cellLooks ? { cellLooks } : {}), ...(formats.length ? { formats } : {}),
       ...(colors.length ? { shading: colors } : {}), ...(shown.length ? { pictures: shown } : {}),
     };
     return entry.rightToLeft === rightToLeft ? table : mirrorTable(table);
@@ -192,7 +192,11 @@ export class BlockWriter {
     this.placed.set(entry, id);
     if (wrap && !beside) this.notes.push({ kind: 'floatingPicture', near, blockId: id });
     const placed = { ...shape, ...(beside ? { wrap: true as const } : {}) };
-    return { id, kind: 'image', src: found.src, width: sizePicture(placed, share, room), align, ...placed };
+    if (entry.over && entry.inset) {
+      const next = { id, kind: 'image' as const, src: found.src, width: sizePicture(shape, share, room), align, over: entry.over, ...(entry.border ? { border: entry.border } : {}), ...shape };
+      return insetPicture(next, entry.inset, room);
+    }
+    return { id, kind: 'image', src: found.src, ...(entry.inset === undefined ? {} : { inset: entry.inset }), ...(entry.foot ? { foot: true as const } : {}), ...(entry.border ? { border: entry.border } : {}), width: sizePicture(placed, share, room), align, ...placed };
   }
 }
 

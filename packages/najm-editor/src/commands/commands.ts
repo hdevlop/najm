@@ -1,19 +1,19 @@
 import { checkChange, checkDocument, type Problem } from '../document/check';
 import { DEFAULT_LIMITS, copyBlocks, copyJson, defined, lockedBlocks, randomId, sameJson, type EditorHost } from '../document/host';
-import { pageGeometry, type Block, type DocumentPage, type EditorDocument, type ImageBlock, type Json, type TextStyle } from '../document/model';
+import { pageGeometry, type Block, type DocumentPage, type EditorDocument, type ImageBlock, type Json, type TableBlock, type TextBlock, type TextStyle } from '../document/model';
 import {
   caretAt, flowOf, isCellSelection, isGapSelection, isPictureSelection, isRangeSelection, isTextSelection, piecesOf, rangeIn, settleSelection, textAt, valueOf,
   type DocumentSelection, type Flow, type Piece,
 } from '../document/selection';
 import { caretStop } from '../document/text';
-import { cellText, cellsState, clearCells, formatCells, sliceCells, wholeCells, wholeTable, withCellText } from '../text/cells';
+import { cellText, cellWidth, cellsIn, cellsState, clearCells, formatCells, sliceCells, wholeCells, wholeTable, withCellText } from '../text/cells';
 import { blankTable, cellPictures } from '../text/grid';
-import { breakInto, breakPage, formatText, nextStyle, isCharacterCommand, plainText, replaceText, sharedState, sliceText, textState, toggledOn, withoutLayout, type ParagraphStyle, type TextCommand, type TextState } from '../text/edit';
+import { breakInto, breakPage, formatText, nextStyle, isCharacterCommand, paragraphsReached, plainText, replaceText, sharedState, sliceText, textState, toggledOn, withoutLayout, type ParagraphStyle, type TextCommand, type TextState } from '../text/edit';
 import type { FindOptions } from '../text/find';
 import { copyPieces, putBlocks, putWords, removeRange, wordsOf, type Changed, type DocumentContent } from './content';
 import { findInDocument, replaceMatches, sameMatch, type FindMatch } from './find';
-import type { BlockPlace } from './move';
-import { changePicture, changeTable, frame, inCell, isInCell, move, newPicture, overCells, putInCells, putPicture, type Outcome, type PictureChange, type TableChange } from './objects';
+import { placeBlock, placeOf, type BlockPlace } from './move';
+import { changePicture, changeTable, frame, inCell, isInCell, move, newPicture, overCells, placedPicture, putInCells, putPicture, type Outcome, type PictureChange, type TableChange } from './objects';
 
 export type EditorCommand =
   /**
@@ -36,8 +36,8 @@ export type EditorCommand =
   | { type: 'replace'; query: string; options?: FindOptions; text: string; only?: FindMatch }
   /** An empty table after what is selected, the caret in its first cell. */
   | { type: 'insertTable'; rows: number; columns: number; header?: boolean }
-  /** A picture after what is selected, or in the cell. `ratio`: its width over its height; `width`: in millimetres, the page's at most. */
-  | { type: 'insertImage'; src: string; ratio: number; width?: number }
+  /** A picture after what is selected, or in the cell. `ratio`: its width over its height; `width`: in millimetres, the page's at most. `to`: at that place of the page instead, `inset` exactly where it stands there. */
+  | { type: 'insertImage'; src: string; ratio: number; width?: number; align?: ImageBlock['align']; to?: BlockPlace; inset?: { left: number; top: number } }
   /** `blockId`: that table, wherever the selection is. */
   | { type: 'table'; change: TableChange; blockId?: string }
   | { type: 'picture'; change: PictureChange }
@@ -50,9 +50,9 @@ export type EditorCommand =
   /**
    * The thing selected, or `blockId`, a paragraph or a thing up (-1) or down
    * (1), or to a place; with words selected, their paragraphs up or down.
-   * `side`: where a picture goes across the page.
+   * `side`: where a picture goes across the page; `inset`: exactly where it stands there.
    */
-  | { type: 'move'; to: 1 | -1 | BlockPlace; blockId?: string; side?: ImageBlock['align'] }
+  | { type: 'move'; to: 1 | -1 | BlockPlace; blockId?: string; side?: ImageBlock['align']; inset?: { left: number; top: number } }
   /** The sheet's size, sides, running lines and numbers: what is said of them, the rest as it was. `undefined`: the usual. */
   | { type: 'page'; page: Partial<DocumentPage> }
   /** Another document in the place of this one, its page and language with it, the caret at its start: one change, undone as any other. Refused when it would drop a block that must stay. */
@@ -216,6 +216,10 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
       const line = (text: string | undefined) => text?.replace(/[\r\n\t\0\u2028\u2029]+/gu, ' ').trim() || undefined;
       const said = { ...command.page, ...('header' in command.page ? { header: line(command.page.header) } : {}), ...('footer' in command.page ? { footer: line(command.page.footer) } : {}) };
       const page = Object.fromEntries(Object.entries({ ...document.page, ...said }).filter(([, value]) => value !== undefined)) as unknown as DocumentPage;
+      if (page.header !== document.page.header && !('headerTable' in command.page)) {
+        delete page.headerTable;
+        delete page.headerOffset;
+      }
       return sameJson(page, document.page) ? unchanged : done(blocks, selection, 'page', {}, { ...document, page });
     }
     case 'table': return become(changeTable(context, selection, command.change, command.blockId));
@@ -223,6 +227,13 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
     case 'frame': return become(frame(context, selection, command));
     case 'move': return become(move(context, selection, command));
     case 'insertTable': case 'insertImage': {
+      if (command.type === 'insertImage' && command.to) {
+        const place = placeOf(flow, command.to);
+        if (!place) return refused('place');
+        const image = placedPicture(newPicture(document, newId(), command), { side: command.align, inset: command.inset }, pageGeometry(document.page));
+        const next = [...blocks, image];
+        return done(placeBlock({ ...flow, blocks: next }, blocks.length, place, newId) ?? next, chosen(image), 'insert');
+      }
       const inTable = isInCell(selection) || isCellSelection(selection);
       if (command.type === 'insertImage' && inTable) return become(putPicture(context, selection, command));
       if (inTable) return refused('place');
@@ -232,6 +243,7 @@ export function applyCommand(document: EditorDocument, at: DocumentSelection | n
       const caret: DocumentSelection = range ? caretAt(flow, range.to) : isTextSelection(selection) ? { ...selection, start: selection.end } : selection;
       const rightToLeft = /^(?:ar|fa|he|ps|ur)\b/iu.test(document.language);
       const block = command.type === 'insertImage' ? newPicture(document, 'new', command) : blankTable('new', command.rows, command.columns, rightToLeft ? 'right' : 'left');
+      if (block.kind === 'image' && command.type === 'insertImage' && command.align) block.align = command.align;
       if (block.kind === 'table' && command.type === 'insertTable' && command.header !== undefined) block.header = command.header;
       const result = applyCommand(document, caret, { type: 'insertContent', content: { blocks: [block] } }, host);
       if (result.status !== 'done') return result;
@@ -403,6 +415,29 @@ export function selectionState(document: EditorDocument, at: DocumentSelection |
     if (words) return [textState(words, { start, end })];
     return block.kind === 'table' ? [cellsState(block, isCellSelection(selection) ? wholeCells(block, selection.cells) : wholeTable(block))] : [];
   }));
+}
+
+/** A paragraph a command would reach: the text it is in, its place there, and for a cell's the share of the writing width it has. */
+export type ReachedParagraph = { block: TextBlock; index: number; share?: number; borders?: TableBlock['borders'] };
+
+/** Every paragraph a `format` of paragraphs would change, in order. */
+export function selectedParagraphs(document: EditorDocument, at: DocumentSelection | null, host: EditorHost = {}): ReachedParagraph[] {
+  const selection = settleSelection(document, at, host);
+  if (!selection || isGapSelection(selection) || isPictureSelection(selection)) return [];
+  const flow = flowOf(document, host);
+  const every = (block: TextBlock, range = { start: 0, end: valueOf(block).length }, share?: number, borders?: TableBlock['borders']) =>
+    paragraphsReached(block, range).map((index) => ({ block, index, ...(share ? { share, borders } : {}) }));
+  if (isTextSelection(selection) && selection.cell) {
+    const table = flow.blocks.find((block) => block.id === selection.blockId);
+    const text = textAt(flow, selection);
+    return text && table?.kind === 'table' ? every(text, selection, cellWidth(table, selection.cell), table.borders) : [];
+  }
+  return reached(flow, selection).flatMap(({ block, start, end }) => {
+    const words = flow.text(block);
+    if (words) return every(words, { start, end });
+    if (block.kind !== 'table') return [];
+    return cellsIn(block, isCellSelection(selection) ? wholeCells(block, selection.cells) : wholeTable(block)).flatMap((place) => every(cellText(block, place), undefined, cellWidth(block, place), block.borders));
+  });
 }
 
 /** How many of each thing a selection takes, to say it. */

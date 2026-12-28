@@ -4,6 +4,7 @@ import { pageGeometry, type DocumentPage, type TabStop, type TableBlock } from '
 import { RUNNING_MM } from '../page/sheet';
 import { isQuarter, keptSides, type Turn } from '../document/plain';
 import { directedRuns, mergedRuns, runProperties, textRun, type PictureRun, type Run, type RunStyle } from './runs';
+import type { CellSides, TableLine } from '../document/model';
 import { CELL_MM, EMU_MM, LINE_COLOR, LIST_EM, OWN, POINT_MM, SIZE_STYLES, WORD_LINE, halfPoints, twips } from './styles';
 import { xmlText } from './xml';
 import { pack } from './zip';
@@ -34,8 +35,8 @@ export type WordParagraph = {
   /** Its tab stops, from the line's start in its direction, as the document says them. */
   tabs?: readonly TabStop[];
 };
-export type WordCell = { paragraphs: WordParagraph[]; width: number; span: number; vMerge?: 'restart' | 'continue'; shading?: string };
-export type WordTable = { rows: WordCell[][]; widths: number[]; heights?: readonly (number | null)[]; borders: NonNullable<TableBlock['borders']>; header: boolean; rtl: boolean };
+export type WordCell = { paragraphs: WordParagraph[]; width: number; span: number; vMerge?: 'restart' | 'continue'; shading?: string; lines?: CellSides<TableLine | null>; vertical?: 'top' | 'middle' | 'bottom' };
+export type WordTable = { placement?: TableBlock['placement']; look?: TableBlock['look']; room: number; rows: WordCell[][]; widths: number[]; heights?: readonly (number | null)[]; borders: NonNullable<TableBlock['borders']>; header: boolean; rtl: boolean };
 export type WordPicture = { bytes: Uint8Array; type: 'png' | 'jpeg'; /** To show a photograph kept on its side. */ turn?: Turn };
 
 const MAIN = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
@@ -59,6 +60,15 @@ export class Writer {
   private readonly lists: { kind: number; start: number }[] = [];
   private drawings = 0;
   private body = '';
+  private head = '';
+
+  header(write: () => void) {
+    const body = this.body;
+    this.body = '';
+    write();
+    this.head = this.body;
+    this.body = body;
+  }
   private readonly variables: [string, string][] = [];
   private readonly halves: ReturnType<typeof halfPoints>;
 
@@ -72,7 +82,7 @@ export class Writer {
     return (['text', 'cell'] as const).flatMap((place) => [0, 1].map(() => ({ left: em(this.halves[place], LIST_EM[place].left), hanging: em(this.halves[place], LIST_EM[place].hanging) })));
   }
 
-  private drawing({ picture: index, width, height, crop, wrap }: PictureRun) {
+  private drawing({ picture: index, width, height, crop, wrap, foot, over, border }: PictureRun) {
     const id = ++this.drawings;
     const { turn } = this.pictures[index];
     // Word gives a turned picture's size, and what is cut from it, as before it was turned.
@@ -80,17 +90,29 @@ export class Writer {
     const sides = crop && keptSides(crop, turn);
     const cut = sides ? `<a:srcRect ${(['left', 'top', 'right', 'bottom'] as const).map((side) => `${side[0]}="${Math.round(sides[side] * 1000)}"`).join(' ')}/>` : '';
     const beside = emu(BESIDE_MM);
+    // The room of what is drawn over its edges.
+    const edge = border ? Math.round((border.width / 2 + (border.shadow ? 5 : 0)) * 12_700) : 0;
+    const size = `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="${edge}" t="${edge}" r="${edge}" b="${edge}"/>`;
+    const line = border ? `<a:ln w="${Math.round(border.width * 12_700)}"><a:solidFill><a:srgbClr val="${border.color.toUpperCase()}"/></a:solidFill><a:miter lim="800000"/></a:ln>`
+      + (border.shadow ? '<a:effectLst><a:outerShdw blurRad="50800" dist="38100" dir="2700000" algn="tl" rotWithShape="0"><a:srgbClr val="000000"><a:alpha val="43000"/></a:srgbClr></a:outerShdw></a:effectLst>' : '') : '';
+    // Word places one turned a quarter by the frame it had before: it stays in its line.
+    const low = foot && !wrap && !isQuarter(turn);
     // One turned a quarter is placed by the frame it had, around the same middle.
-    const open = wrap
+    const open = over
+      ? `<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${id}" behindDoc="${over.layer === 'behind' ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>`
+        + `<wp:positionH relativeFrom="column"><wp:posOffset>${Math.round(over.x / EMU_MM)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>${Math.round(over.y / EMU_MM)}</wp:posOffset></wp:positionV>${size}<wp:wrapNone/>`
+      : wrap
       ? `<wp:anchor distT="0" distB="${emu(1)}" distL="${beside}" distR="${beside}" simplePos="0" relativeHeight="${id}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/>`
         + `<wp:positionH relativeFrom="column"><wp:align>${wrap}</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>${Math.round((cx - cy) / (isQuarter(turn) ? 2 : Infinity))}</wp:posOffset></wp:positionV>`
-        + `<wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/>`
-      : `<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/>`;
+        + `${size}<wp:wrapSquare wrapText="bothSides"/>`
+      : low ? `<wp:anchor distT="0" distB="0" distL="${beside}" distR="${beside}" simplePos="0" relativeHeight="${id}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/>`
+        + `<wp:positionH relativeFrom="margin"><wp:align>${foot}</wp:align></wp:positionH><wp:positionV relativeFrom="margin"><wp:align>bottom</wp:align></wp:positionV>${size}<wp:wrapTopAndBottom/>`
+      : `<wp:inline distT="0" distB="0" distL="0" distR="0">${border ? size : `<wp:extent cx="${cx}" cy="${cy}"/>`}`;
     return `<w:r><w:drawing>${open}<wp:docPr id="${id}" name="Image ${id}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>`
       + `<a:graphic><a:graphicData uri="${PICTURE}"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="image${index + 1}"/><pic:cNvPicPr/></pic:nvPicPr>`
       + `<pic:blipFill><a:blip r:embed="rIdImage${index + 1}"/>${cut}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>`
-      + `<pic:spPr><a:xfrm${turn ? `${turn.degrees ? ` rot="${turn.degrees * 60_000}"` : ''}${turn.mirrored ? ' flipH="1"' : ''}` : ''}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>`
-      + `</pic:pic></a:graphicData></a:graphic></wp:${wrap ? 'anchor' : 'inline'}></w:drawing></w:r>`;
+      + `<pic:spPr><a:xfrm${turn ? `${turn.degrees ? ` rot="${turn.degrees * 60_000}"` : ''}${turn.mirrored ? ' flipH="1"' : ''}` : ''}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${line}</pic:spPr>`
+      + `</pic:pic></a:graphicData></a:graphic></wp:${over || wrap || low ? 'anchor' : 'inline'}></w:drawing></w:r>`;
   }
 
   private paragraphXml({ runs, rtl, align, style, pageBreakBefore, keepNext, line, lines: said, exact, before, after, list, indent, end, first, tabs }: WordParagraph) {
@@ -120,6 +142,9 @@ export class Writer {
       const side = align === 'justify' ? 'both' : rtl && align !== 'center' ? (align === 'left' ? 'right' : 'left') : align;
       props += `<w:jc w:val="${side}"/>`;
     }
+    // Word draws an item's number as its paragraph's mark is: as large as its first words, in their font, and bold with them.
+    const lead = list && runs[0];
+    if (lead && 'text' in lead) props += runProperties({ bold: lead.bold, half: lead.half, named: lead.named, font: lead.font });
     const words = mergedRuns(directedRuns(runs, rtl)).map((run) => {
       if ('math' in run) return `<m:oMath>${run.math}</m:oMath>`;
       if ('picture' in run) return this.drawing(run);
@@ -141,18 +166,24 @@ export class Writer {
   /** The empty line Word needs between two tables, and after a last one: as low as can be. */
   gap() { this.body += `<w:p><w:pPr><w:pStyle w:val="${OWN.gap}"/></w:pPr></w:p>`; }
 
-  table({ rows, widths, heights, borders, header, rtl }: WordTable) {
-    const line = `w:val="single" w:sz="6" w:space="0" w:color="${LINE_COLOR}"`;
-    const drawn = (on: boolean) => (on ? line : 'w:val="nil"');
-    const [edge, side, across, down] = [borders !== 'none', borders === 'all' || borders === 'outside', borders === 'all' || borders === 'rows', borders === 'all'].map(drawn);
+  table({ rows, widths, placement, look, room, heights, borders, header, rtl }: WordTable) {
+    const line = `w:val="single" w:sz="6" w:space="0" w:color="${placement?.color ?? LINE_COLOR}"`;
+    const said = (own: TableLine | null | undefined) => (own ? `w:val="single" w:sz="${Math.round(own.width * 8)}" w:space="0" w:color="${own.color}"` : own === null ? 'w:val="nil"' : line);
+    const drawn = (on: boolean, own?: TableLine) => said(on ? own : null);
+    const [edge, side] = [borders !== 'none', borders === 'all' || borders === 'outside'].map((on) => drawn(on, look?.outside));
+    const [across, down] = [borders === 'all' || borders === 'rows', borders === 'all'].map((on) => drawn(on, look?.inside));
+    const margin = { top: placement?.padding ?? CELL_MM, start: CELL_MM, bottom: placement?.padding ?? CELL_MM, end: CELL_MM, ...look?.padding };
+    // Word's left is where the columns begin, whatever their direction.
+    const names = [['top', 'top'], ['left', 'start'], ['bottom', 'bottom'], ['right', 'end']] as const;
     const props = `${rtl ? '<w:bidiVisual/>' : ''}<w:tblW w:w="${twips(widths.reduce((sum, width) => sum + width, 0))}" w:type="dxa"/>`
+      + (placement ? `<w:tblInd w:type="dxa" w:w="${twips(room * (rtl ? 100 - placement.left - placement.width : placement.left) / 100)}"/>` : '')
       + `<w:tblBorders><w:top ${edge}/><w:left ${side}/><w:bottom ${edge}/><w:right ${side}/><w:insideH ${across}/><w:insideV ${down}/></w:tblBorders><w:tblLayout w:type="fixed"/>`
-      + `<w:tblCellMar>${['top', 'left', 'bottom', 'right'].map((name) => `<w:${name} w:w="${twips(CELL_MM)}" w:type="dxa"/>`).join('')}</w:tblCellMar>`;
+      + `<w:tblCellMar>${names.map(([name, at]) => `<w:${name} w:w="${twips(margin[at])}" w:type="dxa"/>`).join('')}</w:tblCellMar>`;
     const written = rows.map((cells, index) => {
       const height = heights?.[index];
       const rowProps = (height ? `<w:trHeight w:val="${twips(height)}" w:hRule="atLeast"/>` : '') + (header && index === 0 ? '<w:tblHeader/>' : '');
-      const inside = cells.map(({ paragraphs, width, span, vMerge, shading }) => `<w:tc><w:tcPr><w:tcW w:w="${twips(width)}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}`
-        + `${vMerge ? `<w:vMerge${vMerge === 'restart' ? ' w:val="restart"' : ''}/>` : ''}${shading ? `<w:shd w:val="clear" w:color="auto" w:fill="${shading.toUpperCase()}"/>` : ''}</w:tcPr>`
+      const inside = cells.map(({ paragraphs, width, span, vMerge, shading, lines, vertical = look?.vertical ?? (placement?.middle ? 'middle' : 'top') }) => `<w:tc><w:tcPr><w:tcW w:w="${twips(width)}" w:type="dxa"/>${span > 1 ? `<w:gridSpan w:val="${span}"/>` : ''}`
+        + `${vMerge ? `<w:vMerge${vMerge === 'restart' ? ' w:val="restart"' : ''}/>` : ''}${lines ? `<w:tcBorders>${names.map(([name, at]) => (lines[at] === undefined ? '' : `<w:${name} ${said(lines[at])}/>`)).join('')}</w:tcBorders>` : ''}${shading ? `<w:shd w:val="clear" w:color="auto" w:fill="${shading.toUpperCase()}"/>` : ''}${vertical === 'top' ? '' : `<w:vAlign w:val="${vertical === 'middle' ? 'center' : vertical}"/>`}</w:tcPr>`
         + `${paragraphs.map((paragraph) => this.paragraphXml(paragraph)).join('')}</w:tc>`).join('');
       return `<w:tr>${rowProps ? `<w:trPr>${rowProps}</w:trPr>` : ''}${inside}</w:tr>`;
     }).join('');
@@ -187,18 +218,18 @@ export class Writer {
     const { width, height, margins, textWidth } = pageGeometry(page);
     const turned = page.orientation === 'landscape';
     const foot = Boolean(page.footer) || page.numbers !== 'none';
-    const apart = Boolean(page.header) && !firstHeader;
+    const spaces = `xmlns:w="${MAIN}" xmlns:r="${RELATED}" xmlns:m="${MATH}" xmlns:wp="${DRAWING}" xmlns:a="${ART}" xmlns:pic="${PICTURE}"`;
+    const apart = Boolean(this.head || page.header) && !firstHeader;
     // The foot is the first page's too, where the header is not: Word keeps a first page's lines apart.
     const runners = [
-      ...(page.header ? [{ name: 'header1', kind: 'header', on: 'default', xml: this.running('hdr', page.header, headerRtl, page, textWidth) }] : []),
+      ...(this.head || page.header ? [{ name: 'header1', kind: 'header', on: 'default', xml: this.head ? `${HEAD}<w:hdr ${spaces}>${this.head}<w:p/></w:hdr>` : this.running('hdr', page.header ?? '', headerRtl, page, textWidth) }] : []),
       ...(foot ? ['default', ...(apart ? ['first'] : [])].map((on, index) => ({ name: `footer${index + 1}`, kind: 'footer', on, xml: this.running('ftr', page.footer ?? '', rtl, page, textWidth) })) : []),
     ];
     const section = `<w:sectPr>${runners.map(({ name, kind, on }) => `<w:${kind}Reference w:type="${on}" r:id="rId_${name}"/>`).join('')}`
       + `<w:pgSz w:w="${twips(width)}" w:h="${twips(height)}"${turned ? ' w:orient="landscape"' : ''}/>`
-      + `<w:pgMar ${(['top', 'right', 'bottom', 'left'] as const).map((side) => `w:${side}="${twips(margins[side])}"`).join(' ')} w:header="${twips(RUNNING_MM.edge)}" w:footer="${twips(RUNNING_MM.edge)}" w:gutter="0"/>`
+      + `<w:pgMar ${(['top', 'right', 'bottom', 'left'] as const).map((side) => `w:${side}="${twips(margins[side])}"`).join(' ')} w:header="${twips(page.headerOffset ?? RUNNING_MM.edge)}" w:footer="${twips(RUNNING_MM.edge)}" w:gutter="0"/>`
+      + (page.frame ? `<w:pgBorders w:offsetFrom="page">${['top', 'left', 'bottom', 'right'].map(side => `<w:${side} w:val="${page.frame!.double ? 'double' : 'single'}" w:sz="${Math.round(page.frame!.width * 8)}" w:space="${Math.round(page.frame!.inset)}" w:color="${page.frame!.color}"/>`).join('')}</w:pgBorders>` : '')
       + `${apart ? '<w:titlePg/>' : ''}${rtl ? '<w:bidi/>' : ''}</w:sectPr>`;
-    const spaces = `xmlns:w="${MAIN}" xmlns:r="${RELATED}" xmlns:m="${MATH}" xmlns:wp="${DRAWING}" xmlns:a="${ART}" xmlns:pic="${PICTURE}"`;
-
     const size = (half: number) => `<w:sz w:val="${half}"/><w:szCs w:val="${half}"/>`;
     const { text, title: heading, cell } = this.halves;
     const style = (type: 'paragraph' | 'character', id: string, name: string, more = '') => `<w:style w:type="${type}" w:customStyle="1" w:styleId="${id}"><w:name w:val="${name}"/>${type === 'paragraph' ? '<w:basedOn w:val="Normal"/>' : ''}${more}</w:style>`;
@@ -243,6 +274,8 @@ export class Writer {
         ...parts.map(({ id, kind }) => relation(id, `${RELATED}/${kind}`, `${kind}.xml`)), ...runners.map(({ name, kind }) => relation(`rId_${name}`, `${RELATED}/${kind}`, `${name}.xml`)),
         ...media.map(({ name }, index) => relation(`rIdImage${index + 1}`, `${RELATED}/image`, name)),
       ].join(''))),
+      ...(this.head ? { 'word/_rels/header1.xml.rels': strToU8(relations(media.map(({ name }, index) =>
+        this.head.includes(`r:embed="rIdImage${index + 1}"`) ? relation(`rIdImage${index + 1}`, `${RELATED}/image`, name) : '').join(''))) } : {}),
       ...Object.fromEntries(runners.map(({ name, xml }) => [`word/${name}.xml`, strToU8(xml)])),
       ...Object.fromEntries(media.map(({ name, bytes }) => [`word/${name}`, bytes])),
     });

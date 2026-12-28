@@ -33,3 +33,6 @@ export function listStarts(blocks: readonly Block[]): number[] {
     return from;
   });
 }
+
+/** A paragraph's way: the one it says, else its words', else its document's language's. */
+export const paragraphWay = (said: 'ltr' | 'rtl' | undefined, words: string, language: string) => said ?? (/\p{L}/u.test(words) ? wayOf(words) : directionOf(language));

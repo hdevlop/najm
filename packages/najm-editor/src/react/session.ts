@@ -53,6 +53,29 @@ export interface EditorState {
   pages: number | null;
   /** The block of the host's selected alone, when the host knows it. */
   extension: { blockId: string; type: string; data: Json } | null;
+  /** `text` is that of words typed in a field of the host's own (`words`): their formatting alone, no paragraph's. `ranged`: some are selected. */
+  hosted?: { ranged: boolean };
+}
+
+/**
+ * Words being typed in a field of the host's own, inside one of its blocks:
+ * a question's words, a label. While the host gives them, the tools for words
+ * (font, size, colours, B, I, U, the painter, the clipboard) show their
+ * formatting and act on them, as on the document's; the paragraph's do not.
+ * What is done with a command is the host's: nothing of it enters the
+ * document or its steps.
+ */
+export interface HostWords {
+  /** The formatting all the words selected share, or the caret's; `mixed` and `mixedSize` as in the document. */
+  text: Pick<TextState, 'style' | 'mixed' | 'mixedSize'>;
+  /** Whether words are selected, to cut, copy and paint. */
+  ranged: boolean;
+  /** A command on words: `toggle`, `size`, `pt`, `font`, `color`, `highlight`, `clear` or `style`. False when nothing changed. */
+  format: (command: TextCommand) => boolean;
+  /** Typed over what is selected, from the clipboard's words. */
+  insert: (text: string) => void;
+  /** The keyboard back in the field, its words selected as they were. */
+  focus: () => void;
 }
 
 /** A place on the sheet: a block, or where a text can begin beside what is none. */

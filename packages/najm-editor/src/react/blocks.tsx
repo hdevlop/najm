@@ -1,12 +1,13 @@
 import { memo, useMemo, useState, type CSSProperties } from 'react';
 import { resolveAsset, type EditorHost } from '../document/host';
-import type { CellFormat, CellMerge, CellPicture, ImageBlock, TableBlock, TextBlock } from '../document/model';
+import type { CellFormat, CellMerge, CellPicture, EditorDocument, ImageBlock, TableBlock, TextBlock } from '../document/model';
 import type { Paster } from './clipboard/paste';
 import type { EditorMessages } from './messages';
 import { fieldId, fieldPlace, type EditorSession } from './session';
 import type { Shift } from './measure';
 import { TextContent, type ContentOptions, type Turn } from './TextContent';
 import { TextField } from './TextField';
+import { cellSides } from '../text/lines';
 
 /** How a picture is named, and what is said in place of one that cannot be shown. Keep the same object from one draw to the next. */
 export type PictureWords = Pick<EditorMessages, 'picture' | 'pictureMissing'>;
@@ -20,15 +21,22 @@ function Picture({ src, host, words, style, index }: { src: string; host: Editor
 }
 
 /** A picture where it stands: at its share of the writing width, never taller than a page, its cut sides outside its frame. */
-export const ImageView = memo(function ImageView({ block: { id, src, width, ratio, align, wrap, crop }, host, words, shift }: { block: ImageBlock; host: EditorHost; words: PictureWords; shift?: Shift }) {
+export const ImageView = memo(function ImageView({ block: { id, src, width, ratio, align, wrap, crop, inset, over, border }, host, words, shift, push = shift?.push }: { block: ImageBlock; host: EditorHost; words: PictureWords; shift?: Shift; push?: number }) {
   const { left, top, right, bottom } = crop ?? { left: 0, top: 0, right: 0, bottom: 0 };
   const [across, down] = [100 - left - right, 100 - top - bottom];
+  // Half over the picture's edge, as Word draws it, and above it: the picture goes under its line (`isolation`, and its own `zIndex`).
+  const line: CSSProperties = border ? { isolation: 'isolate', outline: `${border.width}pt solid #${border.color}`, outlineOffset: `${-border.width / 2}pt`, ...(border.shadow ? { boxShadow: `2pt 2pt 4pt ${border.width / 2}pt rgb(0 0 0 / .43)` } : {}) } : {};
   const wide = `min(${width}%, var(--ne-picture-height, 9999in) * ${ratio})`;
+  const frame = (style: CSSProperties) => (
+    <span className="ne-frame" style={{ aspectRatio: ratio, ...line, ...style }}>
+      <Picture src={src} host={host} words={words} style={{ width: `${10_000 / across}%`, height: `${10_000 / down}%`, left: `${(-100 * left) / across}%`, top: `${(-100 * top) / down}%`, ...(border ? { zIndex: -1 } : {}) }} />
+    </span>
+  );
+  const start = inset ? `${Math.max(0, Math.min(100 - width, inset.left))}%` : undefined;
+  if (over && inset) return <div className="ne-image" data-block={id} data-over={over} style={{ marginTop: push }}>{frame({ width: wide, left: start, top: `${inset.top}mm` })}</div>;
   return (
-    <div className="ne-image" data-block={id} data-wrap={wrap && align} style={{ ...(wrap ? { width: wide } : { textAlign: align }), marginTop: shift?.push }}>
-      <span className="ne-frame" style={{ width: wrap ? '100%' : wide, aspectRatio: ratio }}>
-        <Picture src={src} host={host} words={words} style={{ width: `${10_000 / across}%`, height: `${10_000 / down}%`, left: `${(-100 * left) / across}%`, top: `${(-100 * top) / down}%` }} />
-      </span>
+    <div className="ne-image" data-block={id} data-wrap={wrap && align} style={{ ...(wrap ? { width: wide } : inset !== undefined ? { textAlign: 'left', paddingTop: `${inset.top}mm` } : { textAlign: align }), marginTop: push }}>
+      {frame({ width: wrap ? '100%' : wide, ...(wrap ? {} : { marginLeft: start }) })}
     </div>
   );
 });
@@ -44,6 +52,9 @@ function CellPictures({ pictures, align, host, words }: { pictures: readonly Own
 }
 
 /** What a table needs to be written in. Keep the same object from one draw to the next. */
+/** Whether a table is placed as Word's is: the whole document then has Word's own spacing, on every page of it. */
+export const packed = ({ blocks }: EditorDocument) => blocks.some((block) => block.kind === 'table' && block.placement) ? '' : undefined;
+
 export interface TableEditing { session: EditorSession; paster: Paster; ready: boolean; cell: string }
 
 /** A cell's words as a place to write: the same text as long as they are the same. */
@@ -61,6 +72,8 @@ type RowProps = {
   covered: string;
   merges: readonly CellMerge[]; shading: NonNullable<TableBlock['shading']>; formats: readonly CellFormat[]; pictures: readonly CellPicture[];
   host: EditorHost; words: PictureWords; options: ContentOptions; editing?: TableEditing;
+  /** For each column, how its cell is drawn, when the table says so. */
+  looks?: readonly (CSSProperties | undefined)[];
   /** For each column, the pages that turn under the joined cell that begins there: a row more each, on the sheet alone. */
   stretched?: readonly number[];
   /** The cell the selection was just put in, and when. */
@@ -68,7 +81,7 @@ type RowProps = {
 };
 const sameItems = (a: unknown, b: unknown) => Object.is(a, b) || (Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((item, index) => item === b[index]));
 /** A row is drawn again when something of its own changed, not for every letter typed in the table. */
-const Row = memo(function Row({ id, row, cells, align, header, height, covered, merges, shading, formats, pictures, host, words, options, editing, placedIn, placed, stretched }: RowProps) {
+const Row = memo(function Row({ id, row, cells, align, header, height, covered, merges, shading, formats, pictures, host, words, options, editing, placedIn, placed, stretched, looks }: RowProps) {
   const hidden = new Set(covered ? covered.split(' ').map(Number) : []);
   return (
     <tr style={height ? { height: `${height}mm` } : undefined}>
@@ -81,7 +94,7 @@ const Row = memo(function Row({ id, row, cells, align, header, height, covered, 
         const own = pictures.filter(here).map((picture, index) => ({ picture, index }));
         const Cell = header ? 'th' : 'td';
         return (
-          <Cell key={column} data-cell={`${row}:${column}`} rowSpan={merge && merge.rows + (stretched?.[column] ?? 0)} data-rows={merge?.rows} colSpan={merge?.columns} scope={header ? 'col' : undefined} style={{ textAlign: align[column], backgroundColor: color && `#${color}` }}>
+          <Cell key={column} data-cell={`${row}:${column}`} rowSpan={merge && merge.rows + (stretched?.[column] ?? 0)} data-rows={merge?.rows} colSpan={merge?.columns} scope={header ? 'col' : undefined} style={{ textAlign: align[column], backgroundColor: color && `#${color}`, ...looks?.[column] }}>
             <CellPictures pictures={own.filter(({ picture }) => !picture.below)} align={align[column]} host={host} words={words} />
             {editing ? <CellField id={id} row={row} column={column} words={text} bare={!text && own.length > 0} format={format} editing={editing} options={options} placed={placedIn === column ? placed : 0} />
               : (text || !own.length) && <TextContent content={{ paragraphs: text.split('\n'), runs: format?.runs, layout: format?.layout }} fonts={options.fonts} math={options.math} marks={options.marks} />}
@@ -92,6 +105,21 @@ const Row = memo(function Row({ id, row, cells, align, header, height, covered, 
     </tr>
   );
 }, (a, b) => (Object.keys(b) as (keyof RowProps)[]).every((name) => sameItems(a[name], b[name])));
+
+const LINE_CSS = { top: 'borderBlockStart', end: 'borderInlineEnd', bottom: 'borderBlockEnd', start: 'borderInlineStart' } as const;
+/** How each cell is drawn: its lines when the table or a cell says them, and where its words stand. Kept from one letter typed to the next. */
+function cellStyles(block: TableBlock): (CSSProperties | undefined)[][] | undefined {
+  if (!block.look && !block.cellLooks) return undefined;
+  const lined = isLined(block);
+  const own = new Map(block.cellLooks?.map((item) => [`${item.row}:${item.column}`, item.vertical]));
+  return block.rows.map((cells, row) => cells.map((_, column) => {
+    const vertical = own.get(`${row}:${column}`);
+    if (!lined && !vertical) return undefined;
+    const lines = lined ? Object.entries(cellSides(block, { row, column })).map(([side, line]) => [LINE_CSS[side as keyof typeof LINE_CSS], line ? `${line.width}pt solid #${line.color}` : 'none']) : [];
+    return { ...Object.fromEntries(lines), ...(vertical ? { verticalAlign: vertical } : {}) } as CSSProperties;
+  }));
+}
+const isLined = ({ look, cellLooks }: TableBlock) => Boolean(look?.outside || look?.inside || cellLooks?.some((item) => item.lines));
 
 function byRow<T extends { row: number }>(items: readonly T[] | undefined, rows: number): T[][] {
   const lists: T[][] = Array.from({ length: rows }, () => []);
@@ -112,6 +140,11 @@ export const TableView = memo(function TableView({ block, host, words, options, 
   for (const { row, column, rows: tall, columns: wide } of block.merges ?? []) {
     for (let down = 0; down < tall; down++) for (let across = 0; across < wide; across++) if (down || across) covered[row + down].push(column + across);
   }
+  const { look, cellLooks, placement } = block;
+  // What a letter typed does not change: its rows are not drawn again for it.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const looks = useMemo(() => cellStyles(block), [look, cellLooks, placement, block.borders, block.merges, rows.length, align.length]);
+  const { padding } = look ?? {};
   const at = placedIn === undefined ? undefined : fieldPlace(placedIn).cell;
   const turns: readonly Turn[] = shift?.turns ?? [];
   const crossed = (row: number) => {
@@ -122,11 +155,18 @@ export const TableView = memo(function TableView({ block, host, words, options, 
   };
   const line = (cells: readonly string[], row: number) => (
     <Row key={row} id={id} row={row} cells={cells} align={align} header={header && row === 0} height={heights?.[row] ?? null} covered={covered[row].join(' ')} merges={merges[row]} shading={shading[row]}
-      formats={formats[row]} pictures={pictures[row]} host={host} words={words} options={options} editing={editing} placedIn={at?.row === row ? at.column : -1} placed={at?.row === row ? placed : 0} stretched={crossed(row)} />
+      formats={formats[row]} pictures={pictures[row]} host={host} words={words} options={options} editing={editing} placedIn={at?.row === row ? at.column : -1} placed={at?.row === row ? placed : 0} stretched={crossed(row)} looks={looks?.[row]} />
   );
   return (
-    <div className="ne-table" data-block={id} style={{ ['--ne-columns' as string]: align.length, ...(shift?.push === undefined ? {} : { marginTop: shift.push }) }}>
-      <table data-borders={borders}>
+    <div className="ne-table" data-block={id} data-placed={block.placement ? '' : undefined} data-boxes={block.placement?.boxes} data-look={look ? '' : undefined}
+      style={{ ['--ne-columns' as string]: align.length, ...(block.placement && {
+        width: `${block.placement.width}%`, marginLeft: `${block.placement.left}%`, marginRight: 'auto',
+        '--ne-pad': `${block.placement.padding}mm`, '--ne-rule': block.placement.color ? '#' + block.placement.color : '#222',
+        '--ne-valign': block.placement.middle ? 'middle' : 'top',
+      }), ...(look && {
+        ...(padding && { '--ne-cell-block': `${padding.top}mm ${padding.bottom}mm`, '--ne-cell-inline': `${padding.start}mm ${padding.end}mm` }), '--ne-valign': look.vertical ?? (block.placement?.middle ? 'middle' : 'top'),
+      }), ...(shift?.push === undefined ? {} : { marginTop: shift.push }) }}>
+      <table data-borders={borders} data-lined={isLined(block) ? '' : undefined}>
         <colgroup>{align.map((_, column) => <col key={column} style={{ width: `${widths?.[column] ?? 100 / align.length}%` }} />)}</colgroup>
         {header && <thead>{line(rows[0], 0)}</thead>}
         {/* One flat list: a row stays itself, and the keyboard in it, when a page comes to turn before it. */}

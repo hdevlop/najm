@@ -37,7 +37,12 @@ describe('the mathematics in a text', () => {
   });
 
   it('leaves dates, years, units, names and blanks alone', () => {
-    for (const text of ['le 2021/06/12', '2025 - 2026', '12 - 5', '90 km/h et m/s', '1/ 345', 'fichier_2, nom_de, ____ et ____(a)']) expect(kinds(text)).toEqual([]);
+    for (const text of ['le 2021/06/12', 'Année scolaire :2026/2027', '2024/2023', '2025 - 2026', '12 - 5', '90 km/h et m/s', '1/ 345', 'fichier_2, nom_de, ____ et ____(a)']) expect(kinds(text)).toEqual([]);
+  });
+
+  it('leaves a school year alone wherever words say it is one, and not a calculation with two such numbers', () => {
+    for (const text of ['Année scolaire 2026/2027 – CE2', 'الموسم الدراسي 2026/2027 القسم 6', 'السَّنة الدراسية (2026/2027)']) expect(kinds(text)).toEqual([]);
+    for (const text of ['2027/2026 + 1', 'السنة الدراسية 2027/2026 + 1', 'Calcule 2027/2026 puis']) expect(kinds(text)).toEqual([['fraction', '2027/2026']]);
   });
 
   it('gives one structure inside another', () => {

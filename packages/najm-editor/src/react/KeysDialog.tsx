@@ -6,7 +6,7 @@ export function keysOf(m: EditorMessages, { find, print, writing }: { find: bool
   return [
     ...(writing ? [['Ctrl+Z', m.undo], ['Ctrl+Y', m.redo], ['Ctrl+B', m.bold], ['Ctrl+I', m.italic], ['Ctrl+U', m.underline], ['Ctrl+=', m.subscript], ['Ctrl+Shift+=', m.superscript],
       ['Ctrl+]', m.larger], ['Ctrl+[', m.smaller], ['Ctrl+Space', m.clearFormat], ['Ctrl+M', m.indent], ['Ctrl+Shift+M', m.outdent],
-      ['Ctrl+Enter', m.pageBreak], ['Ctrl+X', m.cut]] as [string, string][] : []),
+      ['Tab', m.tabInsert], ['Ctrl+Enter', m.pageBreak], ['Ctrl+X', m.cut]] as [string, string][] : []),
     ['Ctrl+C', m.copy],
     ...(writing ? [['Ctrl+V', m.paste], ['Ctrl+Shift+V', m.pasteText], ['Alt+↑ / Alt+↓', `${m.moveUp} / ${m.moveDown}`]] as [string, string][] : []),
     ['Ctrl+A', m.selectAll],

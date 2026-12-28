@@ -1,7 +1,8 @@
 import { RTL_LETTER } from '../document/direction';
-import type { ImageCrop, TextRun } from '../document/model';
+import type { ImageCrop, PictureBorder, TextRun } from '../document/model';
 import { leftToRight, mathExpressions } from '../math/expressions';
 import { mathTokens, type MathPart, type MathToken } from '../math/tokens';
+import { schoolYears } from '../math/years';
 import { SIZE_STYLES } from './styles';
 import { xmlText } from './xml';
 
@@ -20,6 +21,11 @@ export type PictureRun = {
   picture: number; width: number; height: number; crop?: ImageCrop;
   /** The side the words run beside it from. */
   wrap?: 'left' | 'right';
+  /** The side it stands at, at the foot of its page. */
+  foot?: 'left' | 'center' | 'right';
+  /** Over the words, or behind them: from the writing's side and from its paragraph's top, in millimetres. */
+  over?: { layer: 'front' | 'behind'; x: number; y: number };
+  border?: PictureBorder;
 };
 export type Run =
   | ({ text: string } & RunStyle)
@@ -75,12 +81,14 @@ export function mergedRuns(runs: readonly Run[]): Run[] {
  * marked right to left as such, its Latin words included: « مرحبا ABC » in a
  * paragraph from the left would show ABC first. As a browser does, spaces and
  * signs go with the words on both sides when these agree, else with the
- * paragraph; a number with the word before it.
+ * paragraph; a number with the word before it. Word turns the two years of a
+ * right-to-left run round, « 2027/2026 »: a school year is written apart.
  */
 export function directedRuns(runs: readonly Run[], rtl: boolean): Run[] {
-  if (!runs.some((item) => 'text' in item && item.rtl && Array.from(item.text).some((character) => /\p{L}/u.test(character) && !RTL_LETTER.test(character)))) return [...runs];
   // Anything but words (an equation, a picture) stands as one sign.
   const characters = runs.flatMap((item) => ('text' in item ? item.text.split('') : ['\ufffc']));
+  const years = runs.some((item) => 'text' in item && item.rtl) ? schoolYears(characters.join('')) : [];
+  if (!years.length && !runs.some((item) => 'text' in item && item.rtl && Array.from(item.text).some((character) => /\p{L}/u.test(character) && !RTL_LETTER.test(character)))) return [...runs];
   const base = rtl ? 'R' : 'L';
   const sides: ('R' | 'L' | null)[] = [];
   let strong: 'R' | 'L' = base;
@@ -102,6 +110,7 @@ export function directedRuns(runs: readonly Run[], rtl: boolean): Run[] {
     sides.fill(before === (sides[end] ?? base) ? before : base, at, end);
     at = end;
   }
+  for (const { start, end } of years) sides.fill('L', start, end);
   let from = 0;
   return runs.flatMap((item): Run[] => {
     if (!('text' in item)) { from += 1; return [item]; }

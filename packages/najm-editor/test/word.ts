@@ -1,3 +1,4 @@
+import { cellSides, describeLook } from '../src/text/lines';
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { importDocx, type ImportOptions } from '../src/docx';
 import { naturalWay } from '../src/document/direction';
@@ -109,6 +110,16 @@ function plainText(block: TextBlock, document: EditorDocument, cell?: { align: s
 }
 const near = (value: number) => Math.round(value * 5) / 5;
 /** A document as it looks: what is said twice, or says nothing, is not in it; texts that follow one another are one. */
+/** A table's lines as the page shows them, said one way; the room its cells give their words, and where these stand. */
+function drawnOf(table: TableBlock) {
+  const covered = (row: number, column: number) => table.merges?.some((merge) => row >= merge.row && row < merge.row + merge.rows && column >= merge.column && column < merge.column + merge.columns && (row > merge.row || column > merge.column));
+  const cells = table.rows.flatMap((cellsOf, row) => cellsOf.flatMap((_, column) => (covered(row, column) ? [] : [{
+    row, column, rows: 1, columns: 1, ...table.merges?.find((merge) => merge.row === row && merge.column === column), lines: cellSides(table, { row, column }),
+    vertical: table.cellLooks?.find((item) => item.row === row && item.column === column)?.vertical ?? table.look?.vertical ?? 'top' as const,
+  }])));
+  return { ...describeLook(cells, table.rows.length, table.align.length), padding: Object.values({ top: 1.5, end: 1.5, bottom: 1.5, start: 1.5, ...table.look?.padding }).map(near) };
+}
+
 export function lookOf(document: EditorDocument) {
   const blocks: unknown[] = [];
   let texts: unknown[] | null = null;
@@ -122,7 +133,7 @@ export function lookOf(document: EditorDocument) {
       blocks.push({
         cells: cells.map((row, at) => row.map((cell, column) => (covered(at, column) || (!block.rows[at][column] && block.pictures?.some((picture) => picture.row === at && picture.column === column)) ? null : cell))), header: block.header, borders: block.borders ?? 'all', merges: block.merges ?? [],
         widths: (block.widths ?? block.align.map(() => 100 / block.align.length)).map(near), heights: block.heights ?? block.rows.map(() => null),
-        shading: (block.shading ?? []).filter((item) => !(block.header && item.row === 0 && item.color === 'f1f5f9')),
+        shading: (block.shading ?? []).filter((item) => !(block.header && !block.look && item.row === 0 && item.color === 'f1f5f9')), drawn: drawnOf(block),
         pictures: [...(block.pictures ?? [])].sort((a, b) => a.row - b.row || a.column - b.column || Number(a.below ?? false) - Number(b.below ?? false)).map(({ width, ratio, align, below, ...picture }) => ({ ...picture, below: Boolean(below && block.rows[picture.row][picture.column]), width: near(width), ratio: near(ratio), align: align ?? block.align[picture.column] })),
       });
     } else if (block.kind === 'image') { const { id: _id, ratio, width, ...image } = block; blocks.push({ ...image, ratio: near(ratio), width: near(width) }); } else blocks.push(block);
@@ -184,11 +195,19 @@ export function anyDocument(seed: number, src: { png: string; jpeg: string }): E
       ...(maybe() ? { shading: [{ row: rows - 1, column: 0, color: one(['fff2cc', '1f2937']) }] } : {}), ...(maybe(0.4) ? { pictures: [{ row: 0, column: 0, src: src.png, width: 12, ratio: 2, ...(maybe() ? { align: 'center' as const } : {}) }] } : {}),
     };
   };
+  /** A look for one table in three, by its own chance: the documents made before it are the same. */
+  const looks = chance(seed + 7_919);
+  const drawn = (block: TableBlock): TableBlock => {
+    if (!looks.maybe()) return block;
+    const line = () => ({ width: looks.one([0.5, 1, 1.5, 3]), color: looks.one(['000000', '8ea9c1']) });
+    const first = { row: 0, column: 0, lines: { [looks.one(['top', 'end', 'bottom', 'start'] as const)]: looks.maybe() ? null : line() }, ...(looks.maybe() ? { vertical: 'bottom' as const } : {}) };
+    return { ...block, look: { outside: line(), inside: line(), padding: { top: 0.2, end: 2, bottom: 0.4, start: 1 }, ...(looks.maybe() ? { vertical: 'middle' as const } : {}) }, ...(looks.maybe() ? { cellLooks: [first] } : {}) };
+  };
   const blocks: Block[] = [];
   for (let count = 1 + below(7); count--;) {
     const kind = below(6);
     if (kind < 3) blocks.push({ id: id(), kind: 'text', ...text(false) });
-    else if (kind < 5) blocks.push(table());
+    else if (kind < 5) blocks.push(drawn(table()));
     else {
       const crop = maybe() ? { crop: { left: 10, top: 0, right: 15, bottom: 20 } } : {};
       blocks.push({ id: id(), kind: 'image', src: maybe(0.5) ? src.png : src.jpeg, width: 20 + below(30), ratio: one([0.8, 2]), align: one(['left', 'center', 'right'] as const), ...crop });
@@ -200,6 +219,15 @@ export function anyDocument(seed: number, src: { png: string; jpeg: string }): E
         blocks.push({ id: id(), kind: 'text', ...words, ...(words.layout ? { layout: words.layout.map(({ pageBreak, ...layout }) => ({ ...layout, ...(pageBreak && layout.index ? { pageBreak } : {}) })) } : {}) });
       }
     }
+  }
+  // Pictures over the words, or a table, by a chance of their own as well.
+  const above = chance(seed + 104_729);
+  for (let index = blocks.length - 1; index >= 0; index--) {
+    const before = blocks[index - 1];
+    if (blocks[index].kind === 'image' || (before?.kind === 'image' && before.wrap) || !above.maybe(0.15)) continue;
+    blocks.splice(index, 0, ...Array.from({ length: 1 + above.below(2) }, (): Block => ({
+      id: id(), kind: 'image', src: src.png, width: 20, ratio: 2, align: 'left', inset: { left: above.one([0, 12.5, 80]), top: above.one([-3.5, 0, 14.2]) }, over: above.one(['front', 'behind'] as const),
+    })));
   }
   return {
     schemaVersion: 1, language,

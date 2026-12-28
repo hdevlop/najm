@@ -1,5 +1,192 @@
 # Changelog
 
+## 0.5.7 - 2026-12-28
+
+- **A picture over the words.** `over` on a picture: `'front'` or `'behind'`
+  the words after it, taking no room of its own. `inset` says where, its `top`
+  then counted from the top of those words, and below zero over what is before
+  them. Its tools have it beside « Text beside the picture ». A press where
+  nothing of it is seen writes in the words under it. It is on the page of the
+  first line it stands over, in print as on the sheet, and a copy to Word has
+  it there again.
+- **Lines, arrows and shapes of Word files come where they were drawn**, over
+  their paragraph's words or behind them, with the blank lines left for them.
+  One the editor has a tool for can be changed there; others, and groups of
+  them, are pictures drawn as they were. Shapes that hold words are read as
+  before.
+- **An upright line is as thin and as long as it was drawn**, with clear room
+  beside it where a picture has to be wider.
+- A speech bubble's tail is drawn under it, as in Word.
+- A document that uses none of these has the same pages as before.
+
+## 0.5.6 - 2026-12-27
+
+- **A page is as tall on paper as it was measured.** With a table placed as in
+  Word on one page, the other pages had spaces between their blocks that were
+  not counted: a full one, such as a page with a picture at its foot, was
+  printed on two sheets.
+- **A table drawn as its Word file draws it.** `look` is how thick and in what
+  colour its lines are, around it and between its cells, the room its cells
+  give their words, and where these stand in their cell's height; `cellLooks`
+  is what one cell has of its own: a line at a side, none there, or its words
+  at the middle or the bottom. They are read from Word files and written to
+  them, printed, and follow their cells when rows and columns change. A table
+  with a look has no grey behind its header but the one its file gives.
+- `cellSides` says which line is at each side of a cell, for an application
+  that writes tables itself; `describeLook` says lines given cell by cell as a
+  table does (with `joinedLines`, `linesAt` and `turnedLines`).
+- A table that says nothing of its look is drawn as before.
+
+## 0.5.5 - 2026-12-27
+
+- **A picture at the foot of its page.** `foot` on a picture: it stands at the
+  bottom of the writing, whatever room its page has left, and what follows it
+  there goes with it. Its tools have it beside « Text beside the picture ». A
+  Word picture kept at the bottom of its page comes so when nothing is written
+  after it, and goes back to Word at the bottom of the margins.
+- **A frame around a picture.** `border` is a line of a width in points and a
+  colour, half of it over the picture's edge as in Word, with a soft `shadow`
+  if it says so. It is read from Word files and written to them, printed, and
+  put or taken away with one button.
+- A document that uses neither has the same pages as before.
+
+## 0.5.4 - 2026-12-27
+
+- **A paragraph kept with the next.** `keepNext`, Word's « Keep with next »: an
+  instruction is never the last thing of a page, away from the drawing, the
+  table or the words it is about. Several one after another go to a page with
+  what follows the last; more than a page holds are cut all the same. It is
+  ticked in the paragraph's dialog, and read from Word files and written to
+  them. A document that says nothing of it has the same pages as before.
+- **A school year in an Arabic Word file is read as Word shows it.** Word turns
+  « 2027/2026 » round in a right-to-left run and shows « 2026/2027 »; it was read
+  as stored, in the words, in tables and in the page's header. Where the two
+  numbers can only be a school year, alone or after words that say so, they are
+  read the way Word shows them. « 2027/2026 + 1 » stays as written.
+- **It is written so that Word does not turn it round,** in a run of its own.
+- **A school year in a sentence is no longer drawn as a fraction** when words
+  before it say it is one: « Année scolaire 2026/2027 – CE2 ».
+- **A list's number is bold when the first words of its item are,** as in Word.
+
+## 0.5.3 - 2026-12-26
+
+- **A list's number or bullet is as large as the first words of its item,** and
+  in their font, on the page, in print and in the Word file. It stayed at the
+  document's usual size beside words set larger. Its room is the same as before,
+  so no word and no page moves.
+
+## 0.5.2 - 2026-12-26
+
+- **A host's tools in named groups.** An `ExtensionTool` may say its `group`:
+  the tab of a block of the host's was one group of all its tools, cut in two
+  rows wherever the half fell. Its groups now come in the order they are named,
+  two tools to a column, in line, and fold from the last where there is no room.
+- **Shorter names:** `caption` is what is written beside a tool's icon, `null`
+  for the icon alone. The whole name is still said, and in the tooltip.
+- **A number to set:** `number` makes a tool a step less, the number, typed as
+  well, and a step more, in place of two buttons that do not say what it is.
+  `run` has a third argument, the one asked for. A host that gives none of
+  these three sees no change.
+- A tab with other tools for another block is measured again: its groups are put
+  away, or back, for the tools it has now, and a phone's row holds as many as fit.
+- Where the tabs have no room for all their names, the one chosen is in sight.
+
+## 0.5.1 - 2026-12-24
+
+- **A drawn shape is held as in Word.** Its frame is as large as the shape, not
+  as its line, with a grip on each side and corner: a side goes alone, Shift
+  keeps the proportions, and the side across from it stays. A grip over it
+  turns it, held at each quarter; a line has its two ends.
+- **It goes where it is put:** drawn where the pointer drew it, then carried by
+  itself to any place across the page, or down the blank under the last
+  words. Close to a side or to the middle it goes there. Between paragraphs, a
+  line shows where, as before. It is still in the flow, never over the words.
+- `ImageBlock.inset` is where a picture stands freely, its `top` up to 1000 mm
+  (10 before). `move` and `insertImage` take `inset`, `insertImage` a place
+  (`to`), and a picture's `replace` its `width` and `inset`, in one step.
+- An aligned or wrapped picture no longer keeps the place it had from Word, a
+  right-to-left document counts it from the left too, and Word files keep it.
+- A shape changed in its dialog keeps its scale when it is turned.
+- A picture selected is framed itself, its colours as they are.
+
+## 0.5.0 - 2026-12-24
+
+- Word imports retain simple straight connectors as editable lines, a running
+  header table with its embedded pictures, and page borders. Positioned grids
+  preserve their width and indentation. Matching answer columns stay aligned.
+- Imported labels and speech bubbles remain editable in table cells. The
+  browser retains validated drawing settings when it prepares uncropped PNGs.
+- Consecutive school years on their own or after a colon stay on one line.
+
+- Insert now includes a gallery of 39 shapes and a text box tool. Click or
+  drag to add drawings, lock the tool to repeat them, and use Shape Format
+  to edit text, colours, outline, opacity and rotation.
+- Drawings use PNG image blocks and retain their settings through the built-in
+  DOCX export and import. Word displays them as pictures.
+- The `insertImage` command accepts an optional block alignment. A `picture`
+  change can replace the source and ratio in a single undo step.
+
+Tab stops on the ruler, and a paragraph's indents typed in centimetres (W5 of
+the editor plan). Documents are as in 0.4: both were already kept, drawn and
+printed.
+
+- **Placed, moved and taken away on the ruler**, as in Word. A button where the
+  two rulers meet goes through the five kinds: left, centred, right, decimal
+  and bar. A press on the ruler places one, a stop dragged moves, and one let
+  go of off the ruler is gone. The place is said in centimetres on the way, by
+  millimetres or by tenths with Alt; Escape gives it up.
+- **On every paragraph selected,** each keeping its other stops; one that only
+  some of them have is drawn faint. Each change is one step to undo.
+- **In the paragraph's direction:** an Arabic line's stops are counted from its
+  right, and left and right are named as the sheet's.
+- **A command for it:** `{ tabStop: { from?, to? } }`, a `TextCommand`: `to`
+  places a stop, `from` takes away the one there, both move it. A host's block
+  that handles `format` may be given it.
+- **The Tab key types a tab** in a text, where it left the editor before. Over
+  several paragraphs it moves them a step in. Shift+Tab still leaves the text,
+  and in a table Tab goes to the next cell as it did.
+- **Indents in centimetres:** the paragraph's dialog, where its spacing was,
+  takes left and right, and a first line or hanging indent by any length, as
+  Word's says them. What would leave less than a centimetre to write, or go
+  past the sheet's edge, is refused and said. « Paragraph options… » opens it
+  from Layout, and on a phone from the paragraph's tools.
+- **A preview in it:** the paragraph's own words, drawn as on the page, as each
+  number is typed. Nothing in the document changes before Apply, one step to undo.
+- **Several paragraphs keep what is not typed.** The dialog gave all of them the
+  first one's spacing; now a field they do not share is empty, and only a field
+  changed is set.
+- **A command for it:** the `paragraph` command may say `indents: { outer?,
+  firstLine? }`, worked out on each paragraph from its own.
+- The dialog is now named « Paragraph » (`messages.paragraph`).
+- The ruler follows the current paragraph's direction. Moving a shared tab stop
+  keeps each paragraph's alignment and leader. Tab indents a selection spanning
+  multiple text blocks in one undo step.
+- The paragraph dialog accepts Arabic and Eastern Arabic digits and the Arabic
+  decimal separator. It checks each paragraph's own indents and the usable
+  width of every selected cell, including padding and borders.
+
+## 0.4.1 - 2026-12-24
+
+Documents are as in 0.4: nothing new to keep, and what a host passed before
+works as it did.
+
+- **The ribbon on a host's own words** (`words`, on `NDocumentEditor`): while
+  the user types in a field of one of your blocks, hand its words' look and
+  what formats them, and the same tools act on them: font, size, bold, colour,
+  highlight, line through, sub and superscript, the painter, the clipboard.
+  What is a paragraph's (lists, alignment, indents, spacing) waits.
+
+## 0.4.0 - 2026-12-22
+
+Documents are as in 0.3: nothing new to keep, and what a host passed before
+works as it did.
+
+- **A host's mark of a paragraph** (`paragraphMark`, on `NDocumentEditor` and
+  `NDocumentPages`): what a host noted on a paragraph (`annotations`), such as
+  an exercise's points, drawn at the end of its first line. The words leave it
+  room, the same where they are typed, measured, previewed and printed. It is
+  no part of them: not selected, copied, searched or written in a Word file.
+
 ## 0.3.0 - 2026-12-22
 
 The editor's own word processor: a writing screen that opens straight into

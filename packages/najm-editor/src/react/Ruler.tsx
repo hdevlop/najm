@@ -1,6 +1,7 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
-import { pageGeometry, type DocumentPage, type PageMargins, type ParagraphIndents } from '../document/model';
-import { draggedIndents, markerPlaces, sameIndents, type IndentMarker } from './indentDrag';
+import { TAB_KINDS, pageGeometry, type DocumentPage, type PageMargins, type ParagraphIndents, type TabKind, type TabStop } from '../document/model';
+import { MM_PT, draggedIndents, markerPlaces, sameIndents, type IndentMarker } from './indentDrag';
+import { OFF_RULER, PULLED, nextKind, sameStop, stopAt, type RulerStop } from './tabDrag';
 import { PX_MM } from '../page/sheet';
 import type { EditorMessages } from './messages';
 
@@ -113,6 +114,23 @@ export type RulerIndents = { indents: ParagraphIndents; rightToLeft: boolean; ch
 type IndentDrag = { marker: IndentMarker; pointer: number; from: number; was: ParagraphIndents; now: ParagraphIndents; origin: number };
 const MARKERS: readonly IndentMarker[] = ['first', 'hanging', 'both', 'end'];
 
+/** The tab stops of the paragraphs selected, the kind a press on the ruler places, and what to do with one placed, moved or taken off (one change). */
+export type RulerTabs = { stops: readonly RulerStop[]; kind: TabKind; change: (change: { from?: number; to?: TabStop }) => void };
+/** A stop held: by which pointer, from where, as it was (none: a new one) and as it is now, pulled yet or not, over the ruler or off it. */
+type StopDrag = { pointer: number; from: number; was?: TabStop; now: TabStop; pulled: boolean; off: boolean; origin: number };
+
+/** Each kind of stop as Word draws it, for a line written from the left; mirrored for one from the right. */
+const STOP_PATHS: Record<TabKind, string> = { start: 'M5 1v7h4', center: 'M5 1v7M1 8h8', end: 'M5 1v7H1', decimal: 'M5 1v7M1 8h8M8 4.5h.01', bar: 'M5 0v10' };
+const StopIcon = ({ kind, backwards }: { kind: TabKind; backwards: boolean }) => (
+  <svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="square" aria-hidden="true" style={backwards ? { transform: 'scaleX(-1)' } : undefined}><path d={STOP_PATHS[kind]} /></svg>
+);
+/** A stop's name: Word's left and right are the sheet's, `start` and `end` the paragraph's. */
+const stopName = (kind: TabKind, backwards: boolean, m: EditorMessages) => (
+  kind === 'center' ? m.tabCenter : kind === 'decimal' ? m.tabDecimal : kind === 'bar' ? m.tabBar : (kind === 'start') === backwards ? m.tabRight : m.tabLeft
+);
+/** The kind of stop the ruler places, chosen where the rulers meet: each press the next one, as in Word. */
+export type TabSelector = { kind: TabKind; rightToLeft: boolean; choose: (kind: TabKind) => void };
+
 /**
  * The sheet's width as a ruler, as it is shown: its margins in grey, the room
  * to write in white, a mark every five millimetres and a number every
@@ -120,15 +138,18 @@ const MARKERS: readonly IndentMarker[] = ['first', 'hanging', 'both', 'end'];
  * at their edges when `onMargins` is given; the left one is the sheet's left,
  * whatever the language's direction.
  */
-export const Ruler = memo(function Ruler({ page, scale, rightToLeft, locale, messages: m, desk, onMargins, indents }: {
+export const Ruler = memo(function Ruler({ page, scale, rightToLeft, locale, messages: m, desk, onMargins, indents, tabs }: {
   page: DocumentPage; scale: number; rightToLeft: boolean; locale: string; messages: EditorMessages; desk: RefObject<HTMLElement | null>; onMargins?: MarginsChange;
   /** The indents of the paragraph at the caret, drawn as Word's markers and dragged; none, no markers. */
   indents?: RulerIndents;
+  /** The tab stops of the paragraphs selected: a press on the ruler places one, dragged it moves, off the ruler it goes. With `indents` only. */
+  tabs?: RulerTabs;
 }) {
   const ruler = useRef<HTMLDivElement>(null);
   const { width } = pageGeometry(page);
   const { drag, shown: margins, handle, guide } = useMarginDrag(page, scale, onMargins);
   const [moving, movingNow, setMoving] = useHeld<IndentDrag>();
+  const [stop, stopNow, setStop] = useHeld<StopDrag>();
   const [start, end] = rightToLeft ? [margins.right, margins.left] : [margins.left, margins.right];
   const px = (mm: number) => mm * PX_MM * scale;
   const marks = marksOf(start, width);
@@ -174,8 +195,47 @@ export const Ruler = memo(function Ruler({ page, scale, rightToLeft, locale, mes
     },
     onPointerCancel: () => setMoving(null),
   } : {});
+  // A place across the screen, in millimetres from the writing room's start in the paragraph's direction.
+  const placeOf = (x: number, origin: number) => { const mm = (x - origin) / k; return backwards ? width - margins.right - mm : mm - margins.left; };
+  const hold = (event: ReactPointerEvent<HTMLElement>, was?: TabStop) => {
+    if (event.button !== 0 || !tabs || !indents) return;
+    const origin = ruler.current!.getBoundingClientRect().left;
+    const mm = placeOf(event.clientX, origin);
+    // A new one in the writing room only: the margins beside it take none.
+    if (!was && (mm <= 0 || mm > room.width)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    ruler.current!.setPointerCapture?.(event.pointerId);
+    setStop({ pointer: event.pointerId, from: event.clientX, was, now: was ?? { at: stopAt(mm, room.width, event.altKey ? 0.1 : 1), kind: tabs.kind }, pulled: !was, off: false, origin });
+  };
+  const holding = tabs && indents ? {
+    onPointerDown: (event: ReactPointerEvent<HTMLElement>) => hold(event),
+    onPointerMove: (event: ReactPointerEvent<HTMLElement>) => {
+      const held = stopNow.current;
+      if (!held || held.pointer !== event.pointerId) return;
+      const box = ruler.current!.getBoundingClientRect();
+      const off = event.clientY < box.top - OFF_RULER || event.clientY > box.bottom + OFF_RULER;
+      const pulled = held.pulled || Math.abs(event.clientX - held.from) >= PULLED;
+      // From where it was, by as much as the pointer went; a new one is under the pointer.
+      const mm = held.was ? held.was.at * MM_PT + ((event.clientX - held.from) / k) * (backwards ? -1 : 1) : placeOf(event.clientX, held.origin);
+      const now = pulled ? { ...held.now, at: stopAt(mm, room.width, event.altKey ? 0.1 : 1, held.was?.at) } : held.now;
+      if (off !== held.off || pulled !== held.pulled || now.at !== held.now.at) setStop({ ...held, now, pulled, off });
+    },
+    onPointerUp: (event: ReactPointerEvent<HTMLElement>) => {
+      const held = stopNow.current;
+      if (!held || held.pointer !== event.pointerId) return;
+      setStop(null);
+      if (held.off) { if (held.was) tabs.change({ from: held.was.at }); return; }
+      // At the very start no tab stops: none is placed there.
+      if (held.was ? !sameStop(held.was, held.now) : held.now.at > 0) tabs.change({ ...(held.was ? { from: held.was.at } : {}), to: held.now });
+    },
+    onPointerCancel: () => { if (stopNow.current) setStop(null); },
+  } : {};
+  // The stops as drawn: the one held where it is now, gone while it is off the ruler.
+  const stops: readonly (RulerStop & { held?: true })[] = !tabs || !indents ? []
+    : !stop ? tabs.stops : [...tabs.stops.filter(({ at }) => at !== stop.was?.at && at !== stop.now.at), ...(stop.off ? [] : [{ ...stop.now, held: true as const }])];
   return (
-    <div ref={ruler} className="ne-ruler" role="img" aria-label={said} title={said} dir={rightToLeft ? 'rtl' : 'ltr'} style={{ width: px(width) }} data-dragging={drag || moving ? '' : undefined}>
+    <div ref={ruler} className="ne-ruler" role="img" aria-label={said} title={said} dir={rightToLeft ? 'rtl' : 'ltr'} style={{ width: px(width) }} data-dragging={drag || moving || stop ? '' : undefined} {...holding}>
       <span className="ne-ruler-margin" style={{ [side]: 0, width: px(start) }} />
       <span className="ne-ruler-margin" style={{ [rightToLeft ? 'left' : 'right']: 0, width: px(end) }} />
       {marks.map(({ at, number }) => (
@@ -184,12 +244,17 @@ export const Ruler = memo(function Ruler({ page, scale, rightToLeft, locale, mes
       {onMargins && (['left', 'right'] as const).map((of) => (
         <span key={of} className="ne-margin-grip" data-side={of} title={m[LABEL[of]]} style={{ [of]: px(margins[of]) }} {...handle(of, edge(of))} />
       ))}
+      {stops.map(({ held, partly, ...each }) => (
+        <span key={held ? 'held' : each.at} className="ne-stop" data-kind={each.kind} data-held={held ? '' : undefined} data-partly={partly ? '' : undefined} title={stopName(each.kind, backwards, m)}
+          style={{ left: px(fromStart(each.at * MM_PT)) }} onPointerDown={(event) => hold(event, each)}><StopIcon kind={each.kind} backwards={backwards} /></span>
+      ))}
       {indents && MARKERS.map((which) => (
         <span key={which} className="ne-indent" data-marker={which} data-held={moving?.marker === which ? '' : undefined} title={markerName[which]}
           style={{ left: px(markerAt(which)) }} {...marker(which)} />
       ))}
       {drag && guide !== null && <Guide said={marginSaid(drag, locale, m)} across={false} at={guide} desk={desk} />}
       {moving && <Guide said={indentSaid(moving)} across={false} at={moving.origin + markerAt(moving.marker) * k} desk={desk} />}
+      {stop && (stop.pulled || stop.off) && <Guide said={stop.off ? m.tabRemove : `${stopName(stop.now.kind, backwards, m)} ${inCm(stop.now.at * MM_PT, locale)}`} across={false} at={stop.origin + fromStart(stop.now.at * MM_PT) * k} desk={desk} />}
     </div>
   );
 });
@@ -202,13 +267,16 @@ export const Ruler = memo(function Ruler({ page, scale, rightToLeft, locale, mes
  * are scrolled, from where they are drawn. Its top and bottom margins are
  * dragged on any sheet when `onMargins` is given.
  */
-export const VerticalRuler = memo(function VerticalRuler({ page, scale, desk, stamp, locale, messages: m, onMargins }: {
+export const VerticalRuler = memo(function VerticalRuler({ page, scale, desk, stamp, locale, messages: m, onMargins, selector }: {
   page: DocumentPage; scale: number; desk: RefObject<HTMLElement | null>; stamp?: unknown; locale: string; messages: EditorMessages; onMargins?: MarginsChange;
+  /** Where the two rulers meet, the kind of tab stop a press on the other one places; none, no selector. */
+  selector?: TabSelector;
 }) {
   const { height } = pageGeometry(page);
   const { drag, shown: margins, handle, guide } = useMarginDrag(page, scale, onMargins);
   const column = useRef<HTMLDivElement>(null);
   const moving = useRef<HTMLDivElement>(null);
+  const corner = useRef<HTMLButtonElement>(null);
   // Where each sheet stands under the first, as drawn.
   const [tops, setTops] = useState<readonly number[]>([]);
   useLayoutEffect(() => {
@@ -217,8 +285,12 @@ export const VerticalRuler = memo(function VerticalRuler({ page, scale, desk, st
     const edges = () => Array.from(on.querySelectorAll<HTMLElement>('.ne-bands .ne-edge'));
     // The column goes with the first sheet: moved, never drawn again, as the pages scroll.
     const follow = () => {
+      const top = here.getBoundingClientRect().top;
+      // The selector stays level with the other ruler, which may stand still over the pages.
+      const across = on.querySelector<HTMLElement>(':scope > .ne-ruler');
+      if (across && corner.current) corner.current.style.transform = `translateY(${across.getBoundingClientRect().top - top}px)`;
       const [first] = edges();
-      if (first && moving.current) moving.current.style.transform = `translateY(${first.getBoundingClientRect().top - here.getBoundingClientRect().top}px)`;
+      if (first && moving.current) moving.current.style.transform = `translateY(${first.getBoundingClientRect().top - top}px)`;
     };
     const measure = () => {
       const all = edges();
@@ -244,8 +316,12 @@ export const VerticalRuler = memo(function VerticalRuler({ page, scale, desk, st
     return of === 'top' ? box.top : box.bottom;
   };
   return (
-    <div ref={column} className="ne-vruler" role="img" aria-label={said} title={said} data-dragging={drag ? '' : undefined}>
-      <div ref={moving} className="ne-vruler-pages">
+    <div ref={column} className="ne-vruler" data-dragging={drag ? '' : undefined}>
+      {selector && (
+        <button ref={corner} type="button" className="ne-tab-selector" data-kind={selector.kind} aria-label={`${m.tabSelector}, ${stopName(selector.kind, selector.rightToLeft, m)}`} title={stopName(selector.kind, selector.rightToLeft, m)}
+          onMouseDown={(event) => event.preventDefault()} onClick={() => selector.choose(nextKind(selector.kind, TAB_KINDS))}><StopIcon kind={selector.kind} backwards={selector.rightToLeft} /></button>
+      )}
+      <div ref={moving} className="ne-vruler-pages" role="img" aria-label={said} title={said}>
         {tops.map((top, index) => (
           <div key={index} className="ne-vruler-page" style={{ top, height: px(height) }}>
             <span className="ne-ruler-margin" style={{ top: 0, height: px(margins.top) }} />

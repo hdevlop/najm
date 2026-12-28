@@ -6,8 +6,9 @@ import { SCHEMA_VERSION, pageGeometry, type Block, type DocumentPage, type Edito
 import { KEPT_VARIABLE, blockWords, fingerprint, readKept, type DocxExtensions } from './extensions';
 import { BlockWriter, toBlocks, usualLook, type PictureUse, type Ready } from './blocks';
 import { DEFAULT_DOCX_LIMITS, DocxError, excerpt, groupNotices, share, stopIfCancelled, work, type DocxLimits, type DocxNotice, type DocxNoticeKind, type Steps, type WorkOptions } from './common';
-import { DocumentReader, complexScript, isParagraph, type Entry, type GapKind, type Note, type PictureLookup } from './reader';
+import { DocumentReader, complexScript, isParagraph, type Entry, type TableEntry, type GapKind, type Note, type PictureLookup } from './reader';
 import { withTurn, type Turn } from '../document/plain';
+import { themeColors } from './shape';
 import { otherSheet, pageOf, pageSections, sheetOfSection } from './page';
 import { OWN, USUAL, readLists, readStyles, readTheme, type Styles } from './styles';
 import { child, elements, find, onOff, parsePart, type XmlNode } from './xml';
@@ -64,14 +65,14 @@ function relationsOf(root: XmlNode | undefined, from: string) {
 const related = (kind: string) => `${RELATED}/${kind}`;
 
 type ReadFile = {
-  entries: Entry[]; notes: (Note | { kind: DocxNoticeKind; near: string })[]; page: DocumentPage; rtl: boolean; styles: Styles; pictures: PackedPicture[];
+  header?: TableEntry; entries: Entry[]; notes: (Note | { kind: DocxNoticeKind; near: string })[]; page: DocumentPage; rtl: boolean; styles: Styles; pictures: PackedPicture[];
   /** The entries in a control the editor marked, and what the file kept of the editor's, by name. */
   kept: ReadonlyMap<Entry, string>; variables: ReadonlyMap<string, string>;
 };
-type PackedPicture = { file: PackedFile; mediaType: string; turn?: Turn };
+type PackedPicture = { mediaType: string; turn?: Turn } & ({ file: PackedFile } | { drawn: () => Uint8Array });
 
 /** The file read up to its pictures, which are only looked for. */
-function* readFile(bytes: Uint8Array, limits: DocxLimits, host: EditorHost, mark: (kind: GapKind) => string): Steps<ReadFile> {
+function* readFile(bytes: Uint8Array, limits: DocxLimits, host: EditorHost, mark: (kind: GapKind) => string, includeHeader: boolean): Steps<ReadFile> {
   if (bytes.byteLength > limits.fileBytes) throw new DocxError('tooLarge');
   refuseOther(bytes);
   const files = listFiles(bytes, limits);
@@ -93,13 +94,14 @@ function* readFile(bytes: Uint8Array, limits: DocxLimits, host: EditorHost, mark
   const named = (kind: string) => Array.from(relations.values()).find((item) => item.type === related(kind) && !item.external)?.path ?? `${folder}${kind === 'theme' ? 'theme/theme1' : kind}.xml`;
   const body = find(yield* part(main, 0, 0.4), 'w:body');
   if (!body) throw new DocxError('notDocx');
-  const styles = readStyles(yield* part(named('styles'), 0.4), readTheme(yield* part(named('theme'), 0.4)));
+  const theme = yield* part(named('theme'), 0.4);
+  const styles = readStyles(yield* part(named('styles'), 0.4), readTheme(theme));
   const lists = readLists(yield* part(named('numbering'), 0.4));
 
   const pictures: PackedPicture[] = [];
   const known = new Map<string, number | 'pictureFormat' | 'pictureSize' | 'picture'>();
-  const lookup: PictureLookup = (id, turn) => {
-    const found = relations.get(id);
+  const lookup = (local: typeof relations): PictureLookup => (id, turn) => {
+    const found = local.get(id);
     if (!found) return 'picture';
     if (found.external) return 'linkedPicture';
     const key = JSON.stringify([found.path, turn]);
@@ -115,15 +117,41 @@ function* readFile(bytes: Uint8Array, limits: DocxLimits, host: EditorHost, mark
   const sections = pageSections(body);
   const { margins, ...sheet } = sheetOfSection(sections[0]);
   const geometry = pageGeometry({ ...sheet, ...(margins ? { margins } : {}) });
+  const budget = { left: limits.elements * 2 };
+  const shared = { styles, lists, colors: themeColors(theme), sheet: { width: geometry.textWidth, page: geometry.width, left: geometry.margins.left, height: geometry.textHeight, top: geometry.margins.top }, limits: { ...DEFAULT_LIMITS, ...host.limits }, mark, budget };
   const reader = new DocumentReader({
-    styles, lists, pictures: lookup, sheet: { width: geometry.textWidth, page: geometry.width, left: geometry.margins.left }, limits: { ...DEFAULT_LIMITS, ...host.limits }, mark,
-    budget: { left: limits.elements * 2 },
+    shape(drawn) {
+      if (pictures.length >= (host.limits?.pictures ?? DEFAULT_LIMITS.pictures)) throw new DocxError('tooLong');
+      return pictures.push({ drawn, mediaType: 'image/png' }) - 1;
+    },
+    ...shared, pictures: lookup(relations),
   });
   yield* share(reader.read(body, sections), 0.4, 0.9);
 
   const running = new Map<string, XmlNode | undefined>();
   for (const [id, item] of relations) if (!item.external && (item.type === related('header') || item.type === related('footer'))) running.set(id, yield* part(item.path, 0.9));
   const { page, notes } = pageOf(sections, styles, (id) => running.get(id));
+  // A header uses its own relationship namespace, even when both parts have an rId1.
+  let header: TableEntry | undefined;
+  const ref = elements(sections[0]).find(node => node.name === 'w:headerReference' && (node.attrs['w:type'] ?? 'default') === 'default');
+  const id = ref?.attrs['r:id'] ?? '';
+  const source = find(running.get(id), 'w:hdr');
+  const path = relations.get(id)?.path;
+  if (includeHeader && source && path && child(source, 'w:tbl') && !find(source, 'w:fldChar') && !find(source, 'w:fldSimple')) {
+    const split = path.lastIndexOf('/') + 1;
+    const local = relationsOf(yield* part(path.slice(0, split) + '_rels/' + path.slice(split) + '.rels', 0.9), path);
+    const head = new DocumentReader({ ...shared, pictures: lookup(local) });
+    yield* share(head.read(source, []), 0.9, 0.95);
+    const content = head.entries.filter(entry => !isParagraph(entry) || entry.pieces.some(piece => piece.text.trim()));
+    if (content.length === 1 && content[0].type === 'table') {
+      header = content[0];
+      const offset = Number(child(sections[0], 'w:pgMar')?.attrs['w:header']) * 25.4 / 1440;
+      if (offset >= 0 && offset <= 100) page.headerOffset = Math.round(offset * 10) / 10;
+      const warning = notes.findIndex(note => note.kind === 'running' && note.near === page.header);
+      if (warning >= 0) notes.splice(warning, 1);
+      reader.notes.push(...head.notes);
+    }
+  }
   const other = otherSheet(sections);
   const variables = new Map<string, string>();
   for (const item of elements(find(yield* part(named('settings'), 0.95), 'w:docVars'))) {
@@ -131,7 +159,7 @@ function* readFile(bytes: Uint8Array, limits: DocxLimits, host: EditorHost, mark
     if (name?.startsWith(KEPT_VARIABLE) && item.attrs['w:val'] !== undefined) variables.set(name.slice(KEPT_VARIABLE.length), item.attrs['w:val']);
   }
   if (other >= 0) notes.unshift({ kind: 'pageMixed', near: reader.sectionWords[other] ?? '' });
-  return { entries: reader.entries.filter((entry): entry is Entry => entry.type !== 'column'), notes: [...notes, ...reader.notes], page, rtl: onOff(child(sections[0], 'w:bidi')) === true, styles, pictures, kept: reader.kept, variables };
+  return { header, entries: reader.entries.filter((entry): entry is Entry => entry.type !== 'column'), notes: [...notes, ...reader.notes], page, rtl: onOff(child(sections[0], 'w:bidi')) === true, styles, pictures, kept: reader.kept, variables };
 }
 
 /** The language most of its words are in, as the file names it. */
@@ -192,12 +220,13 @@ export async function importDocx(file: Uint8Array | ArrayBuffer, { host = {}, in
   const bytes = file instanceof Uint8Array ? file : new Uint8Array(file);
   const limits: DocxLimits = { ...DEFAULT_DOCX_LIMITS, ...given };
   const { signal } = options;
-  const read = await work(readFile(bytes, limits, host, mark), options, 0, 0.5);
-  const { entries, styles, pictures } = read;
+  const read = await work(readFile(bytes, limits, host, mark, !into), options, 0, 0.5);
+  const { styles, pictures } = read;
+  const entries = !into && read.header ? [...read.entries, read.header] : read.entries;
   const notes: { kind: DocxNoticeKind; near: string; blockId?: string }[] = [];
 
   const own = styles.byId.has(OWN.document);
-  const usual = usualLook(entries, styles, own);
+  const usual = usualLook(read.entries, styles, own);
   const language = into?.language ?? languageOfFile(read, own);
   const page = into?.page ?? read.page;
   const look = { usual, own, rightToLeft: directionOf(language) === 'rtl', math: host.math !== false, room: pageGeometry(page), newId: host.newId ?? randomId };
@@ -226,9 +255,11 @@ export async function importDocx(file: Uint8Array | ArrayBuffer, { host = {}, in
   stopIfCancelled(signal);
 
   async function prepared(use: PictureUse & { near: string }): Promise<NonNullable<Ready> | DocxNoticeKind> {
-    const { file: packed, mediaType, turn } = pictures[use.picture];
+    const packed = pictures[use.picture];
+    const { mediaType, turn } = packed;
     let content: Uint8Array;
-    try { content = await work(unpack(bytes, packed), { signal }); } catch (error) { if (error instanceof DocxError) return 'picture'; throw error; }
+    try { content = 'drawn' in packed ? packed.drawn() : await work(unpack(bytes, packed.file), { signal }); } catch (error) { if (error instanceof DocxError) return 'picture'; throw error; }
+    if (content.length > limits.pictureBytes) return 'pictureSize';
     const turned = withTurn(content, turn);
     if (turned) content = turned; else notes.push({ kind: 'turnedPicture', near: use.near });
     const size = pictureSize(content);
@@ -253,6 +284,10 @@ export async function importDocx(file: Uint8Array | ArrayBuffer, { host = {}, in
     if (why) notes.push({ kind: why, near });
     return ready.get(key) ?? null;
   }, { of: read.kept, blocks: marks }), options, 0.9, 0.98);
+  if (!into && read.header) {
+    const header = made.pop();
+    if (header?.kind === 'table') page.headerTable = header;
+  }
   const blocks = restoreKept(made, marks, read.variables, { host, extensions, newId: look.newId, notes });
   if (!blocks.some((block) => block.kind !== 'text' || block.paragraphs.some((paragraph) => paragraph.trim()))) throw new DocxError('empty');
 
@@ -265,6 +300,7 @@ export async function importDocx(file: Uint8Array | ArrayBuffer, { host = {}, in
   const said = read.notes.map(({ kind, near, ...note }) => { const blockId = 'entry' in note && note.entry ? writer.placed.get(note.entry) : undefined; return { kind, near: excerpt(near), ...(blockId === undefined ? {} : { blockId }) }; });
   const notices = groupNotices([...said, ...writer.notes.map((note) => ({ ...note, near: excerpt(note.near) })), ...notes.map((note) => ({ ...note, near: excerpt(note.near) }))]);
   const used = new Set(blocks.flatMap((block) => (block.kind === 'image' ? [block.src] : block.kind === 'table' ? block.pictures?.map((picture) => picture.src) ?? [] : [])));
+  if (!into) for (const picture of page.headerTable?.pictures ?? []) used.add(picture.src);
   options.onProgress?.(1);
   return { document, assets: Array.from(assets.values()).filter((asset) => used.has(asset.src)), notices };
 }
