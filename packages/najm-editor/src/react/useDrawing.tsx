@@ -1,15 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { PictureState } from '../commands/objects';
 import { drawing, drawingOf, type Drawing, type Kind } from '../document/drawing';
+import { PICTURE_SIZE } from '../document/picture';
 import { caretAt, flowOf, type DocumentSelection } from '../document/selection';
 import { PX_MM } from '../page/sheet';
-import { landingOf, type Landing } from './drag';
-import { widthAfter } from './shapeGrips';
+import { landingOf, writingOf, type Landing } from './drag';
+import { scaleOf } from './measure';
 import { pointAt } from './sheet';
 import type { EditorSession } from './session';
 import type { EditorMessages } from './messages';
 import { ShapeDialog, shapeWords, type DrawAction } from './ShapeTools';
-import { bounds, openLine, paths, shapeImage, straight } from './shapePaths';
+import { bounds, openLine, paths, redrawn, shapeImage, straight } from './shapePaths';
 
 type Mode = { kind: Kind; locked: boolean };
 /** At the caret, or where it was drawn on the page. */
@@ -31,8 +32,11 @@ export function useDrawing(session: EditorSession, sheet: RefObject<HTMLElement 
     edit(null);
   };
   const cancel = () => { stop(); session.focus(); };
+  /** As narrow as a picture is on the page, in a shape's units. */
+  const least = () => (sheet.current ? (writingOf(sheet.current).width / scaleOf(sheet.current)) * (PICTURE_SIZE.least / 100) : 0);
   const place = (s: Drawing, where: Placement) => {
-    const image = { type: 'insertImage' as const, ...shapeImage(s), width: bounds(s).width / PX_MM };
+    const drawnAs = shapeImage(s, where.landing ? least() : 0);
+    const image = { type: 'insertImage' as const, ...drawnAs, width: drawnAs.width / PX_MM };
     // Where it was drawn; where a host keeps that place for its own, the next nearest one.
     const drawn = where.landing?.places.map(({ side, ...place }) => ({ ...image, align: side, ...place })).find((command) => session.result(command, where.at).status === 'done');
     const done = session.run(drawn ?? { ...image, align: where.align }, where.at);
@@ -58,7 +62,7 @@ export function useDrawing(session: EditorSession, sheet: RefObject<HTMLElement 
     if (!editing.place && existing && JSON.stringify(existing) === JSON.stringify(shape)) { cancel(); return; }
     const block = session.document.blocks.find((item) => item.id === picture?.blockId);
     const stood = block?.kind === 'image' ? block.inset : undefined;
-    const ok = editing.place ? place(shape, editing.place) : session.run({ type: 'picture', change: { replace: { ...shapeImage(shape), ...(existing && picture ? { width: widthAfter(picture.width, existing, shape) } : {}), ...(stood ? { inset: stood } : {}) } } }, editing.at);
+    const ok = editing.place ? place(shape, editing.place) : session.run({ type: 'picture', change: { replace: { ...(existing && picture ? redrawn(existing, shape, picture, picture.cell ? 0 : PICTURE_SIZE.least) : { ...shapeImage(shape), width: undefined }), ...(stood ? { inset: stood } : {}) } } }, editing.at);
     if (ok) { edit(null); session.focus(); }
   };
   useEffect(() => {
@@ -129,7 +133,8 @@ export function useDrawing(session: EditorSession, sheet: RefObject<HTMLElement 
         }
       }
       const seen = bounds(shape);
-      const [width, height] = [seen.width * scale(), seen.height * scale()];
+      const [across, height] = [seen.width * scale(), seen.height * scale()];
+      const width = start.cell ? across : Math.max(across, least() * scale());
       // Drawn: where it was drawn. Only clicked: from there, as in Word.
       const [left, top] = Math.max(dx, dy) > 4
         ? [(start.x + e.clientX - width) / 2, straight(shape.kind) ? (start.y + e.clientY - height) / 2 : Math.min(start.y, e.clientY)] : [start.x, start.y];

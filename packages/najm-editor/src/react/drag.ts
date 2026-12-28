@@ -312,6 +312,12 @@ export function landingOf(session: EditorSession, sheet: HTMLElement, box: { lef
   /** What goes up by the shape's room once it is taken from there. */
   const taken = own ? own.height + gapUnder(blockId!) : 0;
 
+  // One over the words goes anywhere over them, and stays with the block it is tied to.
+  const tied = blocks[from];
+  if (tied?.kind === 'image' && tied.over && own) {
+    return { places: [{ to: { before: blocks[from + 1]?.id ?? null }, side, inset: { left: (across * 100) / writing.width, top: (box.top - own.top) / mm } }], left: writing.left + across, y: null };
+  }
+
   // Where the document ends without it, and the blank under it.
   const others = blocks.filter((block) => block.id !== blockId);
   const last = others.at(-1);

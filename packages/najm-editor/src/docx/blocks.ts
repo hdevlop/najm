@@ -2,7 +2,7 @@ import { HIGHLIGHT_CSS } from '../clipboard/look';
 import { FONT } from '../document/check';
 import { naturalWay } from '../document/direction';
 import { HIGHLIGHTS, type Block, type CellFormat, type CellPicture, type Highlight, type ImageBlock, type TableBlock, type TextBlock, type TextRun, type TextStyle } from '../document/model';
-import { clampRatio, shownShare, sizePicture, PICTURE_SIZE, type PictureRoom } from '../document/picture';
+import { clampRatio, shownShare, insetPicture, sizePicture, PICTURE_SIZE, type PictureRoom } from '../document/picture';
 import { mirrorTable } from '../text/grid';
 import type { TextFragment } from '../text/edit';
 import type { DocxNoticeKind, Steps } from './common';
@@ -192,6 +192,10 @@ export class BlockWriter {
     this.placed.set(entry, id);
     if (wrap && !beside) this.notes.push({ kind: 'floatingPicture', near, blockId: id });
     const placed = { ...shape, ...(beside ? { wrap: true as const } : {}) };
+    if (entry.over && entry.inset) {
+      const next = { id, kind: 'image' as const, src: found.src, width: sizePicture(shape, share, room), align, over: entry.over, ...(entry.border ? { border: entry.border } : {}), ...shape };
+      return insetPicture(next, entry.inset, room);
+    }
     return { id, kind: 'image', src: found.src, ...(entry.inset === undefined ? {} : { inset: entry.inset }), ...(entry.foot ? { foot: true as const } : {}), ...(entry.border ? { border: entry.border } : {}), width: sizePicture(placed, share, room), align, ...placed };
   }
 }

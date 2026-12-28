@@ -40,7 +40,7 @@ describe('Word page furniture and floating drawings', () => {
     expect(inserted.assets).toHaveLength(0);
     expect(inserted.document.page.headerTable).toBeUndefined();
   });
-  it('keeps a flipped connector editable, preserves its label and does not guess at arrows', async () => {
+  it('lays a flipped connector over its paragraph, editable, with the blank lines it stands over, and reads its arrow', async () => {
     const file = wordFile(line() + p() + p(r('(d)')));
     const { document: doc } = await importDocx(file);
     const image = doc.blocks[0];
@@ -48,17 +48,30 @@ describe('Word page furniture and floating drawings', () => {
     expect(drawingOf(image.src)).toMatchObject({ kind: 'line', angle: 153, weight: 2, stroke: '#4577cc' });
     const stroke = 2 * 25.4 / 96;
     expect(image.ratio).toBeCloseTo((80 + stroke) / (40 + stroke), 5);
-    expect(image.inset?.left).toBeGreaterThan(0);
-    expect(doc.blocks[1]).toMatchObject({ paragraphs: ['(d)'] });
+    expect(image).toMatchObject({ over: 'front', inset: { top: -0.3 } });
+    expect(image.inset?.left).toBeCloseTo((10 - stroke / 2) / 159.2 * 100, 1);
+    // Its label stays as many lines under it as in Word.
+    expect(doc.blocks[1]).toMatchObject({ paragraphs: ['', '', '(d)'] });
     const arrow = await importDocx(wordFile(line('<a:headEnd type="triangle"/>')));
-    expect(arrow.notices.some(n => n.kind === 'shapes')).toBe(true);
+    expect(arrow.notices).toEqual([]);
+    expect(arrow.document.blocks[0].kind === 'image' && drawingOf(arrow.document.blocks[0].src)).toMatchObject({ kind: 'arrow', angle: 333 });
+    // Over its words or behind them, it comes back from the editor's own file where it stood.
+    const behind = await importDocx(wordFile(line().replace('<wp:anchor>', '<wp:anchor behindDoc="1">').replace('>0</wp:posOffset>', '>-360000</wp:posOffset>') + p(r('Words'))));
+    expect(behind.document.blocks[0]).toMatchObject({ over: 'behind', inset: { top: -10.3 } });
+    const back = await importDocx((await exportDocx(behind.document)).bytes);
+    const kept = ({ document: { blocks } }: typeof behind) => blocks.map(({ id: _id, ...block }) => (block.kind === 'image' ? { ...block, src: '', ratio: Number(block.ratio.toFixed(4)) } : block));
+    expect(kept(back)).toEqual(kept(behind));
   });
-  it('pads a horizontal line and keeps its small paragraph-relative offset over a blank', async () => {
+  it('pads a horizontal line, as far under the top of its paragraph as Word puts it', async () => {
     const anchored = line().replaceAll('cy="1440000"', 'cy="0"').replace('>0</wp:posOffset>', '>180000</wp:posOffset>');
     const { document: doc } = await importDocx(wordFile(anchored + p() + p(r('Line'))));
-    expect(doc.blocks[0]).toMatchObject({ kind: 'image', ratio: 20, inset: { top: 5 } });
+    expect(doc.blocks[0]).toMatchObject({ kind: 'image', ratio: 20, over: 'front', inset: { top: 2.9 } });
+    expect(doc.blocks[1]).toMatchObject({ paragraphs: ['', '', 'Line'] });
     const { document: tight } = await importDocx(wordFile(anchored + p(r('No gap'))));
-    expect(tight.blocks[0]).toMatchObject({ inset: { top: 0 } });
+    expect(tight.blocks.slice(1)).toMatchObject([{ paragraphs: ['', 'No gap'] }]);
+    // One that has its own room in the text keeps it.
+    const { document: inline } = await importDocx(wordFile(line().replace('<wp:wrapNone/>', '<wp:wrapTopAndBottom/>') + p(r('After'))));
+    expect(inline.blocks[0]).not.toHaveProperty('over');
   });
   it('positions small numbered stars on blanks and preserves ambiguous text boxes', async () => {
     const star = (value: string, x: number) => `<w:r><w:pict><v:shape type="#_x0000_t58" style="position:absolute;margin-left:${x}pt;margin-top:10pt;width:18pt;height:20pt"><v:textbox><w:txbxContent>${p(r(value))}</w:txbxContent></v:textbox></v:shape></w:pict></w:r>`;

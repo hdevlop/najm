@@ -7,6 +7,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { drawShapes } from '../../src/docx/shape';
 import { chromium, type CDPSession } from 'playwright-core';
 import type { Block, DocumentSelection, EditorDocument, ImageBlock, TableBlock, TextBlock } from '../../src';
 import type { NamedStyle } from '../../src/react';
@@ -48,6 +49,7 @@ const page = await context.newPage();
 const ime: CDPSession = await context.newCDPSession(page);
 const noise: string[] = [];
 page.on('console', (message) => { if (['error', 'warning'].includes(message.type())) noise.push(message.text()); });
+page.setDefaultTimeout(Number(process.env.WAIT ?? 30000));
 page.on('pageerror', (error) => noise.push(String(error)));
 page.on('request', (request) => { if (!request.url().startsWith(server.url.href) && !request.url().startsWith('data:')) noise.push(`asked ${request.url()}`); });
 await page.goto(server.url.href);
@@ -3732,6 +3734,76 @@ await check('line spacing said exactly: Word’s lines from the menu, any height
   assert.deepEqual((await layoutOfP())?.map(({ index, lineSpacing, spacing: step }) => [index, lineSpacing ?? step]), [[1, { lines: 1.5 }], [2, { pt: 18 }], [3, 'airy']]);
 });
 
+await check('a picture over the words takes no room, is pressed where it is seen and lets the words be written under it, on the sheet, the pages and with a finger', async () => {
+  const drawn = drawShapes([{ x: 0, y: 0, width: 300, height: 150, angle: 0, mirrored: false, outline: { from: [0, 150], to: [300, 0], head: null, tail: null }, fill: null, opacity: 1, stroke: { color: 'c00000', weight: 2 } }]);
+  const line: ImageBlock = { id: 'line', kind: 'image', src: `data:image/png;base64,${Buffer.from(drawn.bytes).toString('base64')}`, width: 50, ratio: 2, align: 'left', inset: { left: 20, top: 5 }, over: 'front' };
+  const words = [text('a', ['Avant']), text('b', ['Tracez la ligne ici', '', '', '', '(d) la réponse'])];
+  const boxes = async () => (await settled(), page.evaluate(() => Object.fromEntries(Array.from(document.querySelectorAll('#a .ne-sheet > [data-block]'), (item) => {
+    const { left, top, width, height } = (item.querySelector('.ne-frame') ?? item).getBoundingClientRect();
+    return [(item as HTMLElement).dataset.block, { left, top, width, height }];
+  }))) as Promise<Record<string, { left: number; top: number; width: number; height: number }>>);
+  await show({ a: { value: doc(words), ribbon: true } });
+  const plain = await boxes();
+  await show({ a: { value: doc([words[0], line, words[1]]), ribbon: true } });
+  const seen = await boxes();
+  assert.deepEqual([seen.a, seen.b], [plain.a, plain.b], 'the words have not moved');
+  const near = (one: number, other: number, by = 1) => assert.ok(Math.abs(one - other) < by, `${one} is not ${other}`);
+  near(seen.line.top - seen.b.top, (5 * 96) / 25.4, 1.5);
+  near(seen.line.left - seen.b.left, seen.b.width / 5);
+  // Where nothing of it is seen the words are written; on the line, it is taken.
+  const place = { x: seen.line.left + 20, y: seen.line.top + 15 };
+  await page.mouse.click(place.x, place.y);
+  await page.keyboard.type('Ici');
+  assert.ok((await block('b')).paragraphs.join('').includes('Ici'), JSON.stringify((await block('b')).paragraphs));
+  await page.mouse.click(seen.line.left + seen.line.width / 2, seen.line.top + seen.line.height / 2);
+  const tool = ribbon().getByRole('button', { name: 'Over the text', exact: true });
+  assert.equal(await tool.getAttribute('aria-pressed'), 'true');
+  // It is carried over the words before its own, and they stay where they are.
+  const middle = { x: seen.line.left + seen.line.width / 2, y: seen.line.top + seen.line.height / 2 };
+  await carry(middle, { x: middle.x + 40, y: middle.y + 30 });
+  const moved = await boxes();
+  near(moved.line.left - seen.line.left, 40, 3);
+  near(moved.line.top - seen.line.top, 30, 4);
+  near(moved.b.top, seen.b.top);
+  assert.equal((await block<ImageBlock>('line')).over, 'front');
+  // Pages and paper show it where the sheet does.
+  const value = await valueOf();
+  await showPages(value);
+  await previewed(1);
+  const there = await page.evaluate(() => { const [frame, words] = ['.ne-page .ne-frame', '.ne-page [data-block=b]'].map((name) => document.querySelector(name)!.getBoundingClientRect()); return [frame.left - words.left, frame.top - words.top, frame.width].map((part) => part / words.width); });
+  [moved.line.left - moved.b.left, moved.line.top - moved.b.top, moved.line.width].forEach((part, index) => near(there[index] * moved.b.width, part, 2));
+  // On its own again, it has its room.
+  await show({ a: { value, ribbon: true } });
+  await page.mouse.click(moved.line.left + moved.line.width / 2, moved.line.top + moved.line.height / 2);
+  await tool.click();
+  assert.equal((await block<ImageBlock>('line')).over, undefined);
+  assert.ok((await boxes()).b.top - moved.b.top > 100);
+  await page.keyboard.press('Control+z');
+  assert.equal((await block<ImageBlock>('line')).over, 'front');
+  // An upright line of Word's has clear room beside it: its grips are at its ends, and pulled it grows by as much.
+  const upright = drawShapes([{ x: 0, y: 0, width: 0, height: 200, angle: 0, mirrored: false, outline: { from: [0, 0], to: [0, 200], head: null, tail: null }, fill: null, opacity: 1, stroke: { color: '000000', weight: 2 } }], { narrow: 30 });
+  await show({ a: { value: doc([words[0], { ...line, src: `data:image/png;base64,${Buffer.from(upright.bytes).toString('base64')}`, width: 5, ratio: upright.width / upright.height }, words[1]]), ribbon: true } });
+  const tall = (await boxes()).line;
+  await page.mouse.click(tall.left + tall.width / 2, tall.top + tall.height / 2);
+  const ends = async () => (await page.locator('#a .ne-shape-box > :not([hidden])').evaluateAll((grips) => grips.map((grip) => { const box = grip.getBoundingClientRect(); return [box.x + box.width / 2, box.y + box.height / 2]; }))).sort((one, other) => one[1] - other[1]);
+  const [high, low] = [(await ends())[0], (await ends()).at(-1)!];
+  near(low[1] - high[1], tall.height, 14);
+  await carry({ x: low[0], y: low[1] }, { x: low[0], y: low[1] + 60 });
+  near((await boxes()).line.height, tall.height + 60, 14);
+  // Behind the words, they are written over it.
+  await show({ a: { value: doc([words[0], { ...line, over: 'behind' }, words[1]]), ribbon: true } });
+  const behind = await boxes();
+  assert.equal(await page.evaluate(([x, y]) => Boolean(document.elementFromPoint(x, y)?.closest('[data-block=b]')), [behind.line.left + behind.line.width / 2, behind.line.top + behind.line.height / 2]), true);
+  // A finger beside the line writes; on it, takes it.
+  await show({ a: { value: doc([words[0], line, words[1]]), touch: true } as never });
+  const again = await boxes();
+  const tap = async (x: number, y: number) => { await ime.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] }); await ime.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }); await settled(); await page.waitForTimeout(80); };
+  await tap(again.line.left + 20, again.line.top + 15);
+  assert.equal(await page.evaluate(() => Boolean(document.activeElement?.closest('[data-block=b]'))), true, 'the finger writes');
+  await tap(again.line.left + again.line.width / 2, again.line.top + again.line.height / 2 + 3);
+  assert.equal(await page.evaluate(() => (window.page.places.a.editor.getState().selection as { anchor?: { blockId: string } }).anchor?.blockId), 'line', 'the finger takes it');
+});
+
 await check('a picture at the foot of its page stands there on the sheet, on the pages and in print, what follows with it, the next page where it was', async () => {
   const lines = (count: number, name: string) => Array.from({ length: count }, (_, index) => `${name} ${index + 1}`);
   const picture = { id: 'low', kind: 'image' as const, src: SQUARE, width: 30, ratio: 2, align: 'right' as const, foot: true as const, border: { width: 3, color: '000000', shadow: true as const } };
@@ -4200,7 +4272,7 @@ await check('a picture’s tab keeps its size, crop, wrap and moves together, ta
   assert.deepEqual(await groups(), [
     'History:Undo,Redo',
     'Size:Smaller picture,Larger picture,Crop the picture',
-    'Position:Picture on the left,Picture in the middle,Picture on the right,Text beside the picture,At the foot of the page,Frame around the picture',
+    'Position:Picture on the left,Picture in the middle,Picture on the right,Text beside the picture,Over the text,At the foot of the page,Frame around the picture',
     'Arrange:Move up,Move down',
     'Delete:Delete the picture',
   ]);

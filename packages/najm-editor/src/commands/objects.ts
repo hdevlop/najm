@@ -1,6 +1,6 @@
 import { copyBlocks, sameJson, type EditorHost } from '../document/host';
 import { pageGeometry, type Block, type CellPicture, type EditorDocument, type ImageBlock, type ImageCrop, type PictureBorder, type TableBlock, type TextBlock } from '../document/model';
-import { alignPicture, clampRatio, cropPicture, footPicture, fullRatio, insetPicture, sizePicture, stepPicture, wrapPicture } from '../document/picture';
+import { alignPicture, clampRatio, cropPicture, footPicture, fullRatio, insetPicture, overPicture, sizePicture, stepPicture, wrapPicture } from '../document/picture';
 import {
   flowOf, isCellSelection, isPictureSelection, isRangeSelection, isTextSelection, rangeIn, settleSelection, valueOf,
   type DocumentSelection, type Flow, type PictureSelection, type TextSelection,
@@ -47,6 +47,8 @@ export type PictureChange =
   | { crop: ImageCrop | null }
   /** At the foot of its page, or back under what is before it. */
   | { foot: boolean }
+  /** Over the words after it, taking no room; or on its own again. */
+  | { over: boolean }
   /** The line around it; null for none. */
   | { border: PictureBorder | null }
   /** In a cell: under its words. */
@@ -80,6 +82,8 @@ export interface PictureState {
   align: ImageBlock['align'];
   /** It stands exactly where it was put (`inset`), at no side. */
   free?: true;
+  /** It stands over the words after it, or behind them. */
+  over?: 'front' | 'behind';
   below?: boolean;
   wrap: boolean;
   /** Whether a text follows it, to go beside it. */
@@ -380,11 +384,12 @@ export function changePicture({ document, flow }: Context, selection: DocumentSe
     if ('width' in change) return sized({ ...image, width: sizePicture(image, change.width, room) });
     if ('step' in change) return sized(stepPicture(image, change.step, room));
     if ('align' in change) {
-      const { inset: _inset, ...plain } = image;
+      const { inset: _inset, over: _over, ...plain } = image;
       return done(alignPicture(plain, change.align, room));
     }
     if ('crop' in change) return done(cropPicture(image, change.crop, room));
     if ('foot' in change) return done(footPicture(image, change.foot, room));
+    if ('over' in change) return done(overPicture(image, change.over, room));
     if ('border' in change) {
       const { border: _border, ...plain } = image;
       return done(change.border ? { ...plain, border: change.border } : plain);
@@ -417,8 +422,8 @@ export function pictureState(document: EditorDocument, at: DocumentSelection | n
   const found = pictureAt(flow, settleSelection(document, at, host));
   if (!found) return null;
   if ('image' in found) {
-    const { id: blockId, src, width, ratio, align, wrap, crop, inset, foot, border } = found.image;
-    return { blockId, src, width, ratio, align, ...(inset && !wrap ? { free: true as const } : {}), wrap: Boolean(wrap), canWrap: flow.blocks[found.index + 1]?.kind === 'text', crop: crop ?? null, ...(foot && !wrap ? { foot } : {}), ...(border ? { border } : {}) };
+    const { id: blockId, src, width, ratio, align, wrap, crop, inset, over, foot, border } = found.image;
+    return { blockId, src, width, ratio, align, ...(inset && !wrap ? { free: true as const } : {}), wrap: Boolean(wrap), canWrap: flow.blocks[found.index + 1]?.kind === 'text', crop: crop ?? null, ...(foot && !wrap ? { foot } : {}), ...(over ? { over } : {}), ...(border ? { border } : {}) };
   }
   const { table, cell, own } = found;
   return { blockId: table.id, cell, src: own.src, width: own.width, ratio: own.ratio, align: own.align ?? table.align[cell.column], below: Boolean(own.below), wrap: false, canWrap: false, crop: null };
@@ -450,7 +455,8 @@ export const wholeShape = ({ ratio, crop }: Pick<PictureState, 'ratio' | 'crop'>
 /** A picture at a side, or exactly where it is put; the same one when neither says otherwise. */
 export function placedPicture(image: ImageBlock, { side, inset }: { side?: ImageBlock['align']; inset?: { left: number; top: number } }, room: ReturnType<typeof roomOf>): ImageBlock {
   if (!side && !inset) return image;
-  const { inset: _inset, foot: _foot, ...plain } = image;
+  const { inset: _inset, foot: _foot, over, ...rest } = image;
+  const plain: ImageBlock = over && inset ? { ...rest, over } : rest;
   const aligned = side ? alignPicture(plain, side, room) : plain;
   const next = inset ? insetPicture(aligned, inset, room) : aligned;
   return sameJson(next, image) ? image : next;

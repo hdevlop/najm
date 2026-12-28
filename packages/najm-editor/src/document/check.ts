@@ -290,7 +290,8 @@ class Check {
     if (!this.object(value, path, { ...own, src: this.asset, width: this.number(0.1, 100), ratio: this.number(0.05, 20), align: this.side }, {
       wrap: this.on, foot: this.on,
       border: (border, at) => { this.object(border, at, { width: this.number(0.25, 12), color: this.color }, { shadow: this.on }); },
-      inset: (position, at) => { this.object(position, at, { left: this.number(0, 100), top: this.number(0, INSET_MOST) }); },
+      inset: (position, at) => { this.object(position, at, { left: this.number(0, 100), top: this.number(value.over ? -INSET_MOST : 0, INSET_MOST) }); },
+      over: this.one(['front', 'behind']),
       crop: (crop, at) => {
         if (!this.object(crop, at, { left: cut, top: cut, right: cut, bottom: cut })) return;
         const { left, top, right, bottom } = crop as Record<string, number>;
@@ -299,6 +300,8 @@ class Check {
     })) return;
     if (value.wrap && value.align === 'center') this.say(`${path}.wrap`, 'value', 'needs the picture at the left or at the right');
     if (value.wrap && value.foot) this.say(`${path}.foot`, 'value', 'has no words beside it');
+    if (value.over && !value.inset) this.say(`${path}.over`, 'value', 'needs its place in `inset`');
+    if (value.over && (value.wrap || value.foot)) this.say(`${path}.over`, 'value', 'has no words beside it, and is not at the foot of its page');
   }
 
   private extensionBlock(value: Record<string, unknown>, path: string, own: Fields) {

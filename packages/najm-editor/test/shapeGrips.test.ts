@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'bun:test';
 import { applyCommand, checkDocument, type EditorDocument, type ImageBlock } from '../src';
 import { drawing } from '../src/document/drawing';
-import { pullShape, turnShape, widthAfter } from '../src/react/shapeGrips';
+import { pullShape, turnShape } from '../src/react/shapeGrips';
+import { unitOf } from '../src/react/shapePaths';
 
 const box = { ...drawing('rect'), width: 200, height: 100 };
 describe('a shape pulled by its grips', () => {
@@ -31,7 +32,8 @@ describe('a shape pulled by its grips', () => {
     expect(turnShape(box, { x: 0, y: -100 }).angle).toBe(0);
     expect(turnShape(box, { x: -50, y: -50 }).angle).toBe(315);
     expect(turnShape(box, { x: 100, y: -60 }, true).angle).toBe(60);
-    expect(widthAfter(40, box, { ...box, angle: 90 })).toBe(20);
+    // An upright line in a picture as narrow as one can be is as long as it was, in its own units.
+    expect(unitOf({ ...box, kind: 'line', width: 200, height: 12, angle: 90 }, { width: 30, height: 200 })).toBe(1);
   });
 });
 

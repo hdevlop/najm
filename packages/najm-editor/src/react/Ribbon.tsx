@@ -213,7 +213,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
       history,
       // Its size, its crop, how the words go round it and where it stands, together; taking it away, apart.
       { key: 'size', label: m.size, rows: [[picture.smaller, picture.width, picture.larger], [editShape ? { kind: 'button', label: w.edit, icon: <ShapeIcon name="shapes"/>, wide: true, run: editShape } : picture.crop && wide(picture.crop)]] },
-      { key: 'position', label: m.position, rows: [[picture.left, picture.center, picture.right], [picture.below, picture.wrap, picture.foot, picture.border]] },
+      { key: 'position', label: m.position, rows: [[picture.left, picture.center, picture.right], [picture.below, picture.wrap, picture.over, picture.foot, picture.border]] },
       { key: 'arrange', label: m.arrange, fold: 1, rows: [[picture.moveUp], [picture.moveDown]] },
       { key: 'remove', label: m.remove, fold: 2, rows: [[wide(editShape && picture.remove.kind === 'button' ? { ...picture.remove, label: m.remove } : picture.remove)], []] },
     ],

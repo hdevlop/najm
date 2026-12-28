@@ -34,6 +34,7 @@ import { Outline, type OutlineGroup } from './Outline';
 import { Ruler, VerticalRuler, type RulerIndents, type RulerTabs } from './Ruler';
 import { rulerStops } from './tabDrag';
 import { indentChange, type IndentMarker } from './indentDrag';
+import { usePressThrough } from './overWords';
 import { usePointerSelection } from './range';
 import { RangeField } from './RangeField';
 import { atEdgeLine, fieldParagraphs, placeRange, readDirected, readRange } from './selection';
@@ -499,6 +500,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     };
   }, [session, look]);
   usePointerSelection(session, sheet, !readOnly && !problems.length);
+  usePressThrough(root, sheet, !readOnly && !problems.length);
 
   // ---- The pages ------------------------------------------------------------
 

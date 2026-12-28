@@ -220,6 +220,15 @@ export function anyDocument(seed: number, src: { png: string; jpeg: string }): E
       }
     }
   }
+  // Pictures over the words, or a table, by a chance of their own as well.
+  const above = chance(seed + 104_729);
+  for (let index = blocks.length - 1; index >= 0; index--) {
+    const before = blocks[index - 1];
+    if (blocks[index].kind === 'image' || (before?.kind === 'image' && before.wrap) || !above.maybe(0.15)) continue;
+    blocks.splice(index, 0, ...Array.from({ length: 1 + above.below(2) }, (): Block => ({
+      id: id(), kind: 'image', src: src.png, width: 20, ratio: 2, align: 'left', inset: { left: above.one([0, 12.5, 80]), top: above.one([-3.5, 0, 14.2]) }, over: above.one(['front', 'behind'] as const),
+    })));
+  }
   return {
     schemaVersion: 1, language,
     page: {

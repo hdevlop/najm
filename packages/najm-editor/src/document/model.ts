@@ -216,6 +216,11 @@ export interface ImageBlock {
   align: 'left' | 'center' | 'right';
   /** Where it stands freely, over what `align` says: from the writing's left side in per cent of its width, and under the block before it in millimetres. */
   inset?: { left: number; top: number };
+  /**
+   * Over the words after it, or behind them, taking no room of its own: `inset` says where, `top` then from the top of
+   * the block after it, over which it can begin (below zero). Not with words beside it, nor at the foot of its page.
+   */
+  over?: 'front' | 'behind';
   /** At the foot of its page, with what follows it there. Not with words beside it. */
   foot?: true;
   /** The text after it runs beside it, at its left or right side. */

@@ -1,5 +1,5 @@
 import type { Drawing } from '../document/drawing';
-import { bounds, straight } from './shapePaths';
+import { straight } from './shapePaths';
 
 /** What a shape is taken by: a side or a corner of its frame, an end of a line, or the grip that turns it. */
 export const SIDES = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'] as const;
@@ -62,6 +62,3 @@ export function turnShape(was: Drawing, pointer: { x: number; y: number }, steps
   const quarter = Math.round(free / 90) * 90;
   return { ...was, angle: whole(steps ? Math.round(free / 15) * 15 : Math.abs(free - quarter) < 4 ? quarter : free) };
 }
-
-/** The width a shape changed keeps its scale at, its picture this wide before. */
-export const widthAfter = (width: number, was: Drawing, now: Drawing) => (width * bounds(now).width) / bounds(was).width;

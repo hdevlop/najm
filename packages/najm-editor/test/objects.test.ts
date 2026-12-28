@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import {
   applyCommand, assetsIn, checkDocument, copySelection, decodeAsset, encodeAsset, findInDocument, loadAsset, matchFrom, pictureSize, pictureState, resolveAsset, selectionState, settleSelection, tableState, textOf,
-  type Block, type CommandResult, type DocumentSelection, type EditorCommand, type EditorDocument, type EditorHost, type ImageBlock, type TableBlock, type TableChange, type TextBlock,
+  type Block, type CommandResult, type PictureChange, type DocumentSelection, type EditorCommand, type EditorDocument, type EditorHost, type ImageBlock, type TableBlock, type TableChange, type TextBlock,
 } from '../src';
 import { frozen, host as known, letter, PICTURE, totalBlock } from './letter';
 
@@ -171,6 +171,27 @@ describe('a picture', () => {
     expect(pictureState(page, whole('pic'), host)).toMatchObject({ canWrap: true, wrap: false, crop: null, width: 30 });
   });
 
+  it('stands over the words after it, until it is on its own again', () => {
+    const image: ImageBlock = { id: 'pic', kind: 'image', src: PICTURE, width: 40, ratio: 2, align: 'center' };
+    const page = doc(image, text('t', ['Un', 'Deux']));
+    const run = (document: EditorDocument, picture: PictureChange) => done(document, whole('pic'), { type: 'picture', change: picture });
+    const seen = ({ document }: { document: EditorDocument }) => document.blocks[0];
+    const over = run(page, { over: true });
+    expect(seen(over)).toEqual({ ...image, over: 'front', inset: { left: 30, top: 0 } });
+    expect(pictureState(over.document, whole('pic'), host)).toMatchObject({ over: 'front', wrap: false });
+    // Moved over the words before, sized, and its place kept.
+    const moved = done(over.document, whole('pic'), { type: 'move', blockId: 'pic', to: { before: 't' }, inset: { left: 5, top: -12 } });
+    expect(seen(run(moved.document, { width: 20 }))).toMatchObject({ over: 'front', width: 20, inset: { left: 5, top: -12 } });
+    // Beside the words, at the foot of the page or alone, it is over nothing.
+    expect(seen(run(over.document, { wrap: true }))).not.toHaveProperty('over');
+    expect(seen(run(over.document, { foot: true }))).toEqual({ ...image, foot: true });
+    expect(seen(run(over.document, { over: false }))).toEqual(image);
+    const wrong = (extra: object) => checkDocument({ ...page, blocks: [{ ...image, ...extra } as ImageBlock] }).map((problem) => problem.path);
+    expect(wrong({ over: 'front', inset: { left: 0, top: -5 } })).toEqual([]);
+    expect(wrong({ over: 'front' })).toEqual(['blocks[0].over']);
+    expect(wrong({ over: 'front', foot: true, inset: { left: 0, top: 0 } })).toContain('blocks[0].over');
+    expect(wrong({ inset: { left: 0, top: -5 } })).toEqual(['blocks[0].inset.top']);
+  });
   it('stands at the foot of its page and has a frame, until it is put elsewhere', () => {
     const page = doc(text('a', ['Avant']), { ...image, inset: { left: 10, top: 5 } }, text('b', ['Après']));
     const run = (document: EditorDocument, what: Extract<EditorCommand, { type: 'picture' }>['change']) => done(document, whole('pic'), { type: 'picture', change: what });

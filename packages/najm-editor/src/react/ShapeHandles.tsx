@@ -4,8 +4,9 @@ import { isPictureSelection, isRangeSelection } from '../document/selection';
 import { followPointer, landingOf, writingOf, type Landing } from './drag';
 import { scaleOf } from './measure';
 import { whole, type EditorSession } from './session';
-import { ENDS, SIDES, gripsOf, pullShape, turnShape, widthAfter, type Grip } from './shapeGrips';
-import { bounds, paint, shapeImage } from './shapePaths';
+import { ENDS, SIDES, gripsOf, pullShape, turnShape, type Grip } from './shapeGrips';
+import { PICTURE_SIZE } from '../document/picture';
+import { bounds, paint, redrawn, unitOf } from './shapePaths';
 import { blockOf, pictureOn } from './sheet';
 
 const MM_PX = 96 / 25.4;
@@ -36,7 +37,7 @@ export function ShapeHandles({ session, sheet, line, active }: { session: Editor
     const shape = crop ? null : shapeIn(src);
     const box = shown?.getBoundingClientRect();
     if (!shape || !shown || !box?.width) return null;
-    return { shape, blockId, frame: shown, unit: box.width / bounds(shape).width, x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2, free, inCell };
+    return { shape, blockId, frame: shown, unit: unitOf(shape, box), x: (box.left + box.right) / 2, y: (box.top + box.bottom) / 2, free, inCell };
   };
   const held = (): Held | null => {
     const on = sheet.current;
@@ -115,9 +116,8 @@ export function ShapeHandles({ session, sheet, line, active }: { session: Editor
     const { selection } = session;
     const { picture } = session.state();
     if (!on || !picture || !selection) return;
-    const image = shapeImage(now.shape);
-    const width = widthAfter(picture.width, from.shape, now.shape);
-    const next = { ...image, width: from.free ? Math.round(width) : width };
+    const image = redrawn(from.shape, now.shape, picture, from.inCell ? 0 : PICTURE_SIZE.least);
+    const next = { ...image, width: from.free ? Math.round(image.width) : image.width };
     if (!from.free) { session.run({ type: 'picture', change: { replace: next } }, selection); return; }
     const writing = writingOf(on);
     const block = session.document.blocks.find((item) => item.id === from.blockId);
@@ -125,7 +125,7 @@ export function ShapeHandles({ session, sheet, line, active }: { session: Editor
     const share = (x: number) => ((x - writing.left) * 100) / writing.width;
     // The side across from the one pulled stays, a width in whole per cents or not.
     const middle = share(now.x);
-    const half = ((seen.width * from.unit) / writing.width) * 50;
+    const half = image.width / 2;
     const side = SIDES.includes(grip as (typeof SIDES)[number]) ? grip : '';
     const left = side.includes('w') ? middle + half - next.width : side.includes('e') ? middle - half : middle - next.width / 2;
     const over = block?.kind === 'image' ? block.inset?.top ?? 0 : 0;
@@ -158,8 +158,7 @@ export function ShapeHandles({ session, sheet, line, active }: { session: Editor
   const carry = (event: PointerEvent, from: Held) => {
     const on = sheet.current;
     if (!on) return;
-    const seen = bounds(from.shape);
-    const [width, height] = [seen.width * from.unit, seen.height * from.unit];
+    const { width, height } = from.frame.getBoundingClientRect();
     let landing: Landing | null = null;
     follow(event, from, 'move', (x, y) => {
       landing = landingOf(session, on, { left: from.x + x - event.clientX - width / 2, top: from.y + y - event.clientY - height / 2, width, height }, from.blockId);

@@ -82,7 +82,7 @@ export class Writer {
     return (['text', 'cell'] as const).flatMap((place) => [0, 1].map(() => ({ left: em(this.halves[place], LIST_EM[place].left), hanging: em(this.halves[place], LIST_EM[place].hanging) })));
   }
 
-  private drawing({ picture: index, width, height, crop, wrap, foot, border }: PictureRun) {
+  private drawing({ picture: index, width, height, crop, wrap, foot, over, border }: PictureRun) {
     const id = ++this.drawings;
     const { turn } = this.pictures[index];
     // Word gives a turned picture's size, and what is cut from it, as before it was turned.
@@ -98,7 +98,10 @@ export class Writer {
     // Word places one turned a quarter by the frame it had before: it stays in its line.
     const low = foot && !wrap && !isQuarter(turn);
     // One turned a quarter is placed by the frame it had, around the same middle.
-    const open = wrap
+    const open = over
+      ? `<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="${id}" behindDoc="${over.layer === 'behind' ? 1 : 0}" locked="0" layoutInCell="1" allowOverlap="1"><wp:simplePos x="0" y="0"/>`
+        + `<wp:positionH relativeFrom="column"><wp:posOffset>${Math.round(over.x / EMU_MM)}</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>${Math.round(over.y / EMU_MM)}</wp:posOffset></wp:positionV>${size}<wp:wrapNone/>`
+      : wrap
       ? `<wp:anchor distT="0" distB="${emu(1)}" distL="${beside}" distR="${beside}" simplePos="0" relativeHeight="${id}" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="0"><wp:simplePos x="0" y="0"/>`
         + `<wp:positionH relativeFrom="column"><wp:align>${wrap}</wp:align></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>${Math.round((cx - cy) / (isQuarter(turn) ? 2 : Infinity))}</wp:posOffset></wp:positionV>`
         + `${size}<wp:wrapSquare wrapText="bothSides"/>`
@@ -109,7 +112,7 @@ export class Writer {
       + `<a:graphic><a:graphicData uri="${PICTURE}"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="image${index + 1}"/><pic:cNvPicPr/></pic:nvPicPr>`
       + `<pic:blipFill><a:blip r:embed="rIdImage${index + 1}"/>${cut}<a:stretch><a:fillRect/></a:stretch></pic:blipFill>`
       + `<pic:spPr><a:xfrm${turn ? `${turn.degrees ? ` rot="${turn.degrees * 60_000}"` : ''}${turn.mirrored ? ' flipH="1"' : ''}` : ''}><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom>${line}</pic:spPr>`
-      + `</pic:pic></a:graphicData></a:graphic></wp:${wrap || low ? 'anchor' : 'inline'}></w:drawing></w:r>`;
+      + `</pic:pic></a:graphicData></a:graphic></wp:${over || wrap || low ? 'anchor' : 'inline'}></w:drawing></w:r>`;
   }
 
   private paragraphXml({ runs, rtl, align, style, pageBreakBefore, keepNext, line, lines: said, exact, before, after, list, indent, end, first, tabs }: WordParagraph) {

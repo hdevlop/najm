@@ -23,6 +23,8 @@ export type PictureRun = {
   wrap?: 'left' | 'right';
   /** The side it stands at, at the foot of its page. */
   foot?: 'left' | 'center' | 'right';
+  /** Over the words, or behind them: from the writing's side and from its paragraph's top, in millimetres. */
+  over?: { layer: 'front' | 'behind'; x: number; y: number };
   border?: PictureBorder;
 };
 export type Run =

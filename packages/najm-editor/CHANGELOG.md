@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.5.7 - 2026-12-28
+
+- **A picture over the words.** `over` on a picture: `'front'` or `'behind'`
+  the words after it, taking no room of its own. `inset` says where, its `top`
+  then counted from the top of those words, and below zero over what is before
+  them. Its tools have it beside « Text beside the picture ». A press where
+  nothing of it is seen writes in the words under it. It is on the page of the
+  first line it stands over, in print as on the sheet, and a copy to Word has
+  it there again.
+- **Lines, arrows and shapes of Word files come where they were drawn**, over
+  their paragraph's words or behind them, with the blank lines left for them.
+  One the editor has a tool for can be changed there; others, and groups of
+  them, are pictures drawn as they were. Shapes that hold words are read as
+  before.
+- **An upright line is as thin and as long as it was drawn**, with clear room
+  beside it where a picture has to be wider.
+- A speech bubble's tail is drawn under it, as in Word.
+- A document that uses none of these has the same pages as before.
+
 ## 0.5.6 - 2026-12-27
 
 - **A page is as tall on paper as it was measured.** With a table placed as in

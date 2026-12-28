@@ -30,7 +30,7 @@ export interface PageBlock extends Stretch {
   flows?: boolean;
   /** Never the last thing of a page: it goes with the block after it, as a heading does. */
   keepNext?: boolean;
-  /** A picture the next block's words run beside: it goes with their first line. */
+  /** A picture the next block's words run beside, or that stands over them: it goes with their first line. */
   beside?: boolean;
   /** How far down the flow its page must reach for its last row to stay on it. */
   keep?: number;
@@ -51,10 +51,17 @@ type Entry = PagePart & { top: number; heading: boolean; beside: boolean };
 function withPictures(blocks: readonly PageBlock[]): PageBlock[] {
   const all = blocks.map((block) => ({ ...block }));
   all.forEach((picture, index) => {
-    const text = all[index + 1];
-    if (!picture.beside || !text) return;
+    // Several can stand over the same words.
+    const text = picture.beside ? all.slice(index + 1).find((block) => !block.beside) : undefined;
+    if (!text) return;
     picture.bottom = Math.max(picture.bottom, text.rows?.[0]?.bottom ?? 0);
-    if (text.breakBefore) { picture.breakBefore = true; text.breakBefore = false; }
+    });
+  // The page they begin is begun by the first of them.
+  all.forEach((text, index) => {
+    if (text.beside || !text.breakBefore) return;
+    let first = index;
+    while (all[first - 1]?.beside) first -= 1;
+    if (first < index) { all[first].breakBefore = true; text.breakBefore = false; }
   });
   return all;
 }
@@ -96,7 +103,8 @@ export function dealPages(blocks: readonly PageBlock[], { body, first = body }: 
   const fits = (bottom: number, top: number) => bottom - (page.length ? page[0].top : top) <= (pages.length ? body : first) - 1;
   // A new page: a heading that would be the last of this one goes along, and a picture beside the words that begin the next.
   const turn = () => {
-    const from = page.length - (page.at(-1)?.beside ? 1 : 0);
+    let from = page.length;
+    while (page[from - 1]?.beside) from -= 1;
     const start = page[from - 1]?.heading ? from - 1 : from;
     const moved = start > 0 ? page.splice(start) : [];
     pages.push(page);

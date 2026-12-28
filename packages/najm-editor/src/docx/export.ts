@@ -120,6 +120,12 @@ class DocumentWriter {
       const next = blocks[index + 1];
       const beside = block.wrap && next?.kind === 'text' && !next.layout?.some((layout) => layout.index === 0 && layout.pageBreak) ? next : undefined;
       const picture = this.picture(block);
+      if (block.over && block.inset) {
+        // Anchored in the first paragraph of the words it stands over, with any other over them; or in one of its own.
+        if (picture) this.over.push({ ...picture, over: { layer: block.over, x: (block.inset.left / 100) * this.room.textWidth, y: block.inset.top } });
+        if (next?.kind !== 'text' && !(next?.kind === 'image' && next.over) && this.over.length) this.writer.paragraph({ runs: this.over.splice(0), rtl: false, align: 'left', style: OWN.gap, exact: 1 });
+        return index;
+      }
       if (beside && picture) { this.text(beside, starts[++index], picture); this.notes.push({ kind: 'wrappedPicture', near: beside.paragraphs.join(' '), blockId: block.id }); } else if (picture) this.writer.paragraph({
         runs: [picture], rtl: false, align: block.inset ? 'left' : block.align, line: 'single', after: CELL_MM / POINT_MM,
         // Where it stands freely: Word's indent, in its twips, and the room over it.
@@ -143,10 +149,13 @@ class DocumentWriter {
   readonly missing = new Map<string, DocxNoticeKind>();
   private lost(src: string, blockId: string, near: string, cell?: { row: number; column: number }) { this.notes.push({ kind: this.missing.get(src) ?? 'picture', near, blockId, asset: assetOf(src), ...(cell ? { cell } : {}) }); }
 
+  /** The pictures over the words that come next. */
+  private readonly over: PictureRun[] = [];
   /** A text's paragraphs; `beside`: the picture they run beside. */
   private text(block: TextBlock, counted: number, beside?: PictureRun) {
     const paragraphs = this.paragraphs(block, counted);
     if (block.layout?.some(({ annotations }) => annotations && Object.keys(annotations).length)) this.notes.push({ kind: 'annotation', near: this.near(block), blockId: block.id });
+    paragraphs[0].runs.unshift(...this.over.splice(0));
     if (beside) {
       paragraphs[0].runs.unshift({ ...beside, wrap: beside.wrap });
       // Words too few to pass the picture: what follows still begins under it. Their lines are counted roughly, for Word lays them out.

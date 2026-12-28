@@ -136,7 +136,8 @@ export function layPages(flow: HTMLElement, { blocks, page }: EditorDocument, ho
   const scale = scaleOf(flow);
   const room = pageRoom(page, { head: running.head / PX_MM, foot: running.foot / PX_MM, firstHeader: host.firstPageHeader !== false });
   const elements = Array.from(flow.children) as HTMLElement[];
-  const gap = elements[0] ? parseFloat(getComputedStyle(elements[0]).marginBottom) || 0 : 0;
+  const spaced = elements.find((_, index) => { const block = blocks[index]; return block?.kind !== 'image' || !block.over; });
+  const gap = spaced ? parseFloat(getComputedStyle(spaced).marginBottom) || 0 : 0;
   const lines = new Map<string, Line[]>();
   /** The room over each block, from the one before it in the flow: a picture with words beside it is not in it. */
   const over: number[] = [];
@@ -144,8 +145,11 @@ export function layPages(flow: HTMLElement, { blocks, page }: EditorDocument, ho
   const measured = blocks.map((block, index): PageBlock => {
     const element = elements[index];
     const box = element.getBoundingClientRect();
-    const [top, bottom] = [(box.top - origin) / scale, (box.bottom - origin) / scale];
-    const beside = block.kind === 'image' && Boolean(block.wrap);
+    const top = (box.top - origin) / scale;
+    // One over the words takes no room: its page has to hold it all the same.
+    const laid = block.kind === 'image' && block.over ? element.firstElementChild?.getBoundingClientRect() : undefined;
+    const bottom = laid ? Math.max(top, (laid.bottom - origin) / scale) : (box.bottom - origin) / scale;
+    const beside = block.kind === 'image' && Boolean(block.wrap || block.over);
     over.push(beside ? 0 : top - before);
     if (!beside) before = bottom;
     let rows: Line[] = [];
@@ -220,7 +224,7 @@ export function layPages(flow: HTMLElement, { blocks, page }: EditorDocument, ho
     if (!first.from) {
       shift.push = round(push + over[at] + (first === foot ? sent : 0));
       // The words beside a picture do not follow it down by themselves.
-      if (measured[at].beside && entries[1]) shifts.set(entries[1].key, { push: round(push + over[at + 1]) });
+      for (let next = 1; entries[next] && measured[at + next - 1].beside; next++) shifts.set(entries[next].key, { push: round(push + over[at + next]) });
       starts.push({ blockId: first.key, at: 0, line: false, y: writing + (first === foot ? sent : 0) });
       return;
     }

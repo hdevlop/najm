@@ -28,7 +28,7 @@ import { TABLE_SIZE, normalWidths } from '../text/grid';
 import { cellSides, describeLook, linesAt, type DrawnLook } from '../text/lines';
 import { DocxError, excerpt, type DocxNoticeKind, type Steps } from './common';
 import { besideOf, borderOf, drawnBoxes, floatSide, footOf, pictureRows, placeOf, styleLength, type DrawnBox, type Sheet, type Side } from './drawings';
-import { lineBounds, straightLine, type Segment } from './line';
+import { shapePicture, type ThemeColors } from './shape';
 import { cutLines, joinTables, layoutMerges, visualRows, type CellSegment, type InnerTable, type Layout, type LayoutCell, type OuterCell, type PlacedBox } from './layout';
 import { equationRuns, equationText, symbolCharacter } from './math';
 import { isQuarter, turnedSides, type Turn } from '../document/plain';
@@ -62,12 +62,12 @@ export type TableEntry = Pick<TableBlock, 'align' | 'header' | 'placement' | 'wi
   rightToLeft: boolean; pictures?: CellPictureItem[];
 };
 /** `float`: where the page shows it, when it floats over or between the words. */
-export type PictureEntry = Shown & { type: 'picture'; inset?: { left: number; top: number }; align: Side; near: string; wrap?: true; float?: PlacedBox; border?: PictureBorder; /** At the foot of its page. */ foot?: true };
+export type PictureEntry = Shown & { type: 'picture'; inset?: { left: number; top: number }; over?: 'front' | 'behind'; align: Side; near: string; wrap?: true; float?: PlacedBox; border?: PictureBorder; /** At the foot of its page. */ foot?: true };
 export type Entry = Paragraph | TableEntry | PictureEntry;
 /** `column`: where Word's next column begins, until its section is read. */
 type Read = Entry | { type: 'column' };
 /** `at`: how many of its paragraph's pieces come before a picture in the line; a floating one has none. */
-type PendingPicture = Shown & { at?: number; beside?: 'left' | 'right'; floating?: true; float?: PlacedBox; border?: PictureBorder; foot?: Side };
+type PendingPicture = Shown & { at?: number; beside?: 'left' | 'right'; floating?: true; float?: PlacedBox; border?: PictureBorder; foot?: Side; /** Over the words of its paragraph, or behind them, in millimetres. */ over?: { layer: 'front' | 'behind'; x: number; y: number } };
 /** Words a cell holds, with the pictures over or under them, and where they stand. */
 type Cell = { lines: Paragraph[]; pictures: Omit<CellPictureItem, 'row' | 'column'>[]; align?: Side };
 const NO_CELL: Cell = { lines: [], pictures: [] };
@@ -81,7 +81,9 @@ export type PictureLookup = (id: string, turn?: Turn) => number | 'linkedPicture
 /** What leaves a mark where it stood, for the person to write it again. */
 export type GapKind = 'equation' | 'chart' | 'shapes' | 'object' | 'symbol';
 export interface ReadingOptions {
-  segment?: (line: Segment) => number;
+  /** A shape Word draws, made a picture; none where they are not kept. */
+  shape?: (drawn: () => Uint8Array) => number;
+  colors?: ThemeColors;
   styles: Styles; lists: Lists; pictures: PictureLookup; sheet: Sheet;
   limits: Pick<DocumentLimits, 'tableRows' | 'tableColumns' | 'cellCharacters'>;
   mark: (kind: GapKind) => string;
@@ -276,7 +278,8 @@ export class DocumentReader {
   /** Text boxes and pictures met in the paragraph being read: they follow it. */
   private boxes: Box[] = [];
   private pending: PendingPicture[] = [];
-  private readonly segments = new Map<number, number>();
+  /** The shapes drawn in the file that take the room they stand in, by their picture. */
+  private readonly shapes = new Set<number>();
   /** The fields it stands in; `shown`: their result, and not what Word makes it from. */
   private fields: { shown: boolean }[] = [];
   /** An equation on its own line was read in the paragraph: where Word places it. */
@@ -910,7 +913,15 @@ export class DocumentReader {
     const section = this.table ? undefined : child(pPr, 'w:sectPr');
     const hasText = worded(paragraph);
     // An empty line the editor put between two tables.
-    if (own && styleId === OWN.gap && !hasText && !this.pending.length && !this.boxes.length) { this.current = null; return; }
+    const over = this.pending.filter((item) => item.over);
+    // Over the words, it is tied to its paragraph and takes no room: the blank lines it stands over stay, and a page break with them.
+    const lay = (near: string) => {
+      for (const { over: place, picture, width, ratio, crop, border } of over) {
+        this.entries.push({ type: 'picture', picture, width, ratio, ...(crop ? { crop } : {}), ...(border ? { border } : {}), near, align: 'left', inset: { left: (place!.x / sheet.width) * 100, top: place!.y }, over: place!.layer });
+      }
+    };
+    // Or the one that holds what stands over a table.
+    if (own && styleId === OWN.gap && !hasText && this.pending.length === over.length && !this.boxes.length) { this.current = null; this.pending = []; lay(this.near()); return; }
     if (hasText && para.other && !framedParagraph(node)) this.note('formatting');
     const row = this.boxRows(paragraph, para.bidi === true);
     // An equation on its own line is centred, as Word shows it, where the paragraph sets no alignment of its own.
@@ -918,7 +929,7 @@ export class DocumentReader {
     // One picture has the paragraph's words beside it, and goes before them; any other comes after, and is said.
     const [beside, ...more] = this.pending.filter((item) => item.beside);
     for (const _ of more) this.note('floatingPicture');
-    let pictures = this.pending.filter((item) => item !== beside);
+    let pictures = this.pending.filter((item) => item !== beside && !item.over);
     this.pending = [];
     // Pictures side by side, with no words among them: a row of them.
     const sideBySide = own || paragraph.pieces.some((piece) => piece.text.trim() || BREAKS.has(piece.text)) ? [] : pictureRows(pictures, para.bidi === true, sheet);
@@ -973,17 +984,18 @@ export class DocumentReader {
     const said = (part: (typeof parts)[number]) => 'pieces' in part && part.pieces.some((piece) => piece.text.trim());
     const lead = Math.max(0, parts.findIndex(said));
     const picture = (item: PendingPicture) => {
-      const { at: _at, beside: side, floating: _floating, float, foot, ...shown } = item;
+      const { at: _at, beside: side, floating: _floating, float, foot, over: _over, ...shown } = item;
       this.breakHere();
       const placed: PictureEntry = { type: 'picture', ...shown, near, ...(item === beside && side ? { align: side, wrap: true as const } : { align: float ? floatSide(float, sheet) : side ?? sideOf(layout), ...(float ? { float } : {}) }) };
       this.entries.push(placed);
       if (this.pinned.has(item)) this.floats.set(placed, 0);
       if (foot) this.feet.set(placed, foot);
-      if (float && this.segments.has(item.picture)) {
-        placed.inset = { left: Math.max(0, Math.min(100, float.x / sheet.width * 100)), top: this.segments.get(item.picture) ?? 0 };
+      if (float && this.shapes.has(item.picture)) {
+        placed.inset = { left: Math.max(0, Math.min(100, float.x / sheet.width * 100)), top: 0 };
         this.floats.set(placed, float.height);
       }
     };
+    lay(near);
     if (beside) picture(beside);
     const alone = !pictures.length && (!beside || own) && !sideBySide.length && !row.length && !section && parts.length === 1;
     parts.forEach((part, index) => {
@@ -1417,18 +1429,14 @@ export class DocumentReader {
       this.note(equation ? 'equationPicture' : 'objectPicture');
     } else if (find(node, 'wps:wsp') || find(node, 'wpc:wpc') || all(node, 'a:blip').length > 1
       || (!vml && ['v:shape', 'v:line', 'v:group', 'v:rect', 'v:oval', 'v:roundrect', 'v:polyline', 'v:arc', 'v:curve'].some((name) => find(node, name)))) {
-      const line = this.options.segment && straightLine(node);
-      if (line && this.options.segment && !this.inField) {
-        const bounds = lineBounds(line);
-        const width = bounds.width * 25.4 / 96;
-        const ratio = bounds.width / bounds.height;
-        const anchor = find(node, 'wp:anchor');
-        const float = placeOf(anchor, width, ratio, sheet);
-        const picture = this.options.segment(line);
-        // Only a paragraph-relative offset over the blank lines belongs to this block.
-        const relative = child(anchor, 'wp:positionV')?.attrs.relativeFrom === 'paragraph' && child(anchor, 'wp:wrapNone');
-        this.segments.set(picture, relative && float && float.y > 0 && float.y <= 10 ? float.y : 0);
-        this.pending.push({ picture, width, ratio, ...(anchor ? { floating: true } : {}), ...(float ? { float } : {}) });
+      const drawn = this.options.shape && !this.inField ? shapePicture(node, sheet, this.options.colors) : null;
+      if (drawn) {
+        const { width, height, x, y, over } = drawn;
+        const picture = this.options.shape!(drawn.bytes);
+        const shown = { picture, width, ratio: width / height };
+        if (over && !this.table && x !== null && y !== null) { this.pending.push({ ...shown, floating: true, over: { layer: over, x, y } }); return; }
+        this.shapes.add(picture);
+        this.pending.push({ ...shown, ...(drawn.floating ? { floating: true as const } : {}), ...(x === null ? {} : { float: { x, y: y ?? 0, width, height } }) });
         return;
       }
       this.gap('shapes');
@@ -1459,7 +1467,10 @@ export class DocumentReader {
     const float = floating && !beside ? placeOf(anchor, width, ratio, sheet) : null;
     const foot = anchor && !this.table && width && ratio ? footOf(anchor, width, width / ratio, sheet) : undefined;
     const border = borderOf(node);
+    // Where the editor itself put it over the words.
+    const tied = this.own && float && !this.table && child(anchor, 'wp:wrapNone') && child(anchor, 'wp:positionV')?.attrs.relativeFrom === 'paragraph';
     const pending: PendingPicture = {
+      ...(tied ? { over: { layer: onOff({ name: '', attrs: { 'w:val': anchor!.attrs.behindDoc ?? '0' }, children: [] }) ? 'behind' as const : 'front' as const, x: float.x, y: float.y } } : {}),
       picture: found, width, ratio, ...(crop ? { crop } : {}), ...(beside ? { beside } : {}), ...(floating ? { floating: true as const } : {}), ...(float ? { float } : {}), ...(foot ? { foot } : {}), ...(border ? { border } : {}),
       ...(floating || !this.current ? {} : { at: this.current.pieces.length }),
     };

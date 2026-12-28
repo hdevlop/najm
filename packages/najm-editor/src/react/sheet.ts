@@ -44,7 +44,7 @@ export function pointAt(sheet: HTMLElement, flow: Flow, x: number, y: number): {
   if (!element || !sheet.contains(element)) {
     element = null;
     let nearest = { down: Infinity, across: Infinity };
-    for (const block of sheet.querySelectorAll<HTMLElement>(':scope > [data-block]')) {
+    for (const block of sheet.querySelectorAll<HTMLElement>(':scope > [data-block]:not([data-over])')) {
       const box = block.getBoundingClientRect();
       const now = { down: distance(y, box.top, box.bottom), across: distance(x, box.left, box.right) };
       if (now.down < nearest.down || (now.down === nearest.down && now.across < nearest.across)) { nearest = now; element = block; }
@@ -55,6 +55,8 @@ export function pointAt(sheet: HTMLElement, flow: Flow, x: number, y: number): {
   const box = element.getBoundingClientRect();
   const { id: blockId } = block;
   const end = lengthOf(flow, block);
+  // One over the words has no room of its own to be above or under.
+  if (element.dataset.over !== undefined) return { point: { blockId, whole: true } };
   if (y < box.top) return { point: { blockId, offset: 0 } };
   if (y > box.bottom) return { point: { blockId, offset: end } };
   if (!flow.text(block)) {

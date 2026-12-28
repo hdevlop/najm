@@ -8,7 +8,7 @@ import { BlockWriter, toBlocks, usualLook, type PictureUse, type Ready } from '.
 import { DEFAULT_DOCX_LIMITS, DocxError, excerpt, groupNotices, share, stopIfCancelled, work, type DocxLimits, type DocxNotice, type DocxNoticeKind, type Steps, type WorkOptions } from './common';
 import { DocumentReader, complexScript, isParagraph, type Entry, type TableEntry, type GapKind, type Note, type PictureLookup } from './reader';
 import { withTurn, type Turn } from '../document/plain';
-import { linePicture, type Segment } from './line';
+import { themeColors } from './shape';
 import { otherSheet, pageOf, pageSections, sheetOfSection } from './page';
 import { OWN, USUAL, readLists, readStyles, readTheme, type Styles } from './styles';
 import { child, elements, find, onOff, parsePart, type XmlNode } from './xml';
@@ -69,7 +69,7 @@ type ReadFile = {
   /** The entries in a control the editor marked, and what the file kept of the editor's, by name. */
   kept: ReadonlyMap<Entry, string>; variables: ReadonlyMap<string, string>;
 };
-type PackedPicture = { mediaType: string; turn?: Turn } & ({ file: PackedFile } | { line: Segment });
+type PackedPicture = { mediaType: string; turn?: Turn } & ({ file: PackedFile } | { drawn: () => Uint8Array });
 
 /** The file read up to its pictures, which are only looked for. */
 function* readFile(bytes: Uint8Array, limits: DocxLimits, host: EditorHost, mark: (kind: GapKind) => string, includeHeader: boolean): Steps<ReadFile> {
@@ -94,7 +94,8 @@ function* readFile(bytes: Uint8Array, limits: DocxLimits, host: EditorHost, mark
   const named = (kind: string) => Array.from(relations.values()).find((item) => item.type === related(kind) && !item.external)?.path ?? `${folder}${kind === 'theme' ? 'theme/theme1' : kind}.xml`;
   const body = find(yield* part(main, 0, 0.4), 'w:body');
   if (!body) throw new DocxError('notDocx');
-  const styles = readStyles(yield* part(named('styles'), 0.4), readTheme(yield* part(named('theme'), 0.4)));
+  const theme = yield* part(named('theme'), 0.4);
+  const styles = readStyles(yield* part(named('styles'), 0.4), readTheme(theme));
   const lists = readLists(yield* part(named('numbering'), 0.4));
 
   const pictures: PackedPicture[] = [];
@@ -117,11 +118,11 @@ function* readFile(bytes: Uint8Array, limits: DocxLimits, host: EditorHost, mark
   const { margins, ...sheet } = sheetOfSection(sections[0]);
   const geometry = pageGeometry({ ...sheet, ...(margins ? { margins } : {}) });
   const budget = { left: limits.elements * 2 };
-  const shared = { styles, lists, sheet: { width: geometry.textWidth, page: geometry.width, left: geometry.margins.left, height: geometry.textHeight, top: geometry.margins.top }, limits: { ...DEFAULT_LIMITS, ...host.limits }, mark, budget };
+  const shared = { styles, lists, colors: themeColors(theme), sheet: { width: geometry.textWidth, page: geometry.width, left: geometry.margins.left, height: geometry.textHeight, top: geometry.margins.top }, limits: { ...DEFAULT_LIMITS, ...host.limits }, mark, budget };
   const reader = new DocumentReader({
-    segment(line) {
+    shape(drawn) {
       if (pictures.length >= (host.limits?.pictures ?? DEFAULT_LIMITS.pictures)) throw new DocxError('tooLong');
-      return pictures.push({ line, mediaType: 'image/png' }) - 1;
+      return pictures.push({ drawn, mediaType: 'image/png' }) - 1;
     },
     ...shared, pictures: lookup(relations),
   });
@@ -257,7 +258,7 @@ export async function importDocx(file: Uint8Array | ArrayBuffer, { host = {}, in
     const packed = pictures[use.picture];
     const { mediaType, turn } = packed;
     let content: Uint8Array;
-    try { content = 'line' in packed ? linePicture(packed.line) : await work(unpack(bytes, packed.file), { signal }); } catch (error) { if (error instanceof DocxError) return 'picture'; throw error; }
+    try { content = 'drawn' in packed ? packed.drawn() : await work(unpack(bytes, packed.file), { signal }); } catch (error) { if (error instanceof DocxError) return 'picture'; throw error; }
     if (content.length > limits.pictureBytes) return 'pictureSize';
     const turned = withTurn(content, turn);
     if (turned) content = turned; else notes.push({ kind: 'turnedPicture', near: use.near });

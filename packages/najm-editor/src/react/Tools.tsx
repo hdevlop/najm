@@ -17,7 +17,7 @@ export function Tools({ state, commands, messages: m, own }: { state: EditorStat
       <div className="ne-toolbar ne-tools" role="group" aria-label={m.picture}>
         {span(p.smaller, p.width, p.larger)}
         {span(p.left, p.center, p.right)}
-        {p.below ? span(p.below) : span(p.wrap, p.foot, p.border, p.crop)}
+        {p.below ? span(p.below) : span(p.wrap, p.over, p.foot, p.border, p.crop)}
         {p.moveUp && span(p.moveUp, p.moveDown)}
         {span(p.remove)}
       </div>
