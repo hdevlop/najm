@@ -2,7 +2,8 @@ import { GlobalWindow } from "happy-dom";
 import { cleanup } from "@testing-library/react";
 import { afterEach } from "bun:test";
 
-const win = new GlobalWindow({ url: "http://localhost" });
+// A table is printed from a frame of its own, and happy-dom gives a frame a window only when frames may load.
+const win = new GlobalWindow({ url: "http://localhost", settings: { enableIframePageLoading: true } });
 
 // happy-dom never fires <img> load events, so Radix Avatar (which only renders
 // the <img> after `new window.Image()` fires `load`) would never show the image.

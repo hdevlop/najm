@@ -29,6 +29,8 @@ const nextConfig: NextConfig = {
     config.resolve = config.resolve ?? {};
     config.resolve.alias = {
       ...(config.resolve.alias as Record<string, string> | undefined),
+      // `unzipper`, under the kit's Excel export, asks for it to open files kept on S3; none are.
+      '@aws-sdk/client-s3': false,
       'najm-kit/theme.css$': kitThemeCss,
       'najm-kit$': kitSource,
     };

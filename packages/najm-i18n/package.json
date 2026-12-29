@@ -44,7 +44,7 @@
     "@testing-library/react": "^16",
     "@types/react": "^19",
     "@types/react-dom": "^19",
-    "happy-dom": "^20.11.1",
+    "happy-dom": "^21.0.4",
     "najm-core": "workspace:*",
     "react": ">=18",
     "react-dom": ">=18",

@@ -61,7 +61,7 @@
     "najm-event": "workspace:*",
     "najm-kit": "workspace:*",
     "qrcode.react": "^4.0.0",
-    "re2js": "^2.8.3",
+    "re2js": "^2.9.1",
     "react-window": "^2.2.7",
     "recharts": "^2.13.0",
     "tailwind-merge": "^2.5.5"

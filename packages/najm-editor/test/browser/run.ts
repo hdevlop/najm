@@ -30,12 +30,18 @@ const built = await Bun.build({
 });
 if (!built.success) throw new AggregateError(built.logs, 'The fixture does not build');
 const script = await built.outputs[0].text();
+/**
+ * The pages are counted as Times New Roman fills them. Liberation Serif, which stands in for it on Linux, is
+ * as wide in Latin letters and has no Arabic ones: whatever font then draws them is 11 to 28 % wider, and a
+ * document takes a page more. FreeSerif, installed with Playwright's browsers, is within 3 %.
+ */
+const TIMES = process.platform === 'linux' ? '@font-face{font-family:"Times New Roman";src:local("FreeSerif");unicode-range:U+0600-06FF}' : '';
 const server = Bun.serve({
   port: 0, hostname: '127.0.0.1',
   fetch(request) {
     const { pathname } = new URL(request.url);
     if (pathname === '/fixture.js') return new Response(script, { headers: { 'content-type': 'text/javascript' } });
-    if (pathname === '/styles.css') return new Response(readFileSync(dist('styles.css')), { headers: { 'content-type': 'text/css' } });
+    if (pathname === '/styles.css') return new Response(TIMES + readFileSync(dist('styles.css'), 'utf8'), { headers: { 'content-type': 'text/css' } });
     if (pathname !== '/') return new Response(null, { status: 404 });
     return new Response('<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><link rel="icon" href="data:,"><link rel="stylesheet" href="/styles.css"><style>body{margin:0}#root{display:flex;flex-wrap:wrap}section{flex:1 1 0;min-width:0}</style><div id="root"></div><script src="/fixture.js"></script>', { headers: { 'content-type': 'text/html' } });
   },
