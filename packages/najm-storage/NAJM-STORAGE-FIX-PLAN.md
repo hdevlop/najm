@@ -16,6 +16,13 @@ Phase 2 was built on 2026-12-29. Its tests use the tables that drizzle-kit makes
 
 Phase 3 was built on 2026-12-29. Listings were compared with a plain JavaScript model over random names on local files, SQLite, PostgreSQL 18 (sorted as English) and MySQL 8.4, and a page among 20,000 files took at most 0.2 s. The browser stores were upgraded across tabs in Chromium; Firefox and Safari were not tried. What is left of this plan is the bucket rename of 1.3.
 
+The two release checks were run on 2026-12-29 and asked for no change to the code:
+
+- **Data of 4.2.0.** The published 4.2.0 wrote 1,114 files (nested, accented and Arabic names, pictures with the wrong extension, an empty folder, a labelled and protected bucket, tags with one renamed, a Trash with a folder and a name that is also live) on local files, SQLite with and without foreign keys, PostgreSQL 18 and MySQL 8.4. The new version changed nothing by starting, except to add the buckets it was configured with, and read everything back byte for byte. After it had moved, tagged, trashed, restored and deleted files, 4.2.0 opened the same data again with nothing missing, and could still write and tag. On MySQL this included the column change of the changelog.
+- **The Studio of 4.2.0 on the new server**, in Chromium, on local and SQLite storage: browsing, preview, upload, folders, rename, cut, copy, paste, tags, deletion, Trash and sharing. It works, and what the new server refuses it refuses before any change. The same clicks on the 4.2.0 server replaced a file on rename, and deleted a live file for good from the Trash screen.
+
+Not tried: MariaDB, and the old Studio in Firefox or Safari. Two limits are older than this plan and stay: a folder cannot be renamed or moved on database storage (404, it was a 500), and a file name with a bare `%` is refused (400).
+
 ## Delivery order
 
 | Phase | Scope | Ready when |

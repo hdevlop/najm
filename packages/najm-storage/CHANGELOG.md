@@ -79,6 +79,19 @@ is a breaking release.
 - For an own provider: `move` and `copyFile` receive `{ overwrite }` and must
   refuse a taken destination without it; `purge` is new and optional.
 
+### Upgrading from 4.2.0
+
+- No migration is needed, and starting the new version changes no stored data
+  apart from adding the buckets you configure. 4.2.0 can open the data again if
+  you go back.
+- A Studio page of 4.2.0 that is still open goes on working. On database storage
+  its Delete is refused ("This storage has no Trash") until the page is reloaded:
+  it promised a Trash, and the file was deleted for good. Its Share is refused on
+  both bundled providers, and "Delete forever" does nothing, without saying why,
+  while a live file has the same name.
+- Pictures whose extension is wrong are served with another `Content-Type` than
+  before, for example `image/jpeg` for a JPEG named `photo.png`.
+
 ## 4.2.0 - 2026-12-13
 
 - Served files and previews are sent with `Cache-Control: private, no-store`
