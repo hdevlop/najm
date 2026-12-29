@@ -13,6 +13,13 @@ Object.assign(globalThis, {
   Node: window.Node,
   navigator: window.navigator,
   MutationObserver: window.MutationObserver,
+  ResizeObserver: window.ResizeObserver,
+  NodeFilter: window.NodeFilter,
+  CustomEvent: window.CustomEvent,
+  HTMLInputElement: window.HTMLInputElement,
+  getComputedStyle: window.getComputedStyle.bind(window),
+  requestAnimationFrame: window.requestAnimationFrame.bind(window),
+  cancelAnimationFrame: window.cancelAnimationFrame.bind(window),
 });
 
 const { cleanup } = await import('@testing-library/react');

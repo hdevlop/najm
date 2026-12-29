@@ -212,9 +212,12 @@ link outside an allowed root is refused. Production additionally requires
 | `/storage-studio/buckets` | `GET` | — | List all namespaces |
 | `/storage-studio/buckets/:namespace/files` | `GET` | `?prefix=`, `?delimiter=/` | List files in a namespace |
 | `/storage-studio/buckets/:namespace/files/presign` | `POST` | `{ path, method, ttlSeconds }` | Generate presigned URL |
-| `/storage-studio/:namespace/files/*` | `DELETE` | `?hard=true` | Soft delete file (fallback to hard) |
+| `/storage-studio/:namespace/files/*` | `DELETE` | `?hard=true` | Move the live file to Trash, or with `hard` delete it for good |
+| `/storage-studio/:namespace/files/batch-delete` | `POST` | `{ paths, hard? }` | The same for several files: `{ deleted, failed, errors }` |
+| `/storage-studio/:namespace/files/move`, `/copy` | `POST` | `{ from, to, overwrite? }` | Move or copy; a taken `to` is a 409 unless `overwrite` |
 | `/storage-studio/trash` | `GET` | — | List soft-deleted files across namespaces |
-| `/storage-studio/trash/restore` | `POST` | `{ namespace, path }` | Restore a file from trash |
+| `/storage-studio/trash/restore` | `POST` | `{ namespace, path }` | Restore a file from trash; a 409 when a live file took its place |
+| `/storage-studio/trash/purge` | `POST` | `{ namespace, path }` | Delete the trashed copy for good, never the live file |
 | `/storage-studio/usage` | `GET` | — | Aggregated usage stats |
 | `/storage-studio/activity` | `GET` | — | Recent audit log entries |
 
@@ -225,9 +228,27 @@ Not all providers support every Studio feature:
 | Feature | Local | DB |
 |---------|-------|-----|
 | Upload / download / list | ✓ | ✓ |
-| Soft delete / trash | ✓ | ✓ |
+| Soft delete / trash | ✓ | Only with a `deletedAt` column in your files table |
 | Presign | ✓ (HMAC) | Falls back to direct URL |
 | Serve path | ✓ | ✓ |
+
+### Deleting, moving and the Trash
+
+- Deleting a file through `StorageService`, REST or MCP is for good, and only
+  ever touches the live file, never a trashed copy of the same name.
+- Moving to the Trash never turns into a deletion. The bundled database schemas
+  have no `deletedAt` column, so they have no Trash: `softDeleteFile` and
+  `batchDelete` without `hard` answer 409, and Studio offers a permanent
+  deletion, named as such.
+- The Trash holds one file per path. Trashing a second one of the same name, or
+  restoring over a live file, answers 409 and keeps both.
+- `moveFile` and `copyFile` refuse a taken destination (409) unless
+  `{ overwrite: true }`. A missing source is a 404 and leaves the destination.
+- Buckets cannot be renamed: `updateBucket` with another name answers 409.
+
+A provider of your own receives `{ overwrite }` as the fourth argument of
+`move` and `copyFile`, refuses a taken destination itself, and implements
+`purge(namespace, path)` when it has a Trash.
 
 ### Configuration
 

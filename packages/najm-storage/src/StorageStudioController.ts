@@ -2,7 +2,7 @@
 // najm-storage - Studio Controller (admin API)
 // ============================================================================
 
-import { Controller, Get, Post, Delete, Put, Patch, Params, Body, Ctx, ArrayBufferBody, ContentType, Query, Inject } from 'najm-core';
+import { Controller, Get, Post, Delete, Put, Patch, Params, Body, Ctx, ArrayBufferBody, ContentType, Query, Inject, HttpError } from 'najm-core';
 import type { Context } from 'hono';
 import { StorageService } from './StorageService';
 import { AuditService } from './AuditService';
@@ -110,34 +110,30 @@ export class StorageStudioController {
     return uploaded;
   }
 
+  /** Moves the live file to the Trash, or with `?hard=true` deletes it for good. */
   @Delete('/:namespace/files/*')
   async deleteStudioFile(@Ctx() c: Context, @Params('namespace') namespace: string) {
     const filePath = this.extractFilePath(c, namespace, 'files/');
-    const hard = c.req.query('hard') === 'true';
+    const record = (action: string) => this.audit.write({ actor: 'studio', action, namespace, path: filePath });
 
-    let deleted = false;
-    if (!hard) {
-      try {
-        deleted = await this.storage.softDeleteFile(namespace, filePath);
-      } catch {
-        // provider does not support soft delete — fall through to hard delete
+    if (c.req.query('hard') !== 'true') {
+      if (!(await this.storage.softDeleteFile(namespace, filePath))) HttpError.create(404, `File not found: ${filePath}`);
+      await record('delete');
+      return { success: true };
+    }
+
+    // Up to 4.2 the Trash screen purged through here, so the request does not say which copy it means.
+    if (await this.storage.isTrashed(namespace, filePath)) {
+      if (await this.storage.getInfo(namespace, filePath)) {
+        HttpError.create(409, `"${filePath}" is both in the Trash and in its folder: delete it from the Trash with POST /trash/purge`);
       }
+      await this.storage.purgeFile(namespace, filePath);
+      await record('purge');
+      return { success: true };
     }
-
-    if (!deleted) {
-      try {
-        await this.storage.deleteFile(namespace, filePath);
-        deleted = true;
-      } catch {
-        deleted = false;
-      }
-    }
-
-    if (deleted) {
-      await this.audit.write({ actor: 'studio', action: hard ? 'hard-delete' : 'delete', namespace, path: filePath });
-    }
-
-    return { success: deleted };
+    await this.storage.deleteFile(namespace, filePath);
+    await record('hard-delete');
+    return { success: true };
   }
 
   @Get('/usage')
@@ -251,8 +247,17 @@ export class StorageStudioController {
 
   @Post('/trash/restore')
   async restore(@Body() body: { namespace: string; path: string }) {
-    const ok = await this.storage.restoreFile(body.namespace, body.path);
-    return { restored: ok };
+    if (!(await this.storage.restoreFile(body.namespace, body.path))) HttpError.create(404, `Not in the Trash: ${body.path}`);
+    await this.audit.write({ actor: 'studio', action: 'restore', namespace: body.namespace, path: body.path });
+    return { restored: true };
+  }
+
+  /** Deletes the trashed copy for good. A live file of the same name stays. */
+  @Post('/trash/purge')
+  async purge(@Body() body: { namespace: string; path: string }) {
+    if (!(await this.storage.purgeFile(body.namespace, body.path))) HttpError.create(404, `Not in the Trash: ${body.path}`);
+    await this.audit.write({ actor: 'studio', action: 'purge', namespace: body.namespace, path: body.path });
+    return { purged: true };
   }
 
   @Get('/preview-url')

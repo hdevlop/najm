@@ -3,12 +3,39 @@
 // ============================================================================
 
 import { promises as fs } from 'fs';
-import { join, dirname, extname } from 'path';
-import { createHash } from 'crypto';
-import type { IStorageProvider, FileInfo, ListOptions, ListResult, NamespaceInfo, BucketConfig, PreviewOptions, PreviewConfig, StorageCapabilities } from '../types';
+import { join, dirname, extname, posix } from 'path';
+import { createHash, randomUUID } from 'crypto';
+import { HttpError } from 'najm-core';
+import type { IStorageProvider, MoveOptions, FileInfo, ListOptions, ListResult, NamespaceInfo, BucketConfig, PreviewOptions, PreviewConfig, StorageCapabilities } from '../types';
 import { FileCategory, getFileCategoryFromMimeType, inferMimeTypeFromPath } from '../fileUtils';
 
 const FOLDER_PLACEHOLDER = '.keep';
+const TRASH = '.trash';
+
+/** What a file system answers when it has no hard links, or none between these two places. */
+const NO_HARD_LINKS = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EMLINK', 'UNKNOWN']);
+
+function errorCode(error: unknown): string | undefined {
+  return (error as NodeJS.ErrnoException | undefined)?.code;
+}
+
+/** `photos/` and `photos` are one place. */
+function withoutEndSlash(filePath: string): string {
+  return filePath.replace(/\/+$/, '');
+}
+
+/** In the Trash's own folder, however it is written: Windows ignores letter case and a name's last dots and spaces. */
+function isTrashPath(filePath: string): boolean {
+  return /^\.trash[. ]*$/i.test(posix.normalize(filePath.replace(/\\/g, '/')).split('/')[0] ?? '');
+}
+
+function assertOutsideTrash(...paths: string[]): void {
+  if (paths.some(isTrashPath)) HttpError.create(400, 'The Trash folder is reached by restoring and purging only');
+}
+
+function refuseTaken(filePath: string): never {
+  return HttpError.create(409, `"${filePath}" already exists`) as never;
+}
 
 function isFolderPlaceholder(filePath: string): boolean {
   return filePath === FOLDER_PLACEHOLDER || filePath.endsWith(`/${FOLDER_PLACEHOLDER}`);
@@ -32,6 +59,8 @@ function parseBoundedInt(value: number | undefined, min: number, max: number): n
 export class LocalStorageProvider implements IStorageProvider {
   private readonly previewConfig?: PreviewConfig;
   private readonly inflight = new Map<string, Promise<Uint8Array | null>>();
+  /** The bucket list is read, changed and written: one change at a time. */
+  private bucketChange: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly basePath: string, previewConfig?: PreviewConfig) {
     this.previewConfig = previewConfig
@@ -41,6 +70,10 @@ export class LocalStorageProvider implements IStorageProvider {
 
   private resolve(namespace: string, filePath: string): string {
     return join(this.basePath, namespace, filePath);
+  }
+
+  private trashSlot(namespace: string, filePath: string): string {
+    return join(this.basePath, namespace, TRASH, withoutEndSlash(filePath));
   }
 
   private get previewCacheRoot(): string {
@@ -83,6 +116,7 @@ export class LocalStorageProvider implements IStorageProvider {
   }
 
   async save(namespace: string, filePath: string, data: Buffer, _mimeType: string): Promise<void> {
+    assertOutsideTrash(filePath);
     const dest = this.resolve(namespace, filePath);
     await fs.mkdir(dirname(dest), { recursive: true });
     await fs.writeFile(dest, data);
@@ -90,19 +124,14 @@ export class LocalStorageProvider implements IStorageProvider {
   }
 
   async delete(namespace: string, filePath: string): Promise<boolean> {
+    if (isTrashPath(filePath)) return false;
     try {
       await fs.unlink(this.resolve(namespace, filePath));
-      await this.invalidatePreviewCache(namespace, filePath);
-      return true;
     } catch {
-      try {
-        await fs.unlink(join(this.basePath, namespace, '.trash', filePath));
-        await this.invalidatePreviewCache(namespace, filePath);
-        return true;
-      } catch {
-        return false;
-      }
+      return false;
     }
+    await this.invalidatePreviewCache(namespace, filePath);
+    return true;
   }
 
   async list(namespace: string): Promise<FileInfo[]> {
@@ -115,7 +144,7 @@ export class LocalStorageProvider implements IStorageProvider {
       for (const entry of entries) {
         try {
           const relPath = entry.full.slice(nsDir.length + 1).replace(/\\/g, '/');
-          if (relPath.startsWith('.trash')) continue;
+          if (isTrashPath(relPath)) continue;
           if (isFolderPlaceholder(relPath)) continue;
           const stat = await fs.stat(entry.full);
           const mimeType = inferMimeTypeFromPath(relPath) ?? 'application/octet-stream';
@@ -176,7 +205,7 @@ export class LocalStorageProvider implements IStorageProvider {
 
     for (const entry of all) {
       const rel = entry.full.slice(base.length + 1).replace(/\\/g, '/');
-      if (rel.startsWith('.trash')) continue;
+      if (isTrashPath(rel)) continue;
       if (prefix && !rel.startsWith(prefix)) continue;
       if (delimiter) {
         const rest = rel.slice(prefix.length);
@@ -217,46 +246,165 @@ export class LocalStorageProvider implements IStorageProvider {
     }
   }
 
-  async move(namespace: string, from: string, to: string): Promise<void> {
-    const src = this.resolve(namespace, from);
-    const dst = this.resolve(namespace, to);
-    await fs.mkdir(dirname(dst), { recursive: true });
-    await fs.rename(src, dst);
+  async move(namespace: string, from: string, to: string, options: MoveOptions = {}): Promise<void> {
+    assertOutsideTrash(from, to);
+    const src = this.resolve(namespace, withoutEndSlash(from));
+    const dst = this.resolve(namespace, withoutEndSlash(to));
+    if (src === dst) return;
+    await this.place(src, dst, from, to, options.overwrite === true);
     await this.invalidatePreviewCache(namespace, from);
     await this.invalidatePreviewCache(namespace, to);
   }
 
-  async copyFile(namespace: string, from: string, to: string): Promise<void> {
+  async copyFile(namespace: string, from: string, to: string, options: MoveOptions = {}): Promise<void> {
+    assertOutsideTrash(from, to);
     const src = this.resolve(namespace, from);
     const dst = this.resolve(namespace, to);
+    if (src === dst) return;
+    const source = await this.entry(src);
+    if (!source) HttpError.create(404, `File not found: ${from}`);
+    if (source!.isDirectory()) HttpError.create(400, 'Folders cannot be copied');
+    const target = await this.entry(dst);
+    if (target && (!options.overwrite || target.isDirectory())) refuseTaken(to);
     await fs.mkdir(dirname(dst), { recursive: true });
-    await fs.copyFile(src, dst);
+    if (options.overwrite) {
+      // Beside the destination, then over it in one step: a copy that fails leaves the old file whole.
+      const partial = join(dirname(dst), `.${randomUUID()}.partial`);
+      try {
+        await fs.copyFile(src, partial);
+        await fs.rename(partial, dst);
+      } catch (error) {
+        await fs.unlink(partial).catch(() => {});
+        throw error;
+      }
+    } else {
+      await this.copyIntoFreeName(src, dst, to);
+    }
     await this.invalidatePreviewCache(namespace, to);
   }
 
-  async softDelete(namespace: string, filePath: string): Promise<boolean> {
-    const src = this.resolve(namespace, filePath);
-    const dst = join(this.basePath, namespace, '.trash', filePath);
+  private async entry(full: string) {
     try {
-      await fs.mkdir(dirname(dst), { recursive: true });
-      await fs.rename(src, dst);
-      await this.invalidatePreviewCache(namespace, filePath);
-      return true;
-    } catch {
-      return false;
+      return await fs.lstat(full, { bigint: true });
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT' || errorCode(error) === 'ENOTDIR') return null;
+      throw error;
     }
   }
 
-  async restore(namespace: string, filePath: string): Promise<boolean> {
-    const src = join(this.basePath, namespace, '.trash', filePath);
-    const dst = this.resolve(namespace, filePath);
+  /**
+   * Gives a file or a folder another name. A taken name is refused by the file
+   * system itself, not only by looking first, so that of two moves to one name
+   * one is refused. Only a file replaces a file, in one step.
+   */
+  private async place(src: string, dst: string, from: string, to: string, overwrite = false): Promise<void> {
+    const source = await this.entry(src);
+    if (!source) HttpError.create(404, `File not found: ${from}`);
+    const folder = source!.isDirectory();
+    if (folder && `${dst}`.startsWith(join(src, '/'))) HttpError.create(400, 'A folder cannot be moved into itself');
+    const target = await this.entry(dst);
+    // The same file under another letter case, where the file system does not tell them apart.
+    const recased = !!target && src.toLowerCase() === dst.toLowerCase() && target.ino === source!.ino && target.dev === source!.dev;
+    if (target && !recased && (!overwrite || folder || target.isDirectory())) refuseTaken(to);
+
+    await fs.mkdir(dirname(dst), { recursive: true });
+    if (recased || (overwrite && !folder)) return fs.rename(src, dst);
+    if (folder) {
+      try {
+        // A folder never replaces a file, nor a folder that holds anything.
+        return await fs.rename(src, dst);
+      } catch (error) {
+        if (await this.entry(dst)) refuseTaken(to);
+        throw error;
+      }
+    }
     try {
-      await fs.mkdir(dirname(dst), { recursive: true });
-      await fs.rename(src, dst);
-      await this.invalidatePreviewCache(namespace, filePath);
-      return true;
+      await fs.link(src, dst);
+    } catch (error) {
+      if (errorCode(error) === 'EEXIST') refuseTaken(to);
+      if (errorCode(error) === 'ENOENT') HttpError.create(404, `File not found: ${from}`);
+      if (!NO_HARD_LINKS.has(errorCode(error) ?? '')) throw error;
+      await this.copyIntoFreeName(src, dst, to);
+      const { atime, mtime } = await fs.stat(src).catch(() => ({ atime: new Date(), mtime: new Date() }));
+      await fs.utimes(dst, atime, mtime).catch(() => {});
+    }
+    try {
+      await fs.unlink(src);
+    } catch (error) {
+      // Two names for one file: the old one stays (or another move took it), the new one goes.
+      await fs.unlink(dst).catch(() => {});
+      if (errorCode(error) === 'ENOENT') HttpError.create(404, `File not found: ${from}`);
+      throw error;
+    }
+  }
+
+  /** Takes the name first, so that what a failure removes is only ever what this call made. */
+  private async copyIntoFreeName(src: string, dst: string, to: string): Promise<void> {
+    try {
+      await (await fs.open(dst, 'wx')).close();
+    } catch (error) {
+      if (errorCode(error) === 'EEXIST') refuseTaken(to);
+      throw error;
+    }
+    try {
+      await fs.copyFile(src, dst);
+    } catch (error) {
+      await fs.unlink(dst).catch(() => {});
+      throw error;
+    }
+  }
+
+  async softDelete(namespace: string, filePath: string): Promise<boolean> {
+    if (isTrashPath(filePath)) return false;
+    const src = this.resolve(namespace, withoutEndSlash(filePath));
+    if (!(await this.entry(src))) return false;
+    const slot = this.trashSlot(namespace, filePath);
+    await this.dropEmptyFolder(slot);
+    if (await this.entry(slot)) {
+      HttpError.create(409, `The Trash already holds "${filePath}": restore it or delete it for good first`);
+    }
+    await this.place(src, slot, filePath, filePath);
+    await this.invalidatePreviewCache(namespace, filePath);
+    return true;
+  }
+
+  async restore(namespace: string, filePath: string): Promise<boolean> {
+    const slot = this.trashSlot(namespace, filePath);
+    if (!(await this.entry(slot))) return false;
+    await this.place(slot, this.resolve(namespace, withoutEndSlash(filePath)), filePath, filePath);
+    await this.dropEmptyTrashFolders(namespace, filePath);
+    await this.invalidatePreviewCache(namespace, filePath);
+    return true;
+  }
+
+  async purge(namespace: string, filePath: string): Promise<boolean> {
+    try {
+      await fs.unlink(this.trashSlot(namespace, filePath));
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT' || errorCode(error) === 'ENOTDIR') return false;
+      throw error;
+    }
+    await this.dropEmptyTrashFolders(namespace, filePath);
+    return true;
+  }
+
+  /** The Trash's folders whose last file has left it: a hidden placeholder must not hold their name. */
+  private async dropEmptyTrashFolders(namespace: string, filePath: string): Promise<void> {
+    const parts = withoutEndSlash(filePath).split('/').slice(0, -1);
+    for (; parts.length; parts.pop()) await this.dropEmptyFolder(join(this.basePath, namespace, TRASH, ...parts));
+  }
+
+  /** Removes a folder that shows no file. Never recursively: a file arriving meanwhile stays. */
+  private async dropEmptyFolder(dir: string): Promise<void> {
+    try {
+      const entries = await fs.readdir(dir, { withFileTypes: true });
+      for (const entry of entries) if (entry.isDirectory()) await this.dropEmptyFolder(join(dir, entry.name));
+      const left = await fs.readdir(dir);
+      if (left.length === 1 && left[0] === FOLDER_PLACEHOLDER) await fs.unlink(join(dir, FOLDER_PLACEHOLDER));
+      else if (left.length) return;
+      await fs.rmdir(dir);
     } catch {
-      return false;
+      // not a folder, or no longer empty
     }
   }
 
@@ -496,22 +644,38 @@ export class LocalStorageProvider implements IStorageProvider {
     return join(this.basePath, '.buckets.json');
   }
 
+  /** The registered buckets. An unreadable list throws: written back as empty, it would lose every label and protection. */
   private async readBuckets(): Promise<BucketConfig[]> {
+    let raw: string;
     try {
-      const raw = await fs.readFile(this.bucketsJsonPath, 'utf-8');
-      return JSON.parse(raw) as BucketConfig[];
-    } catch {
-      return [];
+      raw = await fs.readFile(this.bucketsJsonPath, 'utf-8');
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT') return [];
+      throw error;
     }
+    return JSON.parse(raw) as BucketConfig[];
   }
 
   private async writeBuckets(buckets: BucketConfig[]): Promise<void> {
     await fs.mkdir(this.basePath, { recursive: true });
-    await fs.writeFile(this.bucketsJsonPath, JSON.stringify(buckets, null, 2));
+    const partial = `${this.bucketsJsonPath}.${randomUUID()}.partial`;
+    try {
+      await fs.writeFile(partial, JSON.stringify(buckets, null, 2));
+      await fs.rename(partial, this.bucketsJsonPath);
+    } catch (error) {
+      await fs.unlink(partial).catch(() => {});
+      throw error;
+    }
+  }
+
+  private changeBuckets<T>(change: () => Promise<T>): Promise<T> {
+    const done = this.bucketChange.then(change);
+    this.bucketChange = done.catch(() => {});
+    return done;
   }
 
   async listBuckets(): Promise<BucketConfig[]> {
-    const buckets = await this.readBuckets();
+    const buckets = await this.readBuckets().catch(() => [] as BucketConfig[]);
     // Also include directories not yet in registry
     try {
       const entries = await fs.readdir(this.basePath, { withFileTypes: true });
@@ -527,47 +691,39 @@ export class LocalStorageProvider implements IStorageProvider {
   }
 
   async createBucket(config: BucketConfig): Promise<void> {
-    const buckets = await this.readBuckets();
-    if (buckets.find((b) => b.name === config.name)) {
-      throw new Error(`Bucket "${config.name}" already exists`);
-    }
-    buckets.push(config);
-    await fs.mkdir(join(this.basePath, config.name), { recursive: true });
-    await this.writeBuckets(buckets);
+    return this.changeBuckets(async () => {
+      const buckets = await this.readBuckets();
+      if (buckets.find((b) => b.name === config.name)) {
+        throw new Error(`Bucket "${config.name}" already exists`);
+      }
+      buckets.push(config);
+      await fs.mkdir(join(this.basePath, config.name), { recursive: true });
+      await this.writeBuckets(buckets);
+    });
   }
 
   async updateBucket(name: string, patch: Partial<BucketConfig>): Promise<void> {
-    const buckets = await this.readBuckets();
-    const idx = buckets.findIndex((b) => b.name === name);
-    if (idx === -1) {
-      // if directory exists, promote to registered bucket
-      try {
-        const stat = await fs.stat(join(this.basePath, name));
-        if (stat.isDirectory()) {
-          buckets.push({ name, ...patch });
-          await this.writeBuckets(buckets);
-          return;
-        }
-      } catch { /* not found */ }
-      throw new Error(`Bucket "${name}" not found`);
-    }
-    buckets[idx] = { ...buckets[idx], ...patch, name: buckets[idx].name };
-    if (patch.name && patch.name !== name) {
-      await fs.rename(join(this.basePath, name), join(this.basePath, patch.name));
-    }
-    await this.writeBuckets(buckets);
+    if (patch.name !== undefined && patch.name !== name) HttpError.create(409, 'Renaming a bucket is not supported');
+    return this.changeBuckets(async () => {
+      const buckets = await this.readBuckets();
+      const idx = buckets.findIndex((b) => b.name === name);
+      if (idx >= 0) buckets[idx] = { ...buckets[idx], ...patch, name };
+      // a folder not registered yet becomes a registered bucket
+      else if ((await this.entry(join(this.basePath, name)))?.isDirectory()) buckets.push({ ...patch, name });
+      else throw new Error(`Bucket "${name}" not found`);
+      await this.writeBuckets(buckets);
+    });
   }
 
   async deleteBucket(name: string): Promise<void> {
-    const buckets = await this.readBuckets();
-    const bucket = buckets.find((b) => b.name === name);
-    if (bucket?.protected) {
-      throw new Error(`Bucket "${name}" is protected and cannot be deleted`);
-    }
-    const filtered = buckets.filter((b) => b.name !== name);
-    await this.writeBuckets(filtered);
-    try {
+    return this.changeBuckets(async () => {
+      const buckets = await this.readBuckets();
+      if (buckets.find((b) => b.name === name)?.protected) {
+        throw new Error(`Bucket "${name}" is protected and cannot be deleted`);
+      }
+      // Still listed when its files could not all be removed.
       await fs.rm(join(this.basePath, name), { recursive: true, force: true });
-    } catch { /* may not exist */ }
+      await this.writeBuckets(buckets.filter((b) => b.name !== name));
+    });
   }
 }

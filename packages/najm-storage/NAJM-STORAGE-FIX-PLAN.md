@@ -6,6 +6,12 @@ Prevent permanent data loss first. Then bring the database, filesystem, Studio a
 
 The review ran the package test script with **226 passes and zero failures**. Separate reproductions used temporary local files, SQLite with foreign keys enabled, in-memory PostgreSQL through PGlite and fake IndexedDB. MySQL was reviewed from source only. The cases below need permanent regression coverage.
 
+## Status
+
+Phase 1 was built on 2026-12-29 for the unsafe operations. Bucket renames are refused, not implemented: the three open boxes of 1.3 (moving the files, their ids and their tags, and the report that must come before) are left for later.
+
+It was run on Windows and Linux, SQLite, PGlite, PostgreSQL 18 and MySQL 8.4. The MySQL run needed a `latin1` database: in `utf8mb4` the bundled schema cannot be created, because the `storage_file_tags_pk` index is longer than MySQL's 3072 bytes. This is part of 2.1.
+
 ## Delivery order
 
 | Phase | Scope | Ready when |
@@ -22,25 +28,25 @@ Ship the P1 protections independently if the schema work takes longer. Where a p
 
 Work in [StorageService](src/StorageService.ts), [StorageStudioController](src/StorageStudioController.ts), [LocalStorageProvider](src/providers/LocalStorageProvider.ts), [DbStorageProvider](src/providers/DbStorageProvider.ts) and the [Studio explorer](src/studio/features/explorer/).
 
-- [ ] Keep the generic REST, MCP and service single-file delete operations scoped to the active file. Remove the local provider's fallback from an unsuccessful live unlink to unlinking the Trash path.
-- [ ] Give Studio a distinct purge operation that targets only a Trash entry. Update [TrashView](src/studio/features/trash/components/TrashView.tsx) and the controller together. Reject ambiguous legacy requests when a live file and a trashed copy coexist. Keep existing local `.trash` entries visible and recoverable.
-- [ ] Remove the automatic hard-delete fallback from both single and batch requests. A missing source, unsupported operation or failed rename must leave existing bytes intact. Return a conflict for restore into an occupied path and for a second move into an occupied Trash slot. Preserve both versions.
-- [ ] Honor `capabilities.trash` throughout Studio. The bundled SQLite, PostgreSQL and MySQL schemas lack `deletedAt`. For these schemas, offer only an explicitly confirmed permanent delete and hide restore. A request from an older client expecting Trash must fail safely. Keep custom schemas with Trash support working. Defer adding database Trash to a separately reviewed migration.
-- [ ] Check `failed`, `success` and `restored` before clearing selection or closing a dialog. Report failures per file. Audit only completed operations with the correct action.
+- [x] Keep the generic REST, MCP and service single-file delete operations scoped to the active file. Remove the local provider's fallback from an unsuccessful live unlink to unlinking the Trash path.
+- [x] Give Studio a distinct purge operation that targets only a Trash entry. Update [TrashView](src/studio/features/trash/components/TrashView.tsx) and the controller together. Reject ambiguous legacy requests when a live file and a trashed copy coexist. Keep existing local `.trash` entries visible and recoverable.
+- [x] Remove the automatic hard-delete fallback from both single and batch requests. A missing source, unsupported operation or failed rename must leave existing bytes intact. Return a conflict for restore into an occupied path and for a second move into an occupied Trash slot. Preserve both versions.
+- [x] Honor `capabilities.trash` throughout Studio. The bundled SQLite, PostgreSQL and MySQL schemas lack `deletedAt`. For these schemas, offer only an explicitly confirmed permanent delete and hide restore. A request from an older client expecting Trash must fail safely. Keep custom schemas with Trash support working. Defer adding database Trash to a separately reviewed migration.
+- [x] Check `failed`, `success` and `restored` before clearing selection or closing a dialog. Report failures per file. Audit only completed operations with the correct action.
 
 **Regression cases** — Save A, trash A, save B at the same path. Purging A must leave B byte-for-byte intact. In a fresh run, restoring A must preserve both and return a conflict. Repeat a soft delete twice, simulate a filesystem error and submit a batch containing one missing path. Verify Trash contents, active bytes, UI feedback and audit entries. Run the unsupported case against each bundled schema.
 
 ### 1.2 Make moves safe on conflict and failure
 
-- [ ] Remove the preemptive destination delete in `StorageService.moveFile`. Pass overwrite intent through [IStorageProvider](src/types.ts) and apply it inside the provider. Reject collisions by default. Require explicit replacement from rename, drag, move and paste. Treat identical normalized paths as a no-op.
-- [ ] For local files, use a filesystem operation that fails if the destination exists for no-overwrite moves. Avoid a separate existence check followed by an unconditional rename. For replacement, use a same-volume atomic replace where available. Reject unsupported cases without removing either file. Cover directories and case-only renames separately.
-- [ ] For database moves, resolve source, destination, file ID changes and tag assignments in one transaction. Use the constraint-safe sequence in 2.1. Emit events and invalidate previews only after success.
+- [x] Remove the preemptive destination delete in `StorageService.moveFile`. Pass overwrite intent through [IStorageProvider](src/types.ts) and apply it inside the provider. Reject collisions by default. Require explicit replacement from rename, drag, move and paste. Treat identical normalized paths as a no-op.
+- [x] For local files, use a filesystem operation that fails if the destination exists for no-overwrite moves. Avoid a separate existence check followed by an unconditional rename. For replacement, use a same-volume atomic replace where available. Reject unsupported cases without removing either file. Cover directories and case-only renames separately.
+- [x] For database moves, resolve source, destination, file ID changes and tag assignments in one transaction. Use the constraint-safe sequence in 2.1. Emit events and invalidate previews only after success.
 
 **Regression cases** — Exercise omitted, false and true overwrite values. Test missing source, occupied destination, concurrent writers, forced failure during replacement and a tagged source. Check both paths, contents and tags after each attempt on Windows, Linux and the supported database dialects.
 
 ### 1.3 Keep bucket names and stored identities consistent
 
-- [ ] Until a complete rename is available, reject the rename before mutation. Check for an occupied destination including unregistered directories and namespaces containing files. Preserve simultaneous label and policy edits.
+- [x] Until a complete rename is available, reject the rename before mutation. Check for an occupied destination including unregistered directories and namespaces containing files. Preserve simultaneous label and policy edits.
 - [ ] Locally, update the directory and the correct name in `.buckets.json` for registered and discovered buckets. Stage the registry update, serialize conflicting mutations and record enough state to recover after interruption. Test a failed registry write after the directory moved.
 - [ ] In the database, move the bucket row, file namespaces, derived `namespace/path` IDs, tag namespaces and file-tag links together. Preserve opaque tag IDs as described in 2.1. Reject collisions and roll back the full transaction on failure.
 - [ ] Before enabling renames on existing installations, provide a read-only report of mismatched file IDs, duplicate target identities and orphaned links. Refuse affected writes until reconciled. Never infer which of two conflicting files to discard. Document backup, explicit repair and post-repair checks.

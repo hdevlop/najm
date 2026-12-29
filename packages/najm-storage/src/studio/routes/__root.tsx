@@ -3,6 +3,7 @@ import { createRootRoute, Outlet, useNavigate, useRouterState } from '@tanstack/
 import { NSidebar } from 'najm-kit';
 import { BarChart3, Archive, HardDrive, Trash2, Link, Tag } from 'lucide-react';
 import { useBuckets } from '@/features/dashboard/hooks/useBuckets';
+import { useTagCapabilities } from '@/features/tags/hooks/useTagCapabilities';
 import { useUsage } from '@/features/dashboard/hooks/useUsage';
 import { STORAGE_QUOTA_BYTES } from '@/features/dashboard/constants';
 import { formatBytes } from '@/lib/format';
@@ -25,6 +26,7 @@ function RootLayout() {
   const searchRef = useRef<HTMLInputElement>(null);
   const { data: bucketsData } = useBuckets();
   const { data: usage } = useUsage();
+  const { data: capabilities } = useTagCapabilities();
 
   const activeBucket = (search as any)?.bucket as string | undefined;
   const canUpload = !!activeBucket;
@@ -41,10 +43,10 @@ function RootLayout() {
       icon: Archive,
       sectionLabel: 'Buckets',
     })),
-    { id: 'trash', label: 'Trash', icon: Trash2, sectionLabel: 'Management' },
+    ...(capabilities.trash ? [{ id: 'trash', label: 'Trash', icon: Trash2, sectionLabel: 'Management' }] : []),
     { id: 'shared', label: 'Shared', icon: Link, sectionLabel: 'Management' },
     { id: 'tags', label: 'Tags', icon: Tag, sectionLabel: 'Management' },
-  ], [bucketsData]);
+  ], [bucketsData, capabilities.trash]);
 
   const activePath = useMemo(() => {
     if (pathname === '/trash') return 'trash';

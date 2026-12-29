@@ -164,7 +164,8 @@ export class StorageValidator {
   }
 
   validateNamespace(namespace: string): string {
-    if (!namespace || namespace.includes('..') || namespace.includes('/') || namespace.includes('\\') || namespace.includes('\0')) {
+    // Only dots and spaces is the storage folder itself (Windows drops them from the end of a name).
+    if (!namespace || /^[. ]*$/.test(namespace) || namespace.includes('..') || namespace.includes('/') || namespace.includes('\\') || namespace.includes('\0')) {
       HttpError.create(400, 'Invalid namespace: must be a simple name without path separators');
     }
     return namespace;

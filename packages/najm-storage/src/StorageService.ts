@@ -4,10 +4,10 @@
 
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { isAbsolute, relative, resolve as resolvePath, sep } from 'node:path';
-import { Service, Meta, Inject, DI, Container, LoggerService } from 'najm-core';
+import { Service, Meta, Inject, DI, Container, LoggerService, HttpError } from 'najm-core';
 import { Events } from 'najm-event';
 import { STORAGE_CONFIG } from './tokens';
-import type { StorageConfig, IStorageProvider, FileInfo, StorageSchema, StorageDialect, ProcessFileOptions, ListOptions, ListResult, NamespaceInfo, UsageSummary, UsageCategory, BucketConfig, PreviewOptions, TagInfo, StorageCapabilities } from './types';
+import type { StorageConfig, IStorageProvider, FileInfo, StorageSchema, StorageDialect, ProcessFileOptions, ListOptions, ListResult, NamespaceInfo, UsageSummary, UsageCategory, BucketConfig, PreviewOptions, TagInfo, StorageCapabilities, MoveOptions, BatchDeleteResult } from './types';
 import { LocalStorageProvider } from './providers/LocalStorageProvider';
 import { DbStorageProvider } from './providers/DbStorageProvider';
 import { storageSchema as pgSchema } from './schema/pg';
@@ -392,12 +392,14 @@ export class StorageService {
   }
 
   async updateBucket(name: string, patch: Partial<BucketConfig>): Promise<void> {
+    this.validator.validateNamespace(name);
     if (patch.name) this.validator.validateNamespace(patch.name);
     if (!this.provider.updateBucket) throw new Error('Provider does not support bucket updates');
     return this.provider.updateBucket(name, patch);
   }
 
   async deleteBucket(name: string): Promise<void> {
+    this.validator.validateNamespace(name);
     if (!this.provider.deleteBucket) throw new Error('Provider does not support bucket deletion');
     return this.provider.deleteBucket(name);
   }
@@ -408,66 +410,96 @@ export class StorageService {
     return { files: await this.provider.list(safeNamespace), folders: [], nextCursor: null };
   }
 
-  async moveFile(namespace: string, from: string, to: string, options: { overwrite?: boolean } = {}): Promise<void> {
+  /**
+   * Gives a file another path. A taken path is refused (409) unless
+   * `overwrite`, which replaces the file there; a failure keeps both.
+   */
+  async moveFile(namespace: string, from: string, to: string, options: MoveOptions = {}): Promise<void> {
     if (!this.provider.move) throw new Error('Provider does not support move');
     const safeNs = this.validator.validateNamespace(namespace);
     const safeFrom = this.validator.normalizePath(from);
     const safeTo = this.validator.normalizePath(to);
-    if (options.overwrite && safeFrom !== safeTo) {
-      await this.provider.delete(safeNs, safeTo);
-    }
-    await this.provider.move(safeNs, safeFrom, safeTo);
+    if (safeFrom === safeTo) return;
+    await this.provider.move(safeNs, safeFrom, safeTo, { overwrite: options.overwrite === true });
     this.events.emit('storage.moved', { namespace: safeNs, from: safeFrom, to: safeTo });
   }
 
-  async copyFile(namespace: string, from: string, to: string, options: { overwrite?: boolean } = {}): Promise<void> {
+  /** Copies a file. A taken path is refused (409) unless `overwrite`. */
+  async copyFile(namespace: string, from: string, to: string, options: MoveOptions = {}): Promise<void> {
     if (!this.provider.copyFile) throw new Error('Provider does not support copyFile');
     const safeNs = this.validator.validateNamespace(namespace);
     const safeFrom = this.validator.normalizePath(from);
     const safeTo = this.validator.normalizePath(to);
-    if (options.overwrite === false) {
-      const existing = await this.provider.getInfo(safeNs, safeTo);
-      if (existing) throw new Error(`File already exists: ${safeTo}`);
-    }
-    await this.provider.copyFile(safeNs, safeFrom, safeTo);
+    if (safeFrom === safeTo) return;
+    await this.provider.copyFile(safeNs, safeFrom, safeTo, { overwrite: options.overwrite === true });
     this.events.emit('storage.copied', { namespace: safeNs, from: safeFrom, to: safeTo });
   }
 
-  async batchDelete(namespace: string, paths: string[], opts: { hard?: boolean } = {}): Promise<{ deleted: string[]; failed: string[] }> {
+  /** Whether this storage keeps deleted files. The bundled database schemas do not. */
+  private get hasTrash(): boolean {
+    return this.provider.getCapabilities ? this.provider.getCapabilities().trash : !!this.provider.softDelete;
+  }
+
+  private ensureTrash(): void {
+    if (!this.hasTrash) HttpError.create(409, 'This storage has no Trash: ask for a permanent deletion instead');
+  }
+
+  /**
+   * Moves files to the Trash, or with `hard` deletes the live files for good.
+   * One is never done in place of the other: a storage without a Trash refuses
+   * the whole request, and a file that could not be moved is reported in `failed`.
+   */
+  async batchDelete(namespace: string, paths: string[], opts: { hard?: boolean } = {}): Promise<BatchDeleteResult> {
     const safeNamespace = this.validator.validateNamespace(namespace);
-    const deleted: string[] = [];
-    const failed: string[] = [];
+    if (!opts.hard) this.ensureTrash();
+    const result: BatchDeleteResult = { deleted: [], failed: [], errors: [] };
     for (const raw of paths) {
       try {
         const filePath = this.validator.normalizePath(raw);
-        let ok = false;
-        if (!opts.hard && this.provider.softDelete) {
-          ok = await this.provider.softDelete(safeNamespace, filePath);
-        }
-        // Fall back to hard delete when soft delete is unsupported or failed
-        if (!ok) ok = await this.provider.delete(safeNamespace, filePath);
-        if (ok) deleted.push(raw);
-        else failed.push(raw);
-      } catch {
-        failed.push(raw);
+        const done = opts.hard
+          ? await this.provider.delete(safeNamespace, filePath)
+          : await this.provider.softDelete!(safeNamespace, filePath);
+        this.validator.ensureDeleteSucceeded(done, filePath);
+        result.deleted.push(raw);
+      } catch (error) {
+        result.failed.push(raw);
+        // A disk or database error names the server's own folders and queries: only its code leaves.
+        const { status, message, code } = error as { status?: number; message?: string; code?: string };
+        result.errors.push({ path: raw, message: status && message ? message : `Could not be deleted${code ? ` (${code})` : ''}` });
       }
     }
-    this.events.emit('storage.batchDeleted', { namespace: safeNamespace, deleted });
-    return { deleted, failed };
+    if (result.deleted.length) this.events.emit('storage.batchDeleted', { namespace: safeNamespace, deleted: result.deleted });
+    return result;
   }
 
+  /** Moves the live file to the Trash. False when there is none. */
   async softDeleteFile(namespace: string, filePath: string): Promise<boolean> {
-    if (!this.provider.softDelete) throw new Error('Provider does not support soft delete');
+    this.ensureTrash();
     const target = this.validator.resolveTarget(namespace, filePath);
-    const ok = await this.provider.softDelete(target.namespace, target.filePath);
+    const ok = await this.provider.softDelete!(target.namespace, target.filePath);
     if (ok) this.events.emit('storage.deleted', { namespace: target.namespace, filePath: target.filePath });
     return ok;
   }
 
+  /** Brings a file back from the Trash. False when the Trash has none; refused (409) when its place is taken. */
   async restoreFile(namespace: string, filePath: string): Promise<boolean> {
     if (!this.provider.restore) throw new Error('Provider does not support restore');
     const target = this.validator.resolveTarget(namespace, filePath);
     return this.provider.restore(target.namespace, target.filePath);
+  }
+
+  /** Deletes the trashed copy for good, never the live file. False when the Trash has none. */
+  async purgeFile(namespace: string, filePath: string): Promise<boolean> {
+    this.ensureTrash();
+    if (!this.provider.purge) HttpError.create(409, 'This storage cannot delete from the Trash');
+    const target = this.validator.resolveTarget(namespace, filePath);
+    return this.provider.purge!(target.namespace, target.filePath);
+  }
+
+  /** Whether the Trash holds a file of this name. */
+  async isTrashed(namespace: string, filePath: string): Promise<boolean> {
+    const target = this.validator.resolveTarget(namespace, filePath);
+    return (await this.listTrash()).some((file) => file.namespace === target.namespace && file.filePath === target.filePath);
   }
 
   async listTrash(): Promise<FileInfo[]> {

@@ -163,10 +163,27 @@ export interface StorageFileDto {
   updatedAt: string;
 }
 
+export interface MoveOptions {
+  /** Replace the file already at the destination. Without it a taken name is refused. */
+  overwrite?: boolean;
+}
+
+export interface BatchDeleteResult {
+  deleted: string[];
+  failed: string[];
+  /** Why each of `failed` was left where it is. */
+  errors: Array<{ path: string; message: string }>;
+}
+
+/**
+ * What a provider must keep to: no operation loses a file nobody asked to lose.
+ * A refusal (status 409, or 404 for a missing source) leaves every file as it was.
+ */
 export interface IStorageProvider {
   get(namespace: string, filePath: string): Promise<Buffer | null>;
   getInfo(namespace: string, filePath: string): Promise<FileInfo | null>;
   save(namespace: string, filePath: string, data: Buffer, mimeType: string): Promise<void>;
+  /** Deletes the live file, for good. Never a trashed copy of the same name: that is `purge`. */
   delete(namespace: string, filePath: string): Promise<boolean>;
   list(namespace: string): Promise<FileInfo[]>;
   deleteAll(namespace: string): Promise<void>;
@@ -174,10 +191,15 @@ export interface IStorageProvider {
   listObjects?(namespace: string, options?: ListOptions): Promise<ListResult>;
   listNamespaces?(): Promise<NamespaceInfo[]>;
   listTrash?(): Promise<FileInfo[]>;
-  move?(namespace: string, from: string, to: string): Promise<void>;
-  copyFile?(namespace: string, from: string, to: string): Promise<void>;
+  /** Refuses a taken destination unless `overwrite`, which replaces it in one step: a failure keeps both files. */
+  move?(namespace: string, from: string, to: string, options?: MoveOptions): Promise<void>;
+  copyFile?(namespace: string, from: string, to: string, options?: MoveOptions): Promise<void>;
+  /** False when there is no live file. Refuses when the Trash holds one of the same name. */
   softDelete?(namespace: string, filePath: string): Promise<boolean>;
+  /** False when the Trash has no such file. Refuses when a live file took its place. */
   restore?(namespace: string, filePath: string): Promise<boolean>;
+  /** Deletes the trashed copy, for good, and never the live file. False when the Trash has none. */
+  purge?(namespace: string, filePath: string): Promise<boolean>;
   presign?(namespace: string, filePath: string, method: string, ttlSeconds: number): Promise<string>;
   getPreview?(namespace: string, filePath: string, options: PreviewOptions): Promise<Uint8Array | null>;
   // Bucket management

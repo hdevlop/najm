@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, Copy, Folder, Move, Settings, Trash2 } from 'lucide-react';
+import { CheckCircle2, Copy, Folder, Move, RotateCcw, Settings, Trash2 } from 'lucide-react';
 import { formatRelativeTime } from '../../../lib/format';
 import { NEmptyState as EmptyState, NTable } from 'najm-kit';
 import type { ActivityRow, RecentActivityTableProps } from '../types';
@@ -7,6 +7,9 @@ import type { ActivityRow, RecentActivityTableProps } from '../types';
 const icons: Record<string, React.ElementType> = {
   uploaded: CheckCircle2,
   deleted: Trash2,
+  delete: Trash2,
+  restore: RotateCcw,
+  purge: Trash2,
   'hard-delete': Trash2,
   policy: Settings,
   'folder-created': Folder,
@@ -17,6 +20,9 @@ const icons: Record<string, React.ElementType> = {
 const colors: Record<string, string> = {
   uploaded: 'text-[#0fd69a]',
   deleted: 'text-[#ff4164]',
+  delete: 'text-[#ff4164]',
+  restore: 'text-[#0fd69a]',
+  purge: 'text-[#ff4164]',
   'hard-delete': 'text-[#ff4164]',
   policy: 'text-[#4a8dff]',
   'folder-created': 'text-[#f4b000]',
@@ -27,6 +33,9 @@ const colors: Record<string, string> = {
 const labels: Record<string, string> = {
   uploaded: 'File Uploaded',
   deleted: 'File Deleted',
+  delete: 'Moved to Trash',
+  restore: 'File Restored',
+  purge: 'Deleted from Trash',
   'hard-delete': 'File Deleted',
   policy: 'Policy Updated',
   'folder-created': 'Folder Created',

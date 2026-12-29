@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { baseName, pathInFolder } from '../../../lib/path';
 import type { Clipboard } from '../types';
 import type { ExplorerMutations } from './useExplorerMutations';
 
@@ -15,18 +16,17 @@ export interface PasteConflictState {
 }
 
 export function getPasteTarget(source: string, prefix: string) {
-  const name = source.split('/').pop()!;
-  return { name, target: `${prefix ?? ''}${name}` };
+  return { name: baseName(source), target: pathInFolder(prefix ?? '', source) };
 }
 
 export function getKeepBothPath(target: string, occupiedPaths: Set<string>): string {
-  const slashIndex = target.lastIndexOf('/');
-  const folder = slashIndex >= 0 ? target.slice(0, slashIndex + 1) : '';
-  const fileName = slashIndex >= 0 ? target.slice(slashIndex + 1) : target;
+  const isFolder = target.endsWith('/');
+  const fileName = baseName(target);
+  const folder = target.slice(0, target.length - fileName.length - (isFolder ? 1 : 0));
   const dotIndex = fileName.lastIndexOf('.');
-  const hasExtension = dotIndex > 0;
+  const hasExtension = !isFolder && dotIndex > 0;
   const base = hasExtension ? fileName.slice(0, dotIndex) : fileName;
-  const ext = hasExtension ? fileName.slice(dotIndex) : '';
+  const ext = hasExtension ? fileName.slice(dotIndex) : isFolder ? '/' : '';
 
   let candidate = `${folder}${base} - Copy${ext}`;
   let counter = 2;
@@ -40,7 +40,7 @@ export function getKeepBothPath(target: string, occupiedPaths: Set<string>): str
 /**
  * Cut/copy/paste state machine. Paste reads the clipboard and dispatches the
  * appropriate mutation (move for cut, copy for copy), then clears the
- * clipboard on cut.
+ * clipboard. Stopped midway, it keeps what is still to be pasted.
  */
 export function useExplorerClipboard(mutations: ExplorerMutations, prefix: string, existingPaths: string[] = []) {
   const [clipboard, setClipboard] = useState<Clipboard>(null);
@@ -69,10 +69,11 @@ export function useExplorerClipboard(mutations: ExplorerMutations, prefix: strin
     if (!clipboard?.paths.length || pasting) return;
     setPasting(true);
     const occupiedPaths = new Set(existingPaths);
+    const left = new Set(clipboard.paths);
     try {
       for (const [index, src] of clipboard.paths.entries()) {
         const { name, target } = getPasteTarget(src, prefix);
-        if (clipboard.mode === 'cut' && src === target) continue;
+        if (clipboard.mode === 'cut' && src === target) { left.delete(src); continue; }
 
         let to = target;
         let overwrite = false;
@@ -87,7 +88,7 @@ export function useExplorerClipboard(mutations: ExplorerMutations, prefix: strin
             total: clipboard.paths.length,
           });
           if (action === 'cancel') return;
-          if (action === 'skip') continue;
+          if (action === 'skip') { left.delete(src); continue; }
           if (action === 'keep-both') {
             to = getKeepBothPath(to, occupiedPaths);
           } else {
@@ -95,16 +96,19 @@ export function useExplorerClipboard(mutations: ExplorerMutations, prefix: strin
           }
         }
 
-        if (src === to) continue;
+        if (src === to) { left.delete(src); continue; }
         if (clipboard.mode === 'cut') await mutations.move(src, to, { overwrite });
         else await mutations.copy(src, to, { overwrite });
+        left.delete(src);
+        if (clipboard.mode === 'cut') occupiedPaths.delete(src);
         occupiedPaths.add(to);
       }
-      setClipboard(null);
-      mutations.refresh();
     } catch (e: any) {
       toast.error(e?.message ?? 'Paste failed');
     } finally {
+      const paths = clipboard.paths.filter((path) => left.has(path));
+      setClipboard((now) => (now !== clipboard ? now : paths.length ? { mode: clipboard.mode, paths } : null));
+      mutations.refresh();
       setPasting(false);
     }
   }, [askConflict, clipboard, existingPaths, pasting, prefix, mutations]);
