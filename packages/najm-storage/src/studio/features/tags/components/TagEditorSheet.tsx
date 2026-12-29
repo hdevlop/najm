@@ -165,9 +165,14 @@ export function TagEditorSheet({ open, namespace, paths, onClose, onSaved }: Pro
   const handleSaveMulti = useCallback(async () => {
     try {
       setSaving(true);
-      await api.patchFileTags(namespace, paths, selectedAdd.length ? selectedAdd : undefined, selectedRemove.length ? selectedRemove : undefined);
-      toast.success(`Tags updated for ${paths.length} files`);
+      const { failed } = await api.patchFileTags(namespace, paths, selectedAdd.length ? selectedAdd : undefined, selectedRemove.length ? selectedRemove : undefined);
       onSaved?.();
+      if (failed.length) {
+        const some = failed.slice(0, 3).join(', ');
+        toast.error(`${failed.length} of ${paths.length} files could not be tagged: ${some}${failed.length > 3 ? '…' : ''}`);
+        return;
+      }
+      toast.success(`Tags updated for ${paths.length} files`);
       onClose();
     } catch (e: any) {
       toast.error(e?.message ?? 'Failed to update tags');

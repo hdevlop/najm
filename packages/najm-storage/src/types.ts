@@ -98,7 +98,9 @@ export interface StorageConfig {
   studio?: boolean;
   /**
    * Fixed buckets that are auto-created on boot and always visible.
-   * Can be a list of names or full BucketConfig objects.
+   * Can be a list of names or full BucketConfig objects. A bucket that already
+   * exists keeps its own label and settings; one that cannot be made stops the
+   * start of the server.
    */
   buckets?: (string | BucketConfig)[];
   /** Preview/thumbnail generation options (requires sharp for local provider) */
@@ -163,35 +165,68 @@ export interface StorageFileDto {
   updatedAt: string;
 }
 
+export interface MoveOptions {
+  /** Replace the file already at the destination. Without it a taken name is refused. */
+  overwrite?: boolean;
+}
+
+export interface BatchDeleteResult {
+  deleted: string[];
+  failed: string[];
+  /** Why each of `failed` was left where it is. */
+  errors: Array<{ path: string; message: string }>;
+}
+
+/**
+ * What a provider must keep to: no operation loses a file nobody asked to lose.
+ * A refusal (status 409, or 404 for a missing source) leaves every file as it was.
+ */
 export interface IStorageProvider {
   get(namespace: string, filePath: string): Promise<Buffer | null>;
   getInfo(namespace: string, filePath: string): Promise<FileInfo | null>;
   save(namespace: string, filePath: string, data: Buffer, mimeType: string): Promise<void>;
+  /** Deletes the live file, for good. Never a trashed copy of the same name: that is `purge`. */
   delete(namespace: string, filePath: string): Promise<boolean>;
   list(namespace: string): Promise<FileInfo[]>;
   deleteAll(namespace: string): Promise<void>;
   copy(sourceNs: string, targetNs: string): Promise<void>;
+  /**
+   * One page, in a fixed order. `cursor` is a `nextCursor` it gave before for the same options.
+   * Without this method the pages are cut from `list`, which is then read whole for each.
+   */
   listObjects?(namespace: string, options?: ListOptions): Promise<ListResult>;
   listNamespaces?(): Promise<NamespaceInfo[]>;
   listTrash?(): Promise<FileInfo[]>;
-  move?(namespace: string, from: string, to: string): Promise<void>;
-  copyFile?(namespace: string, from: string, to: string): Promise<void>;
+  /** Refuses a taken destination unless `overwrite`, which replaces it in one step: a failure keeps both files. */
+  move?(namespace: string, from: string, to: string, options?: MoveOptions): Promise<void>;
+  copyFile?(namespace: string, from: string, to: string, options?: MoveOptions): Promise<void>;
+  /** False when there is no live file. Refuses when the Trash holds one of the same name. */
   softDelete?(namespace: string, filePath: string): Promise<boolean>;
+  /** False when the Trash has no such file. Refuses when a live file took its place. */
   restore?(namespace: string, filePath: string): Promise<boolean>;
+  /** Deletes the trashed copy, for good, and never the live file. False when the Trash has none. */
+  purge?(namespace: string, filePath: string): Promise<boolean>;
+  /** Only for an address that does stop working after `ttlSeconds`. */
   presign?(namespace: string, filePath: string, method: string, ttlSeconds: number): Promise<string>;
   getPreview?(namespace: string, filePath: string, options: PreviewOptions): Promise<Uint8Array | null>;
   // Bucket management
   listBuckets?(): Promise<BucketConfig[]>;
   createBucket?(config: BucketConfig): Promise<void>;
+  /** Makes a bucket of the configuration if there is none of its name, and never changes one. True when it made it. */
+  ensureBucket?(config: BucketConfig): Promise<boolean>;
   updateBucket?(name: string, config: Partial<BucketConfig>): Promise<void>;
   deleteBucket?(name: string): Promise<void>;
   getCapabilities?(): StorageCapabilities;
 }
 
 export interface ListOptions {
+  /** Only paths that begin with it, letter for letter. */
   prefix?: string;
+  /** What lies behind the next one after the prefix is shown as one folder. Usually `/`. */
   delimiter?: string;
+  /** The `nextCursor` of the page before, for the same prefix and delimiter. */
   cursor?: string;
+  /** Files and folders of one page. Default 1000. */
   limit?: number;
   includeDeleted?: boolean;
 }
@@ -199,6 +234,7 @@ export interface ListOptions {
 export interface ListResult {
   files: FileInfo[];
   folders?: string[];
+  /** Continues the listing. Null on the last page. */
   nextCursor?: string | null;
 }
 

@@ -142,31 +142,32 @@ export function TagsView() {
   ], []);
 
   return (
-    <NPageHeader
-      icon={Tag}
-      title="Tags"
-      subtitle="Organize files with custom labels"
-      filters={
-        buckets.length > 0 ? (
-          <select
-            value={currentBucket}
-            onChange={(e) => setSelectedBucket(e.target.value)}
-            className="rounded-md border border-white/10 bg-bg-elev-2 px-2 py-1 text-xs text-txt focus:border-brand focus:outline-none"
-          >
-            {buckets.map((b) => (
-              <option key={b} value={b}>{b}</option>
-            ))}
-          </select>
-        ) : undefined
-      }
-      actions={
-        <Button variant="outline" size="sm" onClick={() => setCreating(true)} disabled={!tagsEnabled} className="gap-1">
-          <Plus size={12} />
-          New Tag
-        </Button>
-      }
-    >
-      <div className="p-4">
+    <div className="flex h-full flex-col">
+      <NPageHeader
+        icon={Tag}
+        title="Tags"
+        subtitle="Organize files with custom labels"
+        filters={
+          buckets.length > 0 ? (
+            <select
+              value={currentBucket}
+              onChange={(e) => setSelectedBucket(e.target.value)}
+              className="rounded-md border border-white/10 bg-bg-elev-2 px-2 py-1 text-xs text-txt focus:border-brand focus:outline-none"
+            >
+              {buckets.map((b) => (
+                <option key={b} value={b}>{b}</option>
+              ))}
+            </select>
+          ) : undefined
+        }
+        actions={
+          <Button variant="outline" size="sm" onClick={() => setCreating(true)} disabled={!tagsEnabled} className="gap-1">
+            <Plus size={12} />
+            New Tag
+          </Button>
+        }
+      />
+      <div className="min-h-0 flex-1 overflow-auto p-4">
         {!tagsEnabled ? (
           <NEmptyState
             icon={Tag}
@@ -334,6 +335,6 @@ export function TagsView() {
         cancelLabel="Cancel"
         variant="destructive"
       />
-    </NPageHeader>
+    </div>
   );
 }

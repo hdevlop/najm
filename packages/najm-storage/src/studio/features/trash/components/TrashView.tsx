@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
+import { toast } from 'sonner';
 import { Trash2, RotateCcw, X } from 'lucide-react';
 import { NEmptyState, NConfirmDialog, useContextMenu, Button, NTable, NPageHeader } from 'najm-kit';
 import { useTrash } from '../hooks/useTrash';
+import { useTagCapabilities } from '../../tags/hooks/useTagCapabilities';
 import { useApiClient } from '../../../lib/api';
 import { formatBytes, formatRelativeTime } from '../../../lib/format';
 import { FileThumbnail } from '../../explorer/components/FileThumbnail';
@@ -9,6 +11,8 @@ import type { FileInfo } from '../types';
 
 export function TrashView() {
   const { data, error, isLoading, mutate } = useTrash();
+  const { data: capabilities, known } = useTagCapabilities();
+  const noTrash = known && !capabilities.trash;
   const api = useApiClient();
   const [restoring, setRestoring] = useState<Set<string>>(new Set());
   const [removing, setRemoving] = useState<Set<string>>(new Set());
@@ -20,8 +24,10 @@ export function TrashView() {
     setRestoring((prev) => new Set(prev).add(key));
     try {
       await api.post('/trash/restore', { namespace: file.namespace, path: file.filePath });
-      await mutate();
+    } catch (e: any) {
+      toast.error(e?.message ?? 'Restore failed');
     } finally {
+      await mutate().catch(() => {});
       setRestoring((prev) => {
         const next = new Set(prev);
         next.delete(key);
@@ -36,11 +42,12 @@ export function TrashView() {
     const key = `${file.namespace}/${file.filePath}`;
     setRemoving((prev) => new Set(prev).add(key));
     try {
-      const encoded = file.filePath.split('/').map(encodeURIComponent).join('/');
-      await api.delete(`/${encodeURIComponent(file.namespace)}/files/${encoded}?hard=true`);
-      await mutate();
+      await api.post('/trash/purge', { namespace: file.namespace, path: file.filePath });
       setConfirmRemove(null);
+    } catch (e: any) {
+      toast.error(e?.message ?? 'Delete failed');
     } finally {
+      await mutate().catch(() => {});
       setRemoving((prev) => {
         const next = new Set(prev);
         next.delete(key);
@@ -86,7 +93,7 @@ export function TrashView() {
       },
     },
     {
-      id: 'actions',
+      id: 'trash-actions',
       header: 'Action',
       enableSorting: false,
       cell: ({ row }: any) => {
@@ -95,6 +102,7 @@ export function TrashView() {
         const isRestoring = restoring.has(key);
         const isRemoving = removing.has(key);
         return (
+          // Every column is as wide as the others: two buttons in words did not fit, and Restore was cut off.
           <div className="flex justify-end gap-2">
             <Button
               variant="outline"
@@ -104,17 +112,17 @@ export function TrashView() {
               className="gap-1"
             >
               <RotateCcw size={12} />
-              {isRestoring ? 'Restoring...' : 'Restore'}
+              Restore
             </Button>
             <Button
               variant="destructive"
               size="sm"
               onClick={() => setConfirmRemove(file)}
               disabled={isRestoring || isRemoving}
-              className="gap-1"
+              aria-label="Delete forever"
+              title="Delete forever"
             >
               <X size={12} />
-              {isRemoving ? 'Removing...' : 'Delete forever'}
             </Button>
           </div>
         );
@@ -142,7 +150,9 @@ export function TrashView() {
             showCheckbox={false}
             showViewToggle={false}
             loadingText="Loading trash..."
-            renderEmpty={() => <NEmptyState icon={Trash2} title="Trash is empty" description="Deleted files will appear here." />}
+            renderEmpty={() => (noTrash
+              ? <NEmptyState icon={Trash2} title="This storage has no Trash" description="Files deleted here are deleted for good." />
+              : <NEmptyState icon={Trash2} title="Trash is empty" description="Deleted files will appear here." />)}
             renderError={(err) => <NEmptyState icon={Trash2} title="Error" description={err?.message ?? 'Failed to load trash.'} />}
             onRowContextMenu={(e, file) => ctx.open(e, [
               { label: 'Restore', icon: RotateCcw, onSelect: () => void handleRestore(file) },

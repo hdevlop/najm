@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { toast } from 'sonner';
-import { Archive, FolderPlus, Trash2, Copy, Share2, Move, Tag, UploadCloud, X } from 'lucide-react';
+import { Archive, FolderPlus, Trash2, Copy, Link, Share2, Move, Tag, UploadCloud, X } from 'lucide-react';
 import { NPageHeader, NBulkActionsBar, type NBulkAction } from 'najm-kit';
 
 import { useObjects } from '../hooks/useObjects';
 import { useSelection } from '../hooks/useSelection';
-import { FileBrowser } from './FileBrowser';
+import { FileBrowser, type FileRow } from './FileBrowser';
 import type { SortingState } from '@tanstack/react-table';
 import type { SortKey, SortDir, FileItem } from '../types';
 import { Breadcrumb } from './Breadcrumb';
+import { MoreBar } from './MoreBar';
 import { PreviewSheet } from '../../preview/components/PreviewSheet';
 import { FilePropertiesSheet } from '../../preview/components/FilePropertiesSheet';
 
@@ -22,6 +23,7 @@ import { NConfirmDialog } from 'najm-kit';
 import { NewFolderSheet } from './NewFolderSheet';
 import { RenameSheet } from './RenameSheet';
 import { MoveSheet } from './MoveSheet';
+import { PathList } from './PathList';
 import { UploadSheet } from './UploadSheet';
 import { TrashDialog } from '../../trash/components/TrashDialog';
 import { PasteConflictDialog } from './PasteConflictDialog';
@@ -38,6 +40,8 @@ interface Props {
   onPrefixChange: (p: string) => void;
 }
 
+const NONE: never[] = [];
+
 export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChange }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -45,15 +49,18 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
   const [shareFile, setShareFile] = useState<FileItem | null>(null);
   const [tagPaths, setTagPaths] = useState<string[] | null>(null);
 
-  const { data, mutate, isLoading } = useObjects(tagFilter ? null : bucket, prefix);
-  const { data: tagFilterData, mutate: mutateTagFilter } = useFilesByTag(tagFilter ? bucket : null, tagFilter ?? '');
+  const objects = useObjects(tagFilter ? null : bucket, prefix);
+  const tagged = useFilesByTag(tagFilter ? bucket : null, tagFilter ?? '');
+  const listing = tagFilter ? tagged : objects;
+  const { mutate } = objects;
+  const { mutate: mutateTagFilter } = tagged;
   const refresh = useCallback(() => { mutate(); mutateTagFilter(); }, [mutate, mutateTagFilter]);
 
-  const files = (tagFilter ? (tagFilterData?.files ?? []) : (data?.files ?? [])) as FileItem[];
-  const folders = tagFilter ? (tagFilterData?.folders ?? []) : (data?.folders ?? []);
-  const isLoadingEffective = tagFilter ? !tagFilterData : isLoading;
-  const { data: capabilities } = useTagCapabilities();
-  const { selected, toggle, clear, setAll } = useSelection() as any;
+  const files = (listing.data?.files ?? NONE) as FileItem[];
+  const folders = listing.data?.folders ?? NONE;
+  const isLoadingEffective = tagFilter ? !tagged.data : objects.isLoading;
+  const { data: capabilities, known: capabilitiesKnown } = useTagCapabilities();
+  const { selected, clear, setAll } = useSelection();
 
   const [previewFile, setPreviewFile] = useState<FileItem | null>(null);
   const [propertiesFile, setPropertiesFile] = useState<FileItem | null>(null);
@@ -69,7 +76,10 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
   const existingPaths = useMemo(() => [...files.map((f) => f.filePath), ...folders], [files, folders]);
   const mutations = useExplorerMutations(bucket, refresh);
   const clipboard = useExplorerClipboard(mutations, prefix, existingPaths);
-  const dialogs   = useExplorerDialogs({ prefix, mutations, onClearSelection: clear });
+  const dialogs   = useExplorerDialogs({
+    prefix, mutations, onSelectionChange: setAll,
+    permanentDelete: capabilitiesKnown && !capabilities.trash,
+  });
   const uploads   = useUploadManager(bucket, prefix, refresh);
 
   const openUpload = useCallback(() => setUploadOpen(true), []);
@@ -81,9 +91,8 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
 
   const selectAll = useCallback(() => {
     const keys = [...folders, ...files.map((f) => f.filePath)];
-    if (typeof setAll === 'function') setAll(keys);
-    else keys.forEach((k) => !selected.has(k) && toggle(k));
-  }, [folders, files, setAll, selected, toggle]);
+    setAll(keys);
+  }, [folders, files, setAll]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -123,6 +132,12 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
   });
 
   useBackgroundContextMenu(rootRef, ctx.openBackground);
+
+  const { openItem } = ctx;
+  const handleRowContextMenu = useCallback((e: React.MouseEvent, row: FileRow) => {
+    openItem(e, { key: row.key, isFolder: row.isFolder });
+  }, [openItem]);
+  const handleModeChange = useCallback((mode: 'table' | 'cards') => onViewChange(mode === 'cards' ? 'grid' : 'list'), [onViewChange]);
 
   const handleNavigate = useCallback((key: string, isFolder: boolean) => {
     if (isFolder) onPrefixChange(key);
@@ -167,11 +182,11 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
     }
     else if (action === 'share') {
       if (paths.length > 1) {
-        toast.info('Select a single file to share — folders and multi-share aren\'t supported yet');
+        toast.info('Select a single file: a link opens one file');
         return;
       }
       const file = files.find(f => f.filePath === paths[0]);
-      if (!file) { toast.error('File not found'); return; }
+      if (!file) { toast.info('Folders have no link: select a file'); return; }
       setShareFile(file);
     }
   }, [selected, dialogs, clipboard, clear, files, capabilities?.tags]);
@@ -184,14 +199,14 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
         subtitle="Files and folders"
         actions={
           <>
-            <button
+            {capabilities.trash && <button
               onClick={() => setTrashOpen(true)}
               className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-2.5 py-1.5 text-xs text-txt hover:bg-white/10"
               aria-label="Open trash"
               title="Trash"
             >
               <Trash2 size={14} /> Trash
-            </button>
+            </button>}
             <button
               onClick={dialogs.newFolder.open}
               className="inline-flex items-center gap-1.5 rounded-lg bg-white/5 px-2.5 py-1.5 text-xs text-txt hover:bg-white/10"
@@ -229,18 +244,12 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
             folders={folders}
             namespace={bucket}
             mode={view === 'grid' ? 'cards' : 'table'}
-            onModeChange={(m) => onViewChange(m === 'cards' ? 'grid' : 'list')}
+            onModeChange={handleModeChange}
             selected={selected}
-            onSelectAll={(keys) => {
-              if (!keys.length) clear();
-              else if (typeof setAll === 'function') setAll(keys);
-              else keys.forEach((k) => !selected.has(k) && toggle(k));
-            }}
+            onSelectAll={setAll}
             onNavigate={handleNavigate}
             cutPaths={cutPaths}
-            onRowContextMenu={(e, row) => {
-              ctx.openItem(e, { key: row.key, isFolder: row.isFolder });
-            }}
+            onRowContextMenu={handleRowContextMenu}
             onMoveToFolder={handleDragMove}
             loading={isLoadingEffective}
             onTagFilter={handleTagFilter}
@@ -249,6 +258,9 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
           />
         </div>
       </div>
+      {listing.hasMore && (
+        <MoreBar shown={files.length + folders.length} loading={listing.isLoadingMore} failed={!!listing.error} onMore={listing.loadMore} />
+      )}
       {selected.size > 0 && (
         <div className="relative h-0 w-full">
           <NBulkActionsBar
@@ -260,7 +272,7 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
               { id: 'move',   label: 'Move',   icon: Move } as NBulkAction,
               { id: 'copy',   label: 'Copy',   icon: Copy } as NBulkAction,
               ...(capabilities?.tags ? [{ id: 'tag', label: 'Tag', icon: Tag } as NBulkAction] : []),
-              { id: 'share',  label: 'Share',  icon: Share2 } as NBulkAction,
+              (capabilities.presign ? { id: 'share', label: 'Share', icon: Share2 } : { id: 'share', label: 'Get link', icon: Link }) as NBulkAction,
               { id: 'delete', label: 'Delete', icon: Trash2, danger: true } as NBulkAction,
             ]}
           />
@@ -285,22 +297,20 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
         open={!!dialogs.delete.state}
         onOpenChange={(open) => { if (!open && !dialogs.delete.state?.busy) dialogs.delete.close(); }}
         onConfirm={dialogs.delete.submit}
-        title={`Delete ${dialogs.delete.state?.paths.length ?? 0} item${(dialogs.delete.state?.paths.length ?? 0) === 1 ? '' : 's'}?`}
-        description="Files will be moved to Trash where you can restore them or remove them permanently."
-        confirmLabel="Delete"
+        title={`Delete ${dialogs.delete.state?.paths.length ?? 0} item${(dialogs.delete.state?.paths.length ?? 0) === 1 ? '' : 's'}${dialogs.delete.state?.permanent ? ' permanently' : ''}?`}
+        description={dialogs.delete.state?.permanent
+          ? 'This storage has no Trash: the files are deleted for good and cannot be restored.'
+          : 'Files will be moved to Trash where you can restore them or remove them permanently.'}
+        confirmLabel={dialogs.delete.state?.permanent ? 'Delete permanently' : 'Delete'}
         cancelLabel="Cancel"
         variant="destructive"
         loading={dialogs.delete.state?.busy ?? false}
       >
-        {dialogs.delete.state && (
-          <div className="max-h-48 overflow-auto rounded-lg border border-white/5 bg-bg-elev-1 p-2 text-xs text-txt-muted">
-            {dialogs.delete.state.paths.map((p) => <div key={p} className="truncate">{p}</div>)}
-          </div>
-        )}
+        {dialogs.delete.state && <PathList paths={dialogs.delete.state.paths} reasons={dialogs.delete.state.reasons} />}
         {dialogs.delete.state?.error && <p className="mt-2 text-xs text-red-400">{dialogs.delete.state.error}</p>}
       </NConfirmDialog>
       <UploadSheet    open={uploadOpen} onOpenChange={setUploadOpen} prefix={prefix} manager={uploads} />
-      <TrashDialog    open={trashOpen}  onOpenChange={setTrashOpen} />
+      <TrashDialog    open={trashOpen}  onOpenChange={(open) => { setTrashOpen(open); if (!open) refresh(); }} />
       {shareFile && <PresignModal file={shareFile} onClose={() => setShareFile(null)} />}
       {tagPaths && tagPaths.length > 0 && (
         <TagEditorSheet

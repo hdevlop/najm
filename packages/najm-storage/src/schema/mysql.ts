@@ -32,8 +32,10 @@ export const storageBuckets = mysqlTable('storage_buckets', {
   updatedAt: varchar('updated_at', { length: 30 }).default('CURRENT_TIMESTAMP'),
 });
 
+// A key of InnoDB takes 3072 bytes and a letter of utf8mb4 four, so a file's id
+// and a tag's fit in one index (storage_file_tags_pk) with 512 and 255 letters.
 export const storageTags = mysqlTable('storage_tags', {
-  id: varchar('id', { length: 512 }).primaryKey(),
+  id: varchar('id', { length: 255 }).primaryKey(),
   namespace: varchar('namespace', { length: 255 }).notNull(),
   name: varchar('name', { length: 255 }).notNull(),
   color: varchar('color', { length: 7 }),
@@ -44,7 +46,7 @@ export const storageTags = mysqlTable('storage_tags', {
 
 export const storageFileTags = mysqlTable('storage_file_tags', {
   fileId: varchar('file_id', { length: 512 }).notNull().references(() => storageFiles.id, { onDelete: 'cascade' }),
-  tagId: varchar('tag_id', { length: 512 }).notNull().references(() => storageTags.id, { onDelete: 'cascade' }),
+  tagId: varchar('tag_id', { length: 255 }).notNull().references(() => storageTags.id, { onDelete: 'cascade' }),
   createdAt: varchar('created_at', { length: 30 }).notNull(),
 }, (t) => ({
   pk: uniqueIndex('storage_file_tags_pk').on(t.fileId, t.tagId),

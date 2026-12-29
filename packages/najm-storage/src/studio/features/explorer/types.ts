@@ -31,6 +31,12 @@ export interface ListResult {
   nextCursor?: string | null;
 }
 
+export interface DeleteResult {
+  deleted: string[];
+  failed: string[];
+  errors: Array<{ path: string; message: string }>;
+}
+
 export type Clipboard = { mode: 'cut' | 'copy'; paths: string[] } | null;
 
 export interface NewFolderState {
@@ -49,6 +55,8 @@ export interface RenameState {
 
 export interface MoveState {
   paths: string[];
+  /** Why an item could not be moved, by path. */
+  reasons?: Record<string, string>;
   dest: string;
   busy: boolean;
   error: string | null;
@@ -56,6 +64,10 @@ export interface MoveState {
 
 export interface DeleteState {
   paths: string[];
+  /** Decided when the dialog opens, so that what it says is what it does. */
+  permanent: boolean;
+  /** Why an item could not be deleted, by path. */
+  reasons?: Record<string, string>;
   busy: boolean;
   error: string | null;
 }

@@ -811,7 +811,7 @@
     },
     "packages/najm-storage": {
       "name": "najm-storage",
-      "version": "4.2.0",
+      "version": "5.0.0",
       "dependencies": {
         "@tanstack/react-router": "^1.170.8",
         "clsx": "^2.1.1",
@@ -832,6 +832,7 @@
         "@types/node": "^25.0.2",
         "@types/react": "^19",
         "@types/react-dom": "^19",
+        "drizzle-kit": "^0.31.10",
         "drizzle-orm": "^0.45.2",
         "fake-indexeddb": "^6.0.0",
         "happy-dom": "^21.0.4",

@@ -103,7 +103,7 @@ await storage.data.get('products', 'p1');
 await storage.data.query('products', { index: 'price', range: { lte: 10 }, limit: 20 });
 await storage.data.count('products');
 
-await storage.close();    // close the IndexedDB connection
+await storage.close();    // close the IndexedDB connection; the next request opens it again
 await storage.destroy();  // delete the whole database
 ```
 
@@ -209,12 +209,17 @@ link outside an allowed root is refused. Production additionally requires
 
 | Route | Method | Query / Body | Description |
 |-------|--------|--------------|-------------|
-| `/storage-studio/buckets` | `GET` | — | List all namespaces |
-| `/storage-studio/buckets/:namespace/files` | `GET` | `?prefix=`, `?delimiter=/` | List files in a namespace |
-| `/storage-studio/buckets/:namespace/files/presign` | `POST` | `{ path, method, ttlSeconds }` | Generate presigned URL |
-| `/storage-studio/:namespace/files/*` | `DELETE` | `?hard=true` | Soft delete file (fallback to hard) |
+| `/storage-studio/namespaces` | `GET` | — | List all buckets |
+| `/storage-studio/:namespace/files` | `GET` | `?prefix=`, `?delimiter=/`, `?limit=`, `?cursor=` | One page of files and folders: `{ files, folders, nextCursor }` |
+| `/storage-studio/:namespace/files-by-tag` | `GET` | `?tag=`, and the same | One page of the files of a tag |
+| `/storage-studio/:namespace/files/presign` | `POST` | `{ path, method, ttlSeconds }` | A link that expires, or a 409 when the storage cannot make one |
+| `/storage-studio/capabilities` | `GET` | — | What this storage can do: `{ tags, presign, trash, buckets }` |
+| `/storage-studio/:namespace/files/*` | `DELETE` | `?hard=true` | Move the live file to Trash, or with `hard` delete it for good |
+| `/storage-studio/:namespace/files/batch-delete` | `POST` | `{ paths, hard? }` | The same for several files: `{ deleted, failed, errors }` |
+| `/storage-studio/:namespace/files/move`, `/copy` | `POST` | `{ from, to, overwrite? }` | Move or copy; a taken `to` is a 409 unless `overwrite` |
 | `/storage-studio/trash` | `GET` | — | List soft-deleted files across namespaces |
-| `/storage-studio/trash/restore` | `POST` | `{ namespace, path }` | Restore a file from trash |
+| `/storage-studio/trash/restore` | `POST` | `{ namespace, path }` | Restore a file from trash; a 409 when a live file took its place |
+| `/storage-studio/trash/purge` | `POST` | `{ namespace, path }` | Delete the trashed copy for good, never the live file |
 | `/storage-studio/usage` | `GET` | — | Aggregated usage stats |
 | `/storage-studio/activity` | `GET` | — | Recent audit log entries |
 
@@ -225,20 +230,86 @@ Not all providers support every Studio feature:
 | Feature | Local | DB |
 |---------|-------|-----|
 | Upload / download / list | ✓ | ✓ |
-| Soft delete / trash | ✓ | ✓ |
-| Presign | ✓ (HMAC) | Falls back to direct URL |
+| Soft delete / trash | ✓ | Only with a `deletedAt` column in your files table |
+| Links that expire | No: own providers with `presign` only | No: own providers with `presign` only |
+| Tags | No | ✓ |
 | Serve path | ✓ | ✓ |
+
+### Deleting, moving and the Trash
+
+- Deleting a file through `StorageService`, REST or MCP is for good, and only
+  ever touches the live file, never a trashed copy of the same name.
+- Moving to the Trash never turns into a deletion. The bundled database schemas
+  have no `deletedAt` column, so they have no Trash: `softDeleteFile` and
+  `batchDelete` without `hard` answer 409, and Studio offers a permanent
+  deletion, named as such.
+- The Trash holds one file per path. Trashing a second one of the same name, or
+  restoring over a live file, answers 409 and keeps both.
+- `moveFile` and `copyFile` refuse a taken destination (409) unless
+  `{ overwrite: true }`. A missing source is a 404 and leaves the destination.
+- A file's tags follow it when it moves, and change all together or not at all.
+  `patchFileTags` names the files it could not change in `failed`.
+- Buckets cannot be renamed: `updateBucket` with another name answers 409.
+
+A provider of your own receives `{ overwrite }` as the fourth argument of
+`move` and `copyFile`, refuses a taken destination itself, and implements
+`purge(namespace, path)` when it has a Trash.
+
+### Long listings
+
+`listObjects` and `listFilesByTag` give one page, 1000 files and folders
+unless `limit` says otherwise. Give `nextCursor` back with the same prefix and
+delimiter until it is `null`:
+
+```ts
+let cursor: string | null | undefined;
+do {
+  const page = await storage.listObjects('photos', { prefix: '2026/', delimiter: '/', cursor: cursor ?? undefined });
+  // page.files, page.folders
+  cursor = page.nextCursor;
+} while (cursor);
+```
+
+The order is that of the paths' code points on every storage, and a prefix is
+taken letter for letter. A cursor of another listing answers 400. A file added
+or removed between two pages neither repeats nor hides the others.
+
+### Links
+
+`getServePath` gives a file's ordinary address: it does not expire, and your
+guards stay in front of it. Neither bundled provider can make a link that
+expires, so `presign` answers 409 and Studio offers "Get link", the ordinary
+one. A provider of your own that implements `presign` gets the method and the
+lifetime, and Studio then offers "Share" and keeps a history of those links.
+
+### Fixed buckets
+
+`buckets: ['photos', { name: 'papers', label: 'Papers', protected: true }]`
+makes these buckets at the start of the server. One that exists already keeps
+its own label and settings, so a later change belongs in `updateBucket` or
+Studio. One that cannot be made (a missing table, an unreadable
+`.buckets.json`) stops the start.
+
+### Media types
+
+An image is described and served as the format of its first bytes (JPEG, PNG,
+GIF, WebP, AVIF, TIFF, BMP), whatever its name says: a JPEG kept as
+`avatar.png` is `image/jpeg`, also when an earlier version stored it. Any
+other file goes by its extension. For a name without a known one, database
+storage uses the type given at the upload, unless a browser could run it (HTML,
+XML, SVG, scripts): that is `application/octet-stream`. Uploads are still
+checked against the declared type.
 
 ### Configuration
 
 ```ts
 server.use(storage({
-  provider: 'local',      // 'local' | 'db'
+  provider: 'local',      // 'local' | 'database'
   guards: [isAuth()],     // required; use [] only for intentional public routes
-  basePath: './uploads',  // Local provider root directory
-  dbTable: 'files',       // DB provider table name
-  maxUploadSize: 10_000_000,
-  allowedMimeTypes: ['image/*', 'application/pdf'],
+  basePath: './uploads',  // local storage: the folder for the files
+  // dialect: 'pg',       // database storage: 'pg' | 'mysql' | 'sqlite'
+  maxFileSize: 10_000_000,
+  allowedCategories: [FileCategory.IMAGE, FileCategory.DOCUMENT],
 }));
 ```
 

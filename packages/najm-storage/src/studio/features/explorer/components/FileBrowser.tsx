@@ -1,4 +1,4 @@
-import React, { useMemo, useCallback } from 'react';
+import React, { memo, useMemo, useCallback } from 'react';
 import { Archive } from 'lucide-react';
 import { NFileBrowser, NTableCardRoot, Badge, NEmptyState, buildDefaultFileColumns, formatFileBytes, cn } from 'najm-kit';
 import type { ColumnDef, Row, SortingState } from '@tanstack/react-table';
@@ -34,7 +34,12 @@ export interface FileBrowserProps {
   onTagFilter?: (tagName: string) => void;
 }
 
-export function FileBrowser({
+/**
+ * Drawn again only when its own props change. A long folder is a thousand cards
+ * and more, too many to draw for every menu and dialog of the screen around it:
+ * give it callbacks that stay the same.
+ */
+export const FileBrowser = memo(function FileBrowser({
   files,
   folders,
   namespace,
@@ -243,4 +248,4 @@ export function FileBrowser({
       />
     </div>
   );
-}
+});

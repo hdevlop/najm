@@ -33,6 +33,7 @@ const mergeConfig = (config: StorageConfig): Required<Pick<StorageConfig, 'provi
   cacheControl: config.cacheControl,
   cacheMaxAge: config.cacheMaxAge,
   studio: config.studio ?? false,
+  buckets: config.buckets,
   preview: {
     enabled: config.preview?.enabled ?? false,
     cacheDir: config.preview?.cacheDir ?? '.thumbnails',

@@ -2,11 +2,16 @@ import React, { useState } from 'react';
 import { Link, Copy, Trash2, ExternalLink, X } from 'lucide-react';
 import { NEmptyState, NTable, Button, NConfirmDialog, NPageHeader } from 'najm-kit';
 import { useSharedLinks } from '../hooks/useSharedLinks';
+import { useTagCapabilities } from '../../tags/hooks/useTagCapabilities';
+import { linkLifetime } from '../../../lib/links';
 import { formatRelativeTime } from '../../../lib/format';
 import type { SharedLink } from '../types';
 
 export function SharedLinksView() {
   const { data, remove, clear } = useSharedLinks();
+  const { data: capabilities, known } = useTagCapabilities();
+  // Up to 4.2 such a storage gave ordinary links and kept them here with a lifetime they never had.
+  const neverExpire = known && !capabilities.presign;
   const [confirmClear, setConfirmClear] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
@@ -51,7 +56,7 @@ export function SharedLinksView() {
       header: 'Expires',
       cell: ({ row }: any) => {
         const link = row.original as SharedLink;
-        return <span className="text-txt-muted">{Math.floor(link.ttlSeconds / 60)} min</span>;
+        return <span className="text-txt-muted">{neverExpire ? 'Does not expire' : linkLifetime(link)}</span>;
       },
     },
     {
@@ -62,6 +67,7 @@ export function SharedLinksView() {
         const link = row.original as SharedLink;
         const isCopied = copiedId === link.id;
         return (
+          // Every column is as wide as the others: three buttons in words do not fit.
           <div className="flex justify-end gap-2">
             <Button
               variant="outline"
@@ -76,41 +82,43 @@ export function SharedLinksView() {
               href={link.url}
               target="_blank"
               rel="noreferrer"
+              aria-label="Open"
+              title="Open"
               className="inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-medium transition-colors hover:bg-accent hover:text-accent-foreground"
             >
               <ExternalLink size={12} />
-              Open
             </a>
             <Button
               variant="destructive"
               size="sm"
               onClick={() => remove(link.id)}
-              className="gap-1"
+              aria-label="Remove"
+              title="Remove"
             >
               <X size={12} />
-              Remove
             </Button>
           </div>
         );
       },
     },
-  ], [copiedId, remove]);
+  ], [copiedId, remove, neverExpire]);
 
   return (
-    <NPageHeader
-      icon={Link}
-      title="Shared"
-      subtitle="Manage presigned shareable links"
-      actions={
-        data.length > 0 ? (
-          <Button variant="outline" size="sm" onClick={() => setConfirmClear(true)} className="gap-1">
-            <Trash2 size={12} />
-            Clear all
-          </Button>
-        ) : undefined
-      }
-    >
-      <div className="p-4">
+    <div className="flex h-full flex-col">
+      <NPageHeader
+        icon={Link}
+        title="Shared"
+        subtitle={neverExpire ? 'This storage cannot make links that expire' : 'Links that expire, made in this browser'}
+        actions={
+          data.length > 0 ? (
+            <Button variant="outline" size="sm" onClick={() => setConfirmClear(true)} className="gap-1">
+              <Trash2 size={12} />
+              Clear all
+            </Button>
+          ) : undefined
+        }
+      />
+      <div className="min-h-0 flex-1 overflow-auto p-4">
         <NTable<SharedLink, 'table'>
           data={data}
           columns={columns}
@@ -133,7 +141,9 @@ export function SharedLinksView() {
             <NEmptyState
               icon={Link}
               title="No shared links"
-              description="Generate shareable URLs from the file explorer and they will appear here."
+              description={neverExpire
+                ? 'This storage gives ordinary links only: "Get link" in the file explorer. They do not expire and are not kept here.'
+                : 'Links you share from the file explorer appear here.'}
             />
           )}
         />
@@ -148,6 +158,6 @@ export function SharedLinksView() {
         cancelLabel="Cancel"
         variant="destructive"
       />
-    </NPageHeader>
+    </div>
   );
 }

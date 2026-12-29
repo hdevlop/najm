@@ -1,7 +1,8 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import { useApiClient } from '../../../lib/api';
 import { useStudio } from '../../../providers';
+import type { DeleteResult } from '../types';
 
 /**
  * Pure API wrappers for one bucket. No UI state — each function calls the
@@ -26,9 +27,11 @@ export function useExplorerMutations(bucket: string, refresh: () => void) {
     await api.post(`/${bucket}/files/copy`, { from, to, overwrite: options?.overwrite });
   }, [api, bucket]);
 
-  const deleteMany = useCallback(async (paths: string[]) => {
-    await api.post(`/${bucket}/files/batch-delete`, { paths });
+  /** Moves to the Trash, or with `permanent` deletes for good. The result names what was left. */
+  const deleteMany = useCallback(async (paths: string[], permanent = false) => {
+    const result = await api.post<DeleteResult>(`/${bucket}/files/batch-delete`, permanent ? { paths, hard: true } : { paths });
     refresh();
+    return result;
   }, [api, bucket, refresh]);
 
   const uploadFiles = useCallback(async (files: FileList | null, prefix: string) => {
@@ -51,7 +54,11 @@ export function useExplorerMutations(bucket: string, refresh: () => void) {
     return url;
   }, [api, bucket]);
 
-  return { createFolder, move, copy, deleteMany, uploadFiles, presign, refresh };
+  // One object for as long as nothing in it changes: the file list is drawn again when it does.
+  return useMemo(
+    () => ({ createFolder, move, copy, deleteMany, uploadFiles, presign, refresh }),
+    [createFolder, move, copy, deleteMany, uploadFiles, presign, refresh],
+  );
 }
 
 export type ExplorerMutations = ReturnType<typeof useExplorerMutations>;

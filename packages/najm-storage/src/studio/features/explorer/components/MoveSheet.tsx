@@ -2,6 +2,7 @@ import React from 'react';
 import { Button, Input, NSheet } from 'najm-kit';
 import { FolderInput } from 'lucide-react';
 import type { MoveState } from '../types';
+import { PathList } from './PathList';
 
 interface Props {
   state: MoveState | null;
@@ -37,9 +38,7 @@ export function MoveSheet({ state, onChange, onSubmit, onClose }: Props) {
         placeholder="path/to/folder/"
       />
       {state && state.paths.length > 0 && (
-        <div className="mt-3 max-h-40 overflow-auto rounded-lg border border-white/5 bg-bg-elev-1 p-2 text-xs text-txt-muted">
-          {state.paths.map((p) => <div key={p} className="truncate">{p}</div>)}
-        </div>
+        <div className="mt-3"><PathList paths={state.paths} reasons={state.reasons} /></div>
       )}
       {state?.error && <p className="mt-2 text-xs text-red-400">{state.error}</p>}
     </NSheet>

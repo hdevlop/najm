@@ -8,5 +8,6 @@ export function useTagCapabilities() {
 
   const { data, ...rest } = useSWR<Capabilities>('storage:capabilities', () => api.getCapabilities());
 
-  return { data: data ?? fallback, ...rest };
+  // Until the server has answered, "no Trash" is not known: nothing permanent may follow from the fallback.
+  return { data: data ?? fallback, known: !!data, ...rest };
 }
