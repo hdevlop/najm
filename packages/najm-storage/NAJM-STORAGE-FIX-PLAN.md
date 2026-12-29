@@ -23,6 +23,10 @@ The two release checks were run on 2026-12-29 and asked for no change to the cod
 
 Not tried: MariaDB, and the old Studio in Firefox or Safari. Two limits are older than this plan and stay: a folder cannot be renamed or moved on database storage (404, it was a 500), and a file name with a bare `%` is refused (400).
 
+The version is set to 5.0.0, not published. The packed 5.0.0 was tried in a separate copy of School on 2026-12-29: types, safe tests, route security and the production build pass without a change to School. Photos, icons, homework files, receipts, teacher files and card backgrounds were added, replaced, read and deleted through its server on 4.2.0 and on 5.0.0. The answers differ only in the type of a picture whose extension is wrong, and each version works on the files of the other.
+
+When it is published, `najm-api` (it asks for `^4.1.0`) and `najm-rag` (`^4.0.1`) need a release that accepts 5.0.0. An application that overrides the version, as School does, can adopt it before.
+
 ## Delivery order
 
 | Phase | Scope | Ready when |
