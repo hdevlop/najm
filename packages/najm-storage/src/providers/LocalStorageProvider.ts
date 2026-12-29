@@ -6,7 +6,7 @@ import { promises as fs } from 'fs';
 import { join, dirname, extname, posix } from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { HttpError } from 'najm-core';
-import type { IStorageProvider, MoveOptions, FileInfo, ListOptions, ListResult, NamespaceInfo, BucketConfig, PreviewOptions, PreviewConfig, StorageCapabilities } from '../types';
+import type { IStorageProvider, MoveOptions, FileInfo, ListOptions, ListResult, NamespaceInfo, BucketConfig, BucketProblem, PreviewOptions, PreviewConfig, StorageCapabilities } from '../types';
 import { FileCategory, getFileCategoryFromMimeType } from '../fileUtils';
 import { isFolderPlaceholder, pageOf, readListing } from '../listing';
 import { HEAD_BYTES, isNamedType, resolveMediaType } from '../mediaType';
@@ -16,6 +16,15 @@ const TRASH = '.trash';
 
 /** What a file system answers when it has no hard links, or none between these two places. */
 const NO_HARD_LINKS = new Set(['EPERM', 'EACCES', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EXDEV', 'EMLINK', 'UNKNOWN']);
+
+/** What Windows answers for a folder while a file in it is open, which reading one takes a moment. */
+const IN_USE = new Set(['EPERM', 'EACCES', 'EBUSY']);
+
+/** A rename under way: its files move first, then the bucket list is written. */
+interface PendingRename {
+  from: string;
+  settings: BucketConfig;
+}
 
 function errorCode(error: unknown): string | undefined {
   return (error as NodeJS.ErrnoException | undefined)?.code;
@@ -632,11 +641,15 @@ export class LocalStorageProvider implements IStorageProvider {
   }
 
   private async writeBuckets(buckets: BucketConfig[]): Promise<void> {
+    await this.writeWhole(this.bucketsJsonPath, buckets);
+  }
+
+  private async writeWhole(file: string, content: unknown): Promise<void> {
     await fs.mkdir(this.basePath, { recursive: true });
-    const partial = `${this.bucketsJsonPath}.${randomUUID()}.partial`;
+    const partial = `${file}.${randomUUID()}.partial`;
     try {
-      await fs.writeFile(partial, JSON.stringify(buckets, null, 2));
-      await fs.rename(partial, this.bucketsJsonPath);
+      await fs.writeFile(partial, JSON.stringify(content, null, 2));
+      await fs.rename(partial, file);
     } catch (error) {
       await fs.unlink(partial).catch(() => {});
       throw error;
@@ -644,7 +657,10 @@ export class LocalStorageProvider implements IStorageProvider {
   }
 
   private changeBuckets<T>(change: () => Promise<T>): Promise<T> {
-    const done = this.bucketChange.then(change);
+    const done = this.bucketChange.then(async () => {
+      await this.settleRename();
+      return change();
+    });
     this.bucketChange = done.catch(() => {});
     return done;
   }
@@ -689,7 +705,7 @@ export class LocalStorageProvider implements IStorageProvider {
   }
 
   async updateBucket(name: string, patch: Partial<BucketConfig>): Promise<void> {
-    if (patch.name !== undefined && patch.name !== name) HttpError.create(409, 'Renaming a bucket is not supported');
+    if (patch.name !== undefined && patch.name !== name) return this.renameBucket(name, { ...patch, name: patch.name });
     return this.changeBuckets(async () => {
       const buckets = await this.readBuckets();
       const idx = buckets.findIndex((b) => b.name === name);
@@ -699,6 +715,109 @@ export class LocalStorageProvider implements IStorageProvider {
       else throw new Error(`Bucket "${name}" not found`);
       await this.writeBuckets(buckets);
     });
+  }
+
+  private get renamePath(): string {
+    return join(this.basePath, '.bucket-rename.json');
+  }
+
+  /** The folders, or links to one, as their names are written on the disk. */
+  private async bucketFolders(): Promise<Set<string>> {
+    try {
+      const entries = await fs.readdir(this.basePath, { withFileTypes: true });
+      return new Set(entries.filter((entry) => entry.isDirectory() || entry.isSymbolicLink()).map((entry) => entry.name));
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT') return new Set();
+      throw error;
+    }
+  }
+
+  /** Ends a rename that a crash cut short, at the start of the server. */
+  async finishInterruptedRename(): Promise<void> {
+    await this.changeBuckets(async () => {});
+  }
+
+  /** A bucket whose files moved gets its new name in the list. One whose files did not is as before. */
+  private async settleRename(): Promise<void> {
+    let pending: PendingRename;
+    try {
+      pending = JSON.parse(await fs.readFile(this.renamePath, 'utf-8'));
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT') return;
+      throw error;
+    }
+    const { from, settings } = pending;
+    const folders = await this.bucketFolders();
+    const buckets = await this.readBuckets();
+    if (folders.has(settings.name) && !buckets.some((b) => b.name === settings.name)) {
+      // A file written under the old name since made that bucket anew: it keeps its settings too.
+      await this.writeBuckets([...buckets.filter((b) => b.name !== from || folders.has(from)), settings]);
+    }
+    await fs.unlink(this.renamePath);
+  }
+
+  private async renameFolder(from: string, to: string): Promise<void> {
+    for (let tries = 1; ; tries++) {
+      try {
+        return await fs.rename(join(this.basePath, from), join(this.basePath, to));
+      } catch (error) {
+        const code = errorCode(error) ?? '';
+        if (code === 'EEXIST' || code === 'ENOTEMPTY') refuseTaken(to);
+        if (!IN_USE.has(code)) throw error;
+        if ((await this.bucketFolders()).has(to)) refuseTaken(to);
+        if (tries === 20) HttpError.create(409, `Bucket "${from}" cannot be renamed now (${code}): one of its files may be open`);
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      }
+    }
+  }
+
+  private async renameBucket(from: string, patch: BucketConfig): Promise<void> {
+    const to = patch.name;
+    // The storage's own files begin with a dot, and such a bucket is not listed. Windows drops a last dot or space.
+    if (/^\.|[. ]$/.test(to)) HttpError.create(400, 'A bucket name cannot begin with a dot, nor end with a dot or a space');
+    await this.changeBuckets(async () => {
+      const buckets = await this.readBuckets();
+      const known = buckets.find((b) => b.name === from);
+      const moves = (await this.bucketFolders()).has(from);
+      const source = await this.entry(join(this.basePath, from));
+      if (this.isPreviewCacheNamespace(from) || (!known && !moves)) HttpError.create(404, `Bucket "${from}" not found`);
+      if (source && !moves) HttpError.create(409, `Bucket "${from}" has no folder of exactly this name`);
+
+      const target = await this.entry(join(this.basePath, to));
+      // The same folder in other letter case, where the file system does not tell them apart.
+      const recased = !!source && !!target && from.toLowerCase() === to.toLowerCase() && source.ino === target.ino && source.dev === target.dev;
+      if ((target && !recased) || buckets.some((b) => b.name === to)) refuseTaken(to);
+
+      const given = Object.fromEntries(Object.entries(patch).filter(([, value]) => value !== undefined));
+      const settings = { ...known, ...given, name: to };
+      const after = known ? buckets.map((b) => (b === known ? settings : b)) : [...buckets, settings];
+      if (!moves) return this.writeBuckets(after);
+
+      await this.writeWhole(this.renamePath, { from, settings } satisfies PendingRename);
+      try {
+        await this.renameFolder(from, to);
+      } catch (error) {
+        await fs.unlink(this.renamePath);
+        throw error;
+      }
+      try {
+        await this.writeBuckets(after);
+      } catch (error) {
+        // Back to the name the list has. If that fails too, the note stays, and the next change or start ends the rename.
+        const back = await this.renameFolder(to, from).then(() => true, () => false);
+        if (back) await fs.unlink(this.renamePath).catch(() => {});
+        throw error;
+      }
+      // One that stays is found settled the next time.
+      await fs.unlink(this.renamePath).catch(() => {});
+    });
+    await this.invalidateNamespacePreviewCache(from);
+    await this.invalidateNamespacePreviewCache(to);
+  }
+
+  async checkBuckets(): Promise<BucketProblem[]> {
+    const folders = await this.bucketFolders();
+    return (await this.readBuckets()).filter(({ name }) => !folders.has(name)).map(({ name }) => ({ kind: 'bucket-folder', namespace: name }));
   }
 
   async deleteBucket(name: string): Promise<void> {

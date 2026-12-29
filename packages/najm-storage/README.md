@@ -249,11 +249,93 @@ Not all providers support every Studio feature:
   `{ overwrite: true }`. A missing source is a 404 and leaves the destination.
 - A file's tags follow it when it moves, and change all together or not at all.
   `patchFileTags` names the files it could not change in `failed`.
-- Buckets cannot be renamed: `updateBucket` with another name answers 409.
 
 A provider of your own receives `{ overwrite }` as the fourth argument of
 `move` and `copyFile`, refuses a taken destination itself, and implements
 `purge(namespace, path)` when it has a Trash.
+
+### Renaming a bucket
+
+```ts
+await storage.updateBucket('reports', { name: 'archive', label: 'Archive' });
+```
+
+Its files, their Trash, tags, dates and settings follow, or nothing changes. The
+old name is then free. What it answers:
+
+- 409 for a name that is taken: a registered bucket, files, tags or, on local
+  storage, any folder of that name, even an empty one. Two buckets are never
+  merged.
+- 409 for a bucket of the `buckets` configuration, which the next start would
+  make again. Take the name out of the configuration, start, rename, then put
+  the new name in.
+- 409 for data that does not agree with its bucket (see below), 404 for a bucket
+  that does not exist, 400 for a name that cannot be used.
+
+**The addresses of its files change.** `/reports/files/serve/a.txt` no longer
+opens, and the addresses your application has stored are not changed for you.
+Listen to `storage.bucket.renamed` (`{ from, to }`) and change them there. The
+Studio's activity keeps the name each entry was written with.
+
+On local storage the folder is renamed. The rename is noted in
+`.bucket-rename.json` until the bucket list is written, and one that a crash cut
+short is ended at the next start: the bucket has all its files under one of the
+two names. Windows refuses while a file in the folder is open; the rename waits
+up to two seconds for it, then answers 409. Let one server do it when several
+share the folder.
+
+### Data left by an earlier rename
+
+Up to 4.2, renaming a bucket in a database moved its files to the new name but
+left their ids, and their tags, under the old one. On local storage it renamed
+the bucket in the list and left the folder. `checkBuckets()` lists what does not
+agree, and changes nothing:
+
+```ts
+const problems = await storage.checkBuckets(); // [] when all is well
+```
+
+| `kind` | Means |
+|---|---|
+| `file-id` | The file's id is not `namespace/path`. With `heldBy`, another file has the id it should have |
+| `link-tag` | The file carries a tag that is not one of its bucket |
+| `link-file` | A tag is on a file that does not exist |
+| `bucket-folder` | A registered bucket has no folder: emptied with `deleteAll`, or renamed by 4.2 |
+
+Until its files and tags are put right, such a bucket cannot be renamed, and a new file whose id
+another bucket's file has is refused (409): it would replace that file.
+
+To repair a database, stop what writes to it, **back it up**, and run this once:
+
+```ts
+const problems = await storage.checkBuckets();
+for (const { kind, namespace, filePath, heldBy } of problems) {
+  if (kind !== 'file-id' || heldBy) continue; // heldBy: see below
+  // A move gives the file a new id, and a second one its own name back.
+  await storage.moveFile(namespace!, filePath!, `${filePath}.repair`);
+  await storage.moveFile(namespace!, `${filePath}.repair`, filePath!);
+}
+for (const { kind, namespace, filePath } of problems) {
+  if (kind !== 'link-tag') continue;
+  const tags = await storage.getFileTags(namespace!, filePath!);
+  for (const { name, color } of tags) await storage.createTag(namespace!, name, color ?? undefined);
+  await storage.setFileTags(namespace!, filePath!, []);
+  await storage.setFileTags(namespace!, filePath!, tags.map((tag) => tag.name));
+}
+```
+
+Then `checkBuckets()` should be empty. Open a few of the files and compare their
+number with the backup before letting anything write again. Three cases need a
+decision and are left alone:
+
+- `heldBy`: two files claim one id. Look at both, then move one of them to a
+  free path. If the holder has a `file-id` problem of its own, repairing it first
+  is enough: run the script again.
+- `link-file`: delete these rows of `storage_file_tags`. They show nothing.
+- `bucket-folder` on local storage, when the files are in a folder under the old
+  name: `updateBucket(newName, { protected: false })` if it is protected,
+  `deleteBucket(newName)`, which has no files, then
+  `updateBucket(oldName, { name: newName, label, … })`.
 
 ### Long listings
 

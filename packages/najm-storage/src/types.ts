@@ -178,6 +178,30 @@ export interface BatchDeleteResult {
 }
 
 /**
+ * Something stored that does not agree with the bucket it is in, as the bucket
+ * rename of 4.2 and earlier left it.
+ */
+export interface BucketProblem {
+  /**
+   * `file-id`: the id is not `namespace/path`. `link-file`: a tag is on a file
+   * that does not exist. `link-tag`: a file carries a tag its bucket does not
+   * have. `bucket-folder`: a registered bucket has no folder of its name, which
+   * is also how a bucket looks after `deleteAll`.
+   */
+  kind: 'file-id' | 'link-file' | 'link-tag' | 'bucket-folder';
+  /** Of the file or bucket. Null when the file does not exist. */
+  namespace: string | null;
+  filePath?: string;
+  /** The id as stored: of the file, or for a link of the file it names. */
+  id?: string;
+  /** The id the file should have. */
+  expectedId?: string;
+  /** Another file that has the expected id. Which of the two is right cannot be told from here. */
+  heldBy?: { namespace: string; filePath: string };
+  tagId?: string;
+}
+
+/**
  * What a provider must keep to: no operation loses a file nobody asked to lose.
  * A refusal (status 409, or 404 for a missing source) leaves every file as it was.
  */
@@ -214,7 +238,13 @@ export interface IStorageProvider {
   createBucket?(config: BucketConfig): Promise<void>;
   /** Makes a bucket of the configuration if there is none of its name, and never changes one. True when it made it. */
   ensureBucket?(config: BucketConfig): Promise<boolean>;
+  /**
+   * Changes a bucket's settings. Another `name` renames it with all it holds
+   * (files, Trash, tags) or changes nothing: a taken name is refused.
+   */
   updateBucket?(name: string, config: Partial<BucketConfig>): Promise<void>;
+  /** Lists what does not agree with its bucket. Changes nothing. */
+  checkBuckets?(): Promise<BucketProblem[]>;
   deleteBucket?(name: string): Promise<void>;
   getCapabilities?(): StorageCapabilities;
 }

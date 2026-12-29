@@ -328,18 +328,6 @@ for (const [name, open] of DATABASES) {
 }
 
 describe('buckets', () => {
-  test('a rename is refused before anything changes, on files and in the database', async () => {
-    for (const it of [await local(), ...(await Promise.all(DATABASES.map(([, open]) => open())))]) {
-      await it.service.createBucket({ name: 'docs', label: 'Documents', protected: true });
-      await it.put('a.txt', 'A');
-      expect((await failure(() => it.service.updateBucket('docs', { name: 'archive', label: 'Archive' }))).status).toBe(409);
-      expect((await it.service.listBuckets()).map(({ name, label, protected: kept }) => ({ name, label, kept }))).toEqual([{ name: 'docs', label: 'Documents', kept: true }]);
-      expect(await it.read('a.txt')).toBe('A');
-      await it.service.updateBucket('docs', { name: 'docs', label: 'Papers' });
-      expect((await it.service.listBuckets())[0]!.label).toBe('Papers');
-    }
-  });
-
   test('deleting a bucket stays inside the storage folder', async () => {
     const it = await local();
     const beside = join(it.folder, '..', 'beside');

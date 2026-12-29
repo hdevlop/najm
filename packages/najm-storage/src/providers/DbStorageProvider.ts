@@ -5,7 +5,7 @@
 import { randomUUID } from 'crypto';
 import { eq, and, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { HttpError } from 'najm-core';
-import type { IStorageProvider, MoveOptions, FileInfo, StorageSchema, StorageDialect, ListOptions, ListResult, NamespaceInfo, BucketConfig, StorageCapabilities, TagInfo } from '../types';
+import type { IStorageProvider, MoveOptions, FileInfo, StorageSchema, StorageDialect, ListOptions, ListResult, NamespaceInfo, BucketConfig, BucketProblem, StorageCapabilities, TagInfo } from '../types';
 import { getFileCategoryFromMimeType } from '../fileUtils';
 import { behind, isFolderPlaceholder, readListing, type Listing } from '../listing';
 import { HEAD_BYTES, resolveMediaType } from '../mediaType';
@@ -50,6 +50,10 @@ function refuseTrashed(filePath: string): never {
   return HttpError.create(409, `The Trash holds "${filePath}": restore it or delete it for good first`) as never;
 }
 
+function refuseUnsound(bucket: string): never {
+  return HttpError.create(409, `Bucket "${bucket}" has files or tags under the ids of another bucket: checkBuckets() lists them`) as never;
+}
+
 export class DbStorageProvider implements IStorageProvider {
   private readonly _table: any;
   private readonly bucketTable: any;
@@ -90,17 +94,21 @@ export class DbStorageProvider implements IStorageProvider {
         return step.value as T;
       }, { behavior: 'immediate' });
     }
+    return this.pastDeadlocks(() => this.db.transaction(async (tx: any) => {
+      const steps = work(tx);
+      let step = steps.next();
+      while (!step.done) {
+        const { rows, write } = step.value as Step;
+        step = steps.next(rows ? await rows : (await write, []));
+      }
+      return step.value as T;
+    }));
+  }
+
+  private async pastDeadlocks<T>(work: () => PromiseLike<T>): Promise<T> {
     for (let tries = 1; ; tries++) {
       try {
-        return await this.db.transaction(async (tx: any) => {
-          const steps = work(tx);
-          let step = steps.next();
-          while (!step.done) {
-            const { rows, write } = step.value as Step;
-            step = steps.next(rows ? await rows : (await write, []));
-          }
-          return step.value as T;
-        });
+        return await work();
       } catch (error) {
         // Each deadlock lets another transaction finish, so trying again gets there.
         if (!isDeadlock(error) || tries === 20) throw error;
@@ -146,8 +154,18 @@ export class DbStorageProvider implements IStorageProvider {
 
   /** One row per path: writing where a trashed file is would replace its bytes and hide the new ones. */
   private async upsert(values: any, updateSet: any): Promise<void> {
+    // The bucket rename of 4.2 left files with the ids of their old bucket. Writing goes by the id, so without
+    // a look first a new file of the old bucket would replace the bytes of the renamed one.
+    const { id, namespace, filePath } = this.table;
+    const [mine] = await this.db.select({ id }).from(this.table)
+      .where(and(eq(namespace, values.namespace), eq(filePath, values.filePath))).limit(1);
+    if (!mine) {
+      const [other] = await this.db.select({ namespace, filePath }).from(this.table).where(eq(id, values.id)).limit(1);
+      if (other && (other.namespace !== values.namespace || other.filePath !== values.filePath)) refuseUnsound(values.namespace);
+    }
+    if (mine) values = { ...values, id: mine.id };
     if (!this.table.deletedAt) {
-      await this.upsertQuery(this.db, values, updateSet);
+      await this.pastDeadlocks(() => this.upsertQuery(this.db, values, updateSet));
       return;
     }
     const provider = this;
@@ -232,6 +250,14 @@ export class DbStorageProvider implements IStorageProvider {
       yield { write: tx.delete(this.fileTagTable).where(inArray(this.fileTagTable.fileId, tx.select({ id: this.table.id }).from(this.table).where(files))) };
     }
     yield { write: tx.delete(this.table).where(files) };
+  }
+
+  private *removeTags(tx: any, namespace: string): Steps<void> {
+    const tags = eq(this.tagTable.namespace, namespace);
+    if (this.fileTagTable) {
+      yield { write: tx.delete(this.fileTagTable).where(inArray(this.fileTagTable.tagId, tx.select({ id: this.tagTable.id }).from(this.tagTable).where(tags))) };
+    }
+    yield { write: tx.delete(this.tagTable).where(tags) };
   }
 
   async copy(sourceNs: string, targetNs: string): Promise<void> {
@@ -328,8 +354,8 @@ export class DbStorageProvider implements IStorageProvider {
       .limit(count);
   }
 
-  private *groups(ids: string[]): Generator<string[]> {
-    for (let i = 0; i < ids.length; i += GROUP) yield ids.slice(i, i + GROUP);
+  private *groups<T>(all: T[]): Generator<T[]> {
+    for (let i = 0; i < all.length; i += GROUP) yield all.slice(i, i + GROUP);
   }
 
   /** One page, with the ids of its files in the same order. */
@@ -432,14 +458,121 @@ export class DbStorageProvider implements IStorageProvider {
 
   async updateBucket(name: string, patch: Partial<BucketConfig>): Promise<void> {
     if (!this.bucketTable) throw new Error('Bucket table not configured');
-    if (patch.name !== undefined && patch.name !== name) HttpError.create(409, 'Renaming a bucket is not supported');
     const set: any = {};
     if (patch.label !== undefined) set.label = patch.label ?? null;
     if (patch.maxFileSize !== undefined) set.maxFileSize = patch.maxFileSize ?? null;
     if (patch.allowedMimeTypes !== undefined) set.allowedMimeTypes = patch.allowedMimeTypes ? JSON.stringify(patch.allowedMimeTypes) : null;
     if (patch.protected !== undefined) set.protected = patch.protected ? 1 : 0;
+    if (patch.name !== undefined && patch.name !== name) return this.renameBucket(name, patch.name, set, patch);
     if (!Object.keys(set).length) return;
     await this.db.update(this.bucketTable).set(set).where(eq(this.bucketTable.name, name));
+  }
+
+  /** What a rename must find free: a row of the new name, and not the old one in other letter case where a database takes them for one. */
+  private *isHeld(tx: any, column: any, to: string, from: string): Steps<boolean> {
+    const rows = yield {
+      rows: tx.select({ name: column }).from(column.table)
+        .where(and(eq(column, to), sql`${this.exact(column)} <> ${this.exactText(from)}`)).limit(1),
+    };
+    return rows.length > 0;
+  }
+
+  /** Ids made from this bucket's name. */
+  private idsOf(column: any, bucket: string): SQL {
+    const start = `${bucket}/`;
+    return sql`(${this.exact(column)} >= ${this.exactText(start)} and ${this.exact(column)} < ${this.exactText(behind(start)!)})`;
+  }
+
+  /** MySQL cuts a longer text short when it is not in strict mode. */
+  private assertFits(to: string, paths: string[]): void {
+    const fits = (column: any, text: string) => typeof column?.length !== 'number' || [...text].length <= column.length;
+    const named = [this.bucketTable.name, this.table.namespace, this.tagTable?.namespace].every((column) => fits(column, to));
+    if (!named || !paths.every((path) => fits(this.table.id, `${to}/${path}`))) HttpError.create(400, 'The new bucket name is too long');
+  }
+
+  /** The bucket's row, its files and their ids, its tags and which file has them: in one transaction. */
+  private async renameBucket(from: string, to: string, set: any, patch: Partial<BucketConfig>): Promise<void> {
+    const provider = this;
+    const { bucketTable, table, tagTable, fileTagTable } = this;
+    const change = function* (tx: any): Steps<void> {
+      // Held until the end, files before tags as everywhere, so that no tag is put on or taken off meanwhile.
+      const held = (query: any) => ({ rows: provider._dialect === 'sqlite' ? query : query.for('update') });
+      const [bucket] = yield held(tx.select({ name: bucketTable.name }).from(bucketTable).where(eq(bucketTable.name, from)));
+      const files = yield held(tx.select({ id: table.id, namespace: table.namespace, filePath: table.filePath }).from(table).where(eq(table.namespace, from)));
+      const tags = tagTable ? yield held(tx.select({ id: tagTable.id }).from(tagTable).where(eq(tagTable.namespace, from))) : [];
+      if (!bucket && !files.length) HttpError.create(404, `Bucket "${from}" not found`);
+      provider.assertFits(to, files.map((file) => file.filePath));
+
+      for (const column of [bucketTable.name, table.namespace, ...(tagTable ? [tagTable.namespace] : [])]) {
+        if (yield* provider.isHeld(tx, column, to, from)) refuseTaken(to);
+      }
+      if (files.some((file) => file.id !== `${file.namespace}/${file.filePath}`)) refuseUnsound(from);
+      if ((yield { rows: tx.select({ id: table.id }).from(table).where(provider.idsOf(table.id, to)).limit(1) }).length) refuseUnsound(from);
+
+      const links: any[] = [];
+      if (fileTagTable) {
+        const lost = tx.select({ id: fileTagTable.fileId }).from(fileTagTable).leftJoin(table, eq(fileTagTable.fileId, table.id))
+          .where(and(isNull(table.id), sql`(${provider.idsOf(fileTagTable.fileId, from)} or ${provider.idsOf(fileTagTable.fileId, to)})`)).limit(1);
+        if ((yield { rows: lost }).length) refuseUnsound(from);
+        for (const group of provider.groups(files.map((file) => file.id))) {
+          links.push(...(yield { rows: tx.select().from(fileTagTable).where(inArray(fileTagTable.fileId, group)) }));
+        }
+        const known = new Set(tags.map((tag) => tag.id));
+        if (links.some((link) => !known.has(link.tagId))) refuseUnsound(from);
+      }
+
+      // As for one file: the links go before the ids change and come back after.
+      const groups = [...provider.groups(files.map((file) => file.id))];
+      if (links.length) for (const group of groups) yield { write: tx.delete(fileTagTable).where(inArray(fileTagTable.fileId, group)) };
+      const start = `${to}/`;
+      const id = provider._dialect === 'mysql' ? sql`concat(${start}, ${table.filePath})` : sql`${start} || ${table.filePath}`;
+      for (const group of groups) yield { write: tx.update(table).set({ id, namespace: to }).where(inArray(table.id, group)) };
+      for (const group of provider.groups(tags.map((tag) => tag.id))) yield { write: tx.update(tagTable).set({ namespace: to }).where(inArray(tagTable.id, group)) };
+      const ids = new Map(files.map((file) => [file.id, start + file.filePath]));
+      for (const group of provider.groups(links)) {
+        yield { write: tx.insert(fileTagTable).values(group.map((link) => ({ ...link, fileId: ids.get(link.fileId) }))) };
+      }
+      yield {
+        write: bucket
+          ? tx.update(bucketTable).set({ ...set, name: to }).where(eq(bucketTable.name, from))
+          : tx.insert(bucketTable).values(provider.bucketRow({ ...patch, name: to })),
+      };
+    };
+    try {
+      await this.atomically(change);
+    } catch (error) {
+      if (isTakenError(error)) refuseTaken(to);
+      throw error;
+    }
+  }
+
+  async checkBuckets(): Promise<BucketProblem[]> {
+    const { table, tagTable, fileTagTable } = this;
+    const { id, namespace, filePath } = table;
+    const expected = this._dialect === 'mysql' ? sql`concat(${namespace}, '/', ${filePath})` : sql`(${namespace} || '/' || ${filePath})`;
+    const misnamed: Array<{ id: string; namespace: string; filePath: string }> = await this.db
+      .select({ id, namespace, filePath }).from(table).where(sql`${this.exact(id)} <> ${this.exact(expected)}`);
+    const holders = new Map<string, { namespace: string; filePath: string }>();
+    for (const group of this.groups(misnamed.map((file) => `${file.namespace}/${file.filePath}`))) {
+      for (const row of await this.db.select({ id, namespace, filePath }).from(table).where(inArray(id, group))) {
+        holders.set(row.id, { namespace: row.namespace, filePath: row.filePath });
+      }
+    }
+    const problems: BucketProblem[] = misnamed.map((file) => {
+      const expectedId = `${file.namespace}/${file.filePath}`;
+      const heldBy = holders.get(expectedId);
+      return { kind: 'file-id', namespace: file.namespace, filePath: file.filePath, id: file.id, expectedId, ...(heldBy ? { heldBy } : {}) };
+    });
+    if (!tagTable || !fileTagTable) return problems;
+
+    const lost = await this.db.select({ id: fileTagTable.fileId, tagId: fileTagTable.tagId })
+      .from(fileTagTable).leftJoin(table, eq(fileTagTable.fileId, id)).where(isNull(id));
+    problems.push(...lost.map((link: any) => ({ kind: 'link-file', namespace: null, ...link })));
+    const foreign = await this.db.select({ namespace, filePath, id: fileTagTable.fileId, tagId: fileTagTable.tagId })
+      .from(fileTagTable).innerJoin(table, eq(fileTagTable.fileId, id)).leftJoin(tagTable, eq(fileTagTable.tagId, tagTable.id))
+      .where(sql`(${tagTable.id} is null or ${tagTable.namespace} <> ${namespace})`);
+    problems.push(...foreign.map((link: any) => ({ kind: 'link-tag', ...link })));
+    return problems;
   }
 
   async deleteBucket(name: string): Promise<void> {
@@ -449,6 +582,8 @@ export class DbStorageProvider implements IStorageProvider {
       const [existing] = yield { rows: tx.select().from(provider.bucketTable).where(eq(provider.bucketTable.name, name)).limit(1) };
       if (existing?.protected) throw new Error(`Bucket "${name}" is protected and cannot be deleted`);
       yield* provider.removeAll(tx, name);
+      // They would come back with a bucket made later under this name, and hold the name against a rename.
+      if (provider.tagTable) yield* provider.removeTags(tx, name);
       yield { write: tx.delete(provider.bucketTable).where(eq(provider.bucketTable.name, name)) };
     });
   }

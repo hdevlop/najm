@@ -8,13 +8,17 @@ The review ran the package test script with **226 passes and zero failures**. Se
 
 ## Status
 
-Phase 1 was built on 2026-12-29 for the unsafe operations. Bucket renames are refused, not implemented: the three open boxes of 1.3 (moving the files, their ids and their tags, and the report that must come before) are left for later.
+Phase 1 was built on 2026-12-29 for the unsafe operations. Bucket renames were refused until they were built, last.
 
 It was run on Windows and Linux, SQLite, PGlite, PostgreSQL 18 and MySQL 8.4.
 
-Phase 2 was built on 2026-12-29. Its tests use the tables that drizzle-kit makes from the shipped schemas, on SQLite and PGlite, and on a MySQL server when `STORAGE_TEST_MYSQL_URL` names an empty database and `mysql2` is installed. They were run on MySQL 8.4 in `utf8mb4`, which the shortened tag id now allows, and many tag changes at once were run on PostgreSQL 18 and MySQL 8.4. Bucket renames can reuse the sequence of a move; they are still open in 1.3.
+Phase 2 was built on 2026-12-29. Its tests use the tables that drizzle-kit makes from the shipped schemas, on SQLite and PGlite, and on a MySQL server when `STORAGE_TEST_MYSQL_URL` names an empty database and `mysql2` is installed. They were run on MySQL 8.4 in `utf8mb4`, which the shortened tag id now allows, and many tag changes at once were run on PostgreSQL 18 and MySQL 8.4.
 
-Phase 3 was built on 2026-12-29. Listings were compared with a plain JavaScript model over random names on local files, SQLite, PostgreSQL 18 (sorted as English) and MySQL 8.4, and a page among 20,000 files took at most 0.2 s. The browser stores were upgraded across tabs in Chromium; Firefox and Safari were not tried. What is left of this plan is the bucket rename of 1.3.
+Phase 3 was built on 2026-12-29. Listings were compared with a plain JavaScript model over random names on local files, SQLite, PostgreSQL 18 (sorted as English) and MySQL 8.4, and a page among 20,000 files took at most 0.2 s. The browser stores were upgraded across tabs in Chromium; Firefox and Safari were not tried.
+
+The bucket renames of 1.3 were built on 2026-12-29, after 5.0.0. What a rename of 4.2 left turned out to lose files on 5.0.0 too: a file written under the old name replaced the renamed one, because both had one id. That is refused now, and `checkBuckets` is the report; the repair is in the README, and the tests run it. Renames of a bucket in use were tried on PostgreSQL 18 and MySQL 8.4, 40 seconds each, with twelve connections saving, tagging, moving and deleting tags: over 600 renames on each and no file lost, changed or under a wrong id. Studio has no screen for buckets, so none for this. Nothing of this plan is left.
+
+Seen there, and older: moving a file while one of its tags is being deleted can fail with a server error. Nothing changes then, and the move can be repeated.
 
 The two release checks were run on 2026-12-29 and asked for no change to the code:
 
@@ -62,9 +66,9 @@ Work in [StorageService](src/StorageService.ts), [StorageStudioController](src/S
 ### 1.3 Keep bucket names and stored identities consistent
 
 - [x] Until a complete rename is available, reject the rename before mutation. Check for an occupied destination including unregistered directories and namespaces containing files. Preserve simultaneous label and policy edits.
-- [ ] Locally, update the directory and the correct name in `.buckets.json` for registered and discovered buckets. Stage the registry update, serialize conflicting mutations and record enough state to recover after interruption. Test a failed registry write after the directory moved.
-- [ ] In the database, move the bucket row, file namespaces, derived `namespace/path` IDs, tag namespaces and file-tag links together. Preserve opaque tag IDs as described in 2.1. Reject collisions and roll back the full transaction on failure.
-- [ ] Before enabling renames on existing installations, provide a read-only report of mismatched file IDs, duplicate target identities and orphaned links. Refuse affected writes until reconciled. Never infer which of two conflicting files to discard. Document backup, explicit repair and post-repair checks.
+- [x] Locally, update the directory and the correct name in `.buckets.json` for registered and discovered buckets. Stage the registry update, serialize conflicting mutations and record enough state to recover after interruption. Test a failed registry write after the directory moved.
+- [x] In the database, move the bucket row, file namespaces, derived `namespace/path` IDs, tag namespaces and file-tag links together. Preserve opaque tag IDs as described in 2.1. Reject collisions and roll back the full transaction on failure.
+- [x] Before enabling renames on existing installations, provide a read-only report of mismatched file IDs, duplicate target identities and orphaned links. Refuse affected writes until reconciled. Never infer which of two conflicting files to discard. Document backup, explicit repair and post-repair checks.
 
 **Regression cases** — Rename `reports` to `archive`, then write a different file at the original `reports/a.txt`. Verify independent contents, tags, counts and settings in both namespaces after restart. Inject a failure halfway through the rename and verify the original state survives.
 

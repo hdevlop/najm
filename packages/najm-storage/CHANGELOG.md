@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+- `updateBucket` renames a bucket, with its files, Trash, tags, dates and
+  settings, or changes nothing. It answered 409 in 5.0.0. A taken name, a bucket
+  of the configuration and data that does not agree with its bucket are refused.
+  The files' addresses change: `storage.bucket.renamed` says when.
+- `checkBuckets` lists files, tags and buckets that do not agree, as the rename
+  of 4.2 and earlier left them. The README has the repair.
+- Fixed: in a database where 4.2 or earlier renamed a bucket, writing a file
+  under the old name replaced the file of the same path in the renamed bucket.
+  It answers 409. The renamed bucket's own files can be written again: on SQLite
+  and PostgreSQL that failed.
+- Deleting a bucket of a database deletes its tags. They came back with a bucket
+  made later under that name.
+- On MySQL and PostgreSQL, saving a file is tried again after a deadlock, as
+  moving one is.
+- A storage provider of your own needs no change. It may rename in
+  `updateBucket` when `name` differs, or refuse, and may implement
+  `checkBuckets`.
+
 ## 5.0.0 - 2026-12-29
 
 No operation loses a file nobody asked to lose. Several answers change, so this

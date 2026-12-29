@@ -7,7 +7,7 @@ import { isAbsolute, relative, resolve as resolvePath, sep } from 'node:path';
 import { Service, Meta, Inject, DI, Container, LoggerService, HttpError } from 'najm-core';
 import { Events } from 'najm-event';
 import { STORAGE_CONFIG } from './tokens';
-import type { StorageConfig, IStorageProvider, FileInfo, StorageSchema, StorageDialect, ProcessFileOptions, ListOptions, ListResult, NamespaceInfo, UsageSummary, UsageCategory, BucketConfig, PreviewOptions, TagInfo, StorageCapabilities, MoveOptions, BatchDeleteResult } from './types';
+import type { StorageConfig, IStorageProvider, FileInfo, StorageSchema, StorageDialect, ProcessFileOptions, ListOptions, ListResult, NamespaceInfo, UsageSummary, UsageCategory, BucketConfig, BucketProblem, PreviewOptions, TagInfo, StorageCapabilities, MoveOptions, BatchDeleteResult } from './types';
 import { LocalStorageProvider } from './providers/LocalStorageProvider';
 import { DbStorageProvider } from './providers/DbStorageProvider';
 import { storageSchema as pgSchema } from './schema/pg';
@@ -90,7 +90,9 @@ export class StorageService {
       this.provider = new DbStorageProvider(db, schema, dialect);
     } else {
       const basePath = this.config.basePath ?? 'storage';
-      this.provider = new LocalStorageProvider(basePath, this.config.preview);
+      const local = new LocalStorageProvider(basePath, this.config.preview);
+      await local.finishInterruptedRename();
+      this.provider = local;
     }
 
     // Auto-create fixed buckets from config
@@ -389,11 +391,31 @@ export class StorageService {
     return this.provider.createBucket(config);
   }
 
+  /**
+   * Changes a bucket's settings. Another `name` renames it with its files,
+   * their Trash and their tags, all or nothing: a taken name is refused (409).
+   * The addresses of its files change with it, and those an application has
+   * stored do not: `storage.bucket.renamed` tells it when to change them.
+   */
   async updateBucket(name: string, patch: Partial<BucketConfig>): Promise<void> {
     this.validator.validateNamespace(name);
-    if (patch.name) this.validator.validateNamespace(patch.name);
+    if (patch.name !== undefined) this.validator.validateNamespace(patch.name);
     if (!this.provider.updateBucket) throw new Error('Provider does not support bucket updates');
-    return this.provider.updateBucket(name, patch);
+    const renamed = patch.name !== undefined && patch.name !== name;
+    if (renamed && this.config.buckets?.some((item) => (typeof item === 'string' ? item : item.name) === name)) {
+      HttpError.create(409, `Bucket "${name}" is in the configuration, which would make it again: take it out there first`);
+    }
+    await this.provider.updateBucket(name, patch);
+    if (renamed) this.events.emit('storage.bucket.renamed', { from: name, to: patch.name });
+  }
+
+  /**
+   * Stored data that does not agree with the bucket it is in, such as files a
+   * rename of 4.2 or earlier left under their old ids. A bucket whose files or
+   * tags it names cannot be renamed until they are put right. Only reads.
+   */
+  async checkBuckets(): Promise<BucketProblem[]> {
+    return this.provider.checkBuckets ? this.provider.checkBuckets() : [];
   }
 
   async deleteBucket(name: string): Promise<void> {
