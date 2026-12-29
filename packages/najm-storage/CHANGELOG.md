@@ -1,6 +1,6 @@
 # Changelog
 
-## 5.0.0 - not published yet
+## 5.0.0 - 2026-12-29
 
 No operation loses a file nobody asked to lose. Several answers change, so this
 is a breaking release.
