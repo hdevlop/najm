@@ -10,7 +10,9 @@ The review ran the package test script with **226 passes and zero failures**. Se
 
 Phase 1 was built on 2026-12-29 for the unsafe operations. Bucket renames are refused, not implemented: the three open boxes of 1.3 (moving the files, their ids and their tags, and the report that must come before) are left for later.
 
-It was run on Windows and Linux, SQLite, PGlite, PostgreSQL 18 and MySQL 8.4. The MySQL run needed a `latin1` database: in `utf8mb4` the bundled schema cannot be created, because the `storage_file_tags_pk` index is longer than MySQL's 3072 bytes. This is part of 2.1.
+It was run on Windows and Linux, SQLite, PGlite, PostgreSQL 18 and MySQL 8.4.
+
+Phase 2 was built on 2026-12-29. Its tests use the tables that drizzle-kit makes from the shipped schemas, on SQLite and PGlite, and on a MySQL server when `STORAGE_TEST_MYSQL_URL` names an empty database and `mysql2` is installed. They were run on MySQL 8.4 in `utf8mb4`, which the shortened tag id now allows, and many tag changes at once were run on PostgreSQL 18 and MySQL 8.4. Bucket renames can reuse the sequence of a move; they are still open in 1.3.
 
 ## Delivery order
 
@@ -59,22 +61,22 @@ Work in [StorageService](src/StorageService.ts), [StorageStudioController](src/S
 
 The [tag test fixture](test/tags.test.ts) omits the foreign keys in the [SQLite](src/schema/sqlite.ts), [PostgreSQL](src/schema/pg.ts) and [MySQL](src/schema/mysql.ts) schemas. Updating a referenced file ID before its links fails under the shipped constraints.
 
-- [ ] Run integration tests against tables generated from the exported schemas. Enable SQLite foreign keys and verify the constraints before testing. Include PGlite and an isolated MySQL instance.
-- [ ] Within one transaction, capture affected assignments, detach links, update file identities and restore links against the new IDs. Preserve assignment timestamps. Check affected rows using each driver's result shape. Reuse this sequence for bucket renames. Test rollback after detaching links.
-- [ ] Give newly created tags stable opaque IDs. Keep existing IDs valid and resolve tags by the unique namespace and normalized name. Share that lookup across create, set and patch. Validate the whole change before replacing assignments and make each file update transactional.
+- [x] Run integration tests against tables generated from the exported schemas. Enable SQLite foreign keys and verify the constraints before testing. Include PGlite and an isolated MySQL instance.
+- [x] Within one transaction, capture affected assignments, detach links, update file identities and restore links against the new IDs. Preserve assignment timestamps. Check affected rows using each driver's result shape. Reuse this sequence for bucket renames. Test rollback after detaching links.
+- [x] Give newly created tags stable opaque IDs. Keep existing IDs valid and resolve tags by the unique namespace and normalized name. Share that lookup across create, set and patch. Validate the whole change before replacing assignments and make each file update transactional.
 
 **Regression cases** — Move a tagged file and verify lookup in both directions. Rename tag `first` to `changed`, create `first` again and assign both. A failed assignment must preserve every prior link. Check counts after move, rename, rollback and delete.
 
 ### 2.2 Apply fixed bucket configuration
 
-- [ ] Forward `config.buckets` through [StoragePlugin](src/StoragePlugin.ts) to `seedFixedBuckets`. Make repeated startup idempotent without relying on database error messages. Preserve existing bucket metadata and surface real initialization failures.
-- [ ] Boot through the plugin with one string and one full bucket object. Check empty bucket visibility, restart twice and verify labels and protection flags. Include an existing directory missing from the registry.
+- [x] Forward `config.buckets` through [StoragePlugin](src/StoragePlugin.ts) to `seedFixedBuckets`. Make repeated startup idempotent without relying on database error messages. Preserve existing bucket metadata and surface real initialization failures.
+- [x] Boot through the plugin with one string and one full bucket object. Check empty bucket visibility, restart twice and verify labels and protection flags. Include an existing directory missing from the registry.
 
 ### 2.3 Serve the correct media type
 
-- [ ] In [StorageService](src/StorageService.ts) and [fileUtils](src/fileUtils.ts), resolve supported raster image types from the actual bytes when extensions disagree. Use stored metadata where reliable and retain the conservative fallback for unknown data. Keep the upload validator and category checks in force.
-- [ ] Apply the same rules to file information, downloads and original-format previews. Converted previews must describe the output format. Avoid reading entire files just to list metadata.
-- [ ] Test a real JPEG uploaded through `processFile` as `a1_avatar.png`, plus PNG and WebP fixtures. Cover pre-existing local files and database rows. Verify unchanged URLs and bytes, accurate headers and the existing `private, no-store` default. This covers School's avatar convention without requiring a file rename or consumer change.
+- [x] In [StorageService](src/StorageService.ts) and [fileUtils](src/fileUtils.ts), resolve supported raster image types from the actual bytes when extensions disagree. Use stored metadata where reliable and retain the conservative fallback for unknown data. Keep the upload validator and category checks in force.
+- [x] Apply the same rules to file information, downloads and original-format previews. Converted previews must describe the output format. Avoid reading entire files just to list metadata.
+- [x] Test a real JPEG uploaded through `processFile` as `a1_avatar.png`, plus PNG and WebP fixtures. Cover pre-existing local files and database rows. Verify unchanged URLs and bytes, accurate headers and the existing `private, no-store` default. This covers School's avatar convention without requiring a file rename or consumer change.
 
 ## 3. Complete listing, sharing and browser behavior
 

@@ -244,11 +244,31 @@ Not all providers support every Studio feature:
   restoring over a live file, answers 409 and keeps both.
 - `moveFile` and `copyFile` refuse a taken destination (409) unless
   `{ overwrite: true }`. A missing source is a 404 and leaves the destination.
+- A file's tags follow it when it moves, and change all together or not at all.
+  `patchFileTags` names the files it could not change in `failed`.
 - Buckets cannot be renamed: `updateBucket` with another name answers 409.
 
 A provider of your own receives `{ overwrite }` as the fourth argument of
 `move` and `copyFile`, refuses a taken destination itself, and implements
 `purge(namespace, path)` when it has a Trash.
+
+### Fixed buckets
+
+`buckets: ['photos', { name: 'papers', label: 'Papers', protected: true }]`
+makes these buckets at the start of the server. One that exists already keeps
+its own label and settings, so a later change belongs in `updateBucket` or
+Studio. One that cannot be made (a missing table, an unreadable
+`.buckets.json`) stops the start.
+
+### Media types
+
+An image is described and served as the format of its first bytes (JPEG, PNG,
+GIF, WebP, AVIF, TIFF, BMP), whatever its name says: a JPEG kept as
+`avatar.png` is `image/jpeg`, also when an earlier version stored it. Any
+other file goes by its extension. For a name without a known one, database
+storage uses the type given at the upload, unless a browser could run it (HTML,
+XML, SVG, scripts): that is `application/octet-stream`. Uploads are still
+checked against the declared type.
 
 ### Configuration
 

@@ -14,6 +14,7 @@ import { storageSchema as pgSchema } from './schema/pg';
 import { storageSchema as sqliteSchema } from './schema/sqlite';
 import { storageSchema as mysqlSchema } from './schema/mysql';
 import { StorageValidator } from './StorageValidator';
+import { typeFromBytes } from './mediaType';
 import { isStoragePath, isFileObject, getFileExtension, FileCategory } from './fileUtils';
 import { eq, and, isNull, sql } from 'drizzle-orm';
 
@@ -96,21 +97,12 @@ export class StorageService {
   }
 
   private async seedFixedBuckets(): Promise<void> {
-    if (!this.config.buckets?.length) return;
-    for (const item of this.config.buckets) {
+    for (const item of this.config.buckets ?? []) {
       const config: BucketConfig = typeof item === 'string' ? { name: item } : item;
-      try {
-        if (this.provider.createBucket) {
-          await this.provider.createBucket(config);
-          this.log.info(`Storage: auto-created bucket "${config.name}"`);
-        }
-      } catch (err: any) {
-        if (err?.message?.includes('already exists')) {
-          this.log.debug(`Storage: bucket "${config.name}" already exists`);
-        } else {
-          this.log.error(`Storage: failed to create bucket "${config.name}"`, err);
-        }
-      }
+      this.validator.validateNamespace(config.name);
+      if (!this.provider.ensureBucket) throw new Error('Provider does not support the buckets of the configuration');
+      const made = await this.provider.ensureBucket(config);
+      this.log.debug(`Storage: bucket "${config.name}" ${made ? 'created' : 'already exists'}`);
     }
   }
 
@@ -149,7 +141,11 @@ export class StorageService {
     const target = this.validator.resolveTarget(namespace, rawPath);
     const data = await this.get(target.namespace, target.filePath);
     const fileData = this.validator.ensureFileExists(data, target.filePath);
-    const mimeType = this.validator.resolveMimeType(null, target.filePath);
+    // By its name and its bytes. Only a name that does not tell needs what was stored with the file.
+    const named = this.validator.resolveMimeType(null, target.filePath);
+    const mimeType = named === 'application/octet-stream'
+      ? (await this.provider.getInfo(target.namespace, target.filePath))?.mimeType ?? named
+      : typeFromBytes(named, fileData);
 
     return new Response(new Uint8Array(fileData), {
       headers: {
@@ -183,9 +179,8 @@ export class StorageService {
     const previewOptions = this.normalizePreviewOptions(opts);
     const data = await this.provider.getPreview!(target.namespace, target.filePath, previewOptions);
     if (!data) return null;
-    const contentType = previewOptions.format === 'original'
-      ? info.mimeType
-      : `image/${previewOptions.format}`;
+    // An "original" may come out in another format, such as a drawing made into a PNG.
+    const contentType = typeFromBytes(previewOptions.format === 'original' ? info.mimeType : `image/${previewOptions.format}`, data);
     return new Response(data as any, {
       headers: {
         'Content-Type': contentType,
@@ -221,7 +216,7 @@ export class StorageService {
       namespace: target.namespace,
       filePath: target.filePath,
       size: data.length,
-      mimeType: target.mimeType,
+      mimeType: typeFromBytes(target.mimeType, data),
     };
   }
 
@@ -263,11 +258,13 @@ export class StorageService {
     this.validator.validateSecurity(target.mimeType, target.filePath);
     this.validator.validateCategory(target.mimeType);
 
-    await this.provider.save(target.namespace, target.filePath, data, target.mimeType);
+    // The checks above are on what was declared; what is kept is what the bytes say.
+    const actualType = typeFromBytes(target.mimeType, data);
+    await this.provider.save(target.namespace, target.filePath, data, actualType);
     this.events.emit('storage.saved', {
       namespace: target.namespace,
       filePath: target.filePath,
-      mimeType: target.mimeType,
+      mimeType: actualType,
       size: data.length,
     });
   }
@@ -539,8 +536,10 @@ export class StorageService {
 
   private get tagTable(): any { return (this.provider as DbStorageProvider).tagTable; }
   private get fileTagTable(): any { return (this.provider as DbStorageProvider).fileTagTable; }
+  private get table(): any { return (this.provider as DbStorageProvider).table; }
   private get db(): any { return (this.provider as DbStorageProvider).db; }
-  private get dbDialect(): StorageDialect { return (this.provider as DbStorageProvider).dialect; }
+
+  private get tagStore(): DbStorageProvider { return this.provider as DbStorageProvider; }
 
   private ensureTagSupport(): void {
     if (!this.tagTable || !this.fileTagTable) {
@@ -552,12 +551,18 @@ export class StorageService {
     return name.toLowerCase().trim();
   }
 
-  private async insertFileTag(fileId: string, tagId: string, createdAt: string): Promise<void> {
-    const insertQ = this.db.insert(this.fileTagTable).values({ fileId, tagId, createdAt });
-    if (this.dbDialect === 'mysql') {
-      await insertQ.onDuplicateKeyUpdate({ set: { fileId } });
-    } else {
-      await insertQ.onConflictDoNothing();
+  private normalizeTagNames(names: string[] = []): string[] {
+    return Array.from(new Set(names.map((name) => this.normalizeTagName(name)).filter(Boolean)));
+  }
+
+  private ensureTagName(name: string): void {
+    if (!name || name.length > 40) HttpError.create(400, 'Tag name must be 1-40 characters');
+  }
+
+  /** Refuses names no tag may have, before any file changes. A longer one from an earlier version still works. */
+  private async ensureTagNames(namespace: string, names: string[]): Promise<void> {
+    for (const name of names) {
+      if (name.length > 40 && !(await this.tagStore.hasTag(namespace, name))) this.ensureTagName(name);
     }
   }
 
@@ -566,6 +571,7 @@ export class StorageService {
     if (!this.tagTable || !this.fileTagTable) return [];
     const tagsTable = this.tagTable;
     const fileTagsTable = this.fileTagTable;
+    const live = this.table.deletedAt ? isNull(this.table.deletedAt) : undefined;
 
     const rows = await this.db
       .select({
@@ -573,10 +579,11 @@ export class StorageService {
         namespace: tagsTable.namespace,
         name: tagsTable.name,
         color: tagsTable.color,
-        count: sql<number>`count(${fileTagsTable.fileId})`.as('count'),
+        count: sql<number>`count(${this.table.id})`.as('count'),
       })
       .from(tagsTable)
-      .leftJoin(fileTagsTable, sql`${tagsTable.id} = ${fileTagsTable.tagId}`)
+      .leftJoin(fileTagsTable, eq(tagsTable.id, fileTagsTable.tagId))
+      .leftJoin(this.table, and(eq(fileTagsTable.fileId, this.table.id), live))
       .where(eq(tagsTable.namespace, safeNamespace))
       .groupBy(tagsTable.id);
 
@@ -593,141 +600,40 @@ export class StorageService {
     this.ensureTagSupport();
     const safeNamespace = this.validator.validateNamespace(namespace);
     const normalizedName = this.normalizeTagName(name);
-    if (!normalizedName || normalizedName.length > 40) {
-      throw new Error('Tag name must be 1-40 characters');
-    }
-    const id = `${safeNamespace}:tag:${normalizedName}`;
-    const now = new Date().toISOString();
-
-    const insertQ = this.db.insert(this.tagTable).values({
-      id,
-      namespace: safeNamespace,
-      name: normalizedName,
-      color: color ?? null,
-      createdAt: now,
-    });
-
-    if (this.dbDialect === 'mysql') {
-      await insertQ.onDuplicateKeyUpdate({ set: { name: normalizedName } });
-    } else {
-      await insertQ.onConflictDoNothing();
-    }
-
-    const [existing] = await this.db
-      .select()
-      .from(this.tagTable)
-      .where(eq(this.tagTable.id, id))
-      .limit(1);
-
-    const tag = existing ?? { id, namespace: safeNamespace, name: normalizedName, color: color ?? null };
-    return { id: tag.id, namespace: tag.namespace, name: tag.name, color: tag.color };
+    this.ensureTagName(normalizedName);
+    return this.tagStore.createTag(safeNamespace, normalizedName, color ?? null);
   }
 
   async updateTag(namespace: string, tagId: string, data: { name?: string; color?: string | null }): Promise<TagInfo> {
     this.ensureTagSupport();
     const safeNamespace = this.validator.validateNamespace(namespace);
-
-    const [existing] = await this.db
-      .select()
-      .from(this.tagTable)
-      .where(eq(this.tagTable.id, tagId))
-      .limit(1);
-
-    if (!existing || existing.namespace !== safeNamespace) {
-      throw new Error('Tag not found');
-    }
-
-    const updates: Record<string, any> = {};
+    const patch: { name?: string; color?: string | null } = {};
     if (data.name !== undefined) {
-      const normalizedName = this.normalizeTagName(data.name);
-      if (!normalizedName || normalizedName.length > 40) {
-        throw new Error('Tag name must be 1-40 characters');
-      }
-      updates.name = normalizedName;
+      patch.name = this.normalizeTagName(data.name);
+      this.ensureTagName(patch.name);
     }
-    if (data.color !== undefined) {
-      updates.color = data.color ?? null;
-    }
-
-    if (Object.keys(updates).length > 0) {
-      await this.db
-        .update(this.tagTable)
-        .set(updates)
-        .where(eq(this.tagTable.id, tagId));
-    }
-
-    return {
-      id: tagId,
-      namespace: safeNamespace,
-      name: updates.name ?? existing.name,
-      color: updates.color !== undefined ? updates.color : existing.color,
-    };
+    if (data.color !== undefined) patch.color = data.color ?? null;
+    return this.tagStore.updateTag(safeNamespace, tagId, patch);
   }
 
   async deleteTag(namespace: string, tagId: string): Promise<void> {
     this.ensureTagSupport();
-    const safeNamespace = this.validator.validateNamespace(namespace);
-
-    const [tag] = await this.db
-      .select({ id: this.tagTable.id })
-      .from(this.tagTable)
-      .where(and(eq(this.tagTable.id, tagId), eq(this.tagTable.namespace, safeNamespace)))
-      .limit(1);
-
-    if (!tag) throw new Error(`Tag not found: ${tagId}`);
-
-    await this.db.delete(this.fileTagTable).where(eq(this.fileTagTable.tagId, tagId));
-    await this.db.delete(this.tagTable).where(eq(this.tagTable.id, tagId));
+    await this.tagStore.deleteTag(this.validator.validateNamespace(namespace), tagId);
   }
 
+  /** Gives a file exactly these tags, or leaves it as it was. */
   async setFileTags(namespace: string, filePath: string, tagNames: string[]): Promise<TagInfo[]> {
     this.ensureTagSupport();
-    const safeNamespace = this.validator.validateNamespace(namespace);
-    const safeFilePath = this.validator.normalizePath(filePath);
-    const file = await this.provider.getInfo(safeNamespace, safeFilePath);
-    if (!file) throw new Error(`File not found: ${safeFilePath}`);
-
-    const fileId = `${safeNamespace}/${safeFilePath}`;
-    const now = new Date().toISOString();
-    const tags: TagInfo[] = [];
-    const names = Array.from(new Set(tagNames.map((raw) => this.normalizeTagName(raw)).filter(Boolean)));
-
-    await this.db.delete(this.fileTagTable).where(eq(this.fileTagTable.fileId, fileId));
-
-    for (const name of names) {
-      let tagId = `${safeNamespace}:tag:${name}`;
-
-      const [existing] = await this.db
-        .select({ id: this.tagTable.id, name: this.tagTable.name, color: this.tagTable.color })
-        .from(this.tagTable)
-        .where(and(eq(this.tagTable.namespace, safeNamespace), eq(this.tagTable.name, name)))
-        .limit(1);
-
-      if (!existing) {
-        await this.db.insert(this.tagTable).values({
-          id: tagId,
-          namespace: safeNamespace,
-          name,
-          color: null,
-          createdAt: now,
-        });
-        tags.push({ id: tagId, namespace: safeNamespace, name, color: null });
-      } else {
-        tagId = existing.id;
-        tags.push({ id: existing.id, namespace: safeNamespace, name: existing.name, color: existing.color });
-      }
-
-      await this.insertFileTag(fileId, tagId, now);
-    }
-
-    return tags;
+    const target = this.validator.resolveTarget(namespace, filePath);
+    const set = this.normalizeTagNames(tagNames);
+    await this.ensureTagNames(target.namespace, set);
+    return this.tagStore.changeFileTags(target.namespace, target.filePath, { set });
   }
 
   async getFileTags(namespace: string, filePath: string): Promise<TagInfo[]> {
     const safeNamespace = this.validator.validateNamespace(namespace);
     const safeFilePath = this.validator.normalizePath(filePath);
     if (!this.tagTable || !this.fileTagTable) return [];
-    const fileId = `${safeNamespace}/${safeFilePath}`;
 
     const rows = await this.db
       .select({
@@ -737,8 +643,9 @@ export class StorageService {
         color: this.tagTable.color,
       })
       .from(this.fileTagTable)
-      .innerJoin(this.tagTable, sql`${this.fileTagTable.tagId} = ${this.tagTable.id}`)
-      .where(eq(this.fileTagTable.fileId, fileId));
+      .innerJoin(this.tagTable, eq(this.fileTagTable.tagId, this.tagTable.id))
+      .innerJoin(this.table, eq(this.fileTagTable.fileId, this.table.id))
+      .where(and(eq(this.table.namespace, safeNamespace), eq(this.table.filePath, safeFilePath)));
 
     return rows.map((r: any) => ({
       id: r.id,
@@ -763,15 +670,7 @@ export class StorageService {
 
     const limit = opts?.limit ?? 1000;
     const rows = await this.db
-      .select({
-        namespace: this.table.namespace,
-        filePath: this.table.filePath,
-        mimeType: this.table.mimeType,
-        size: this.table.size,
-        category: this.table.category,
-        createdAt: this.table.createdAt,
-        updatedAt: this.table.updatedAt,
-      })
+      .select(this.tagStore.infoColumns)
       .from(this.fileTagTable)
       .innerJoin(this.table, sql`${this.fileTagTable.fileId} = ${this.table.id}`)
       .where(and(
@@ -781,90 +680,30 @@ export class StorageService {
       ))
       .limit(limit + 1);
 
-    const files = rows.slice(0, limit).map((row: any) => this.toFileInfoFromRow(row, normalizedName));
+    const files = rows.slice(0, limit).map((row: any) => ({ ...this.tagStore.toFileInfo(row), tags: [normalizedName] }));
     return { files, folders: [], nextCursor: rows.length > limit ? String(limit) : null };
   }
 
+  /** Takes tags off and puts tags on, file by file: each one changes whole or is reported in `failed`. */
   async patchFileTags(namespace: string, paths: string[], patch: { add?: string[]; remove?: string[] }): Promise<{ updated: string[]; failed: string[] }> {
     this.ensureTagSupport();
     const safeNamespace = this.validator.validateNamespace(namespace);
+    const change = { add: this.normalizeTagNames(patch.add), remove: this.normalizeTagNames(patch.remove) };
+    await this.ensureTagNames(safeNamespace, change.add);
     const updated: string[] = [];
     const failed: string[] = [];
 
     for (const rawPath of paths) {
-      const filePath = this.validator.normalizePath(rawPath);
       try {
-        const fileId = `${safeNamespace}/${filePath}`;
-        const file = await this.provider.getInfo(safeNamespace, filePath);
-        if (!file) { failed.push(filePath); continue; }
-
-        const now = new Date().toISOString();
-
-        if (patch.remove?.length) {
-          for (const rawName of Array.from(new Set(patch.remove))) {
-            const name = this.normalizeTagName(rawName);
-            const [tag] = await this.db
-              .select({ id: this.tagTable.id })
-              .from(this.tagTable)
-              .where(and(eq(this.tagTable.namespace, safeNamespace), eq(this.tagTable.name, name)))
-              .limit(1);
-            if (tag) {
-              await this.db.delete(this.fileTagTable)
-                .where(and(eq(this.fileTagTable.fileId, fileId), eq(this.fileTagTable.tagId, tag.id)));
-            }
-          }
-        }
-
-        if (patch.add?.length) {
-          for (const rawName of Array.from(new Set(patch.add))) {
-            const name = this.normalizeTagName(rawName);
-            if (!name) continue;
-            let tagId = `${safeNamespace}:tag:${name}`;
-
-            const [existing] = await this.db
-              .select({ id: this.tagTable.id })
-              .from(this.tagTable)
-              .where(and(eq(this.tagTable.namespace, safeNamespace), eq(this.tagTable.name, name)))
-              .limit(1);
-
-            if (!existing) {
-              await this.db.insert(this.tagTable).values({
-                id: tagId,
-                namespace: safeNamespace,
-                name,
-                color: null,
-                createdAt: now,
-              });
-            } else {
-              tagId = existing.id;
-            }
-
-            await this.insertFileTag(fileId, tagId, now);
-          }
-        }
-
+        const filePath = this.validator.normalizePath(rawPath);
+        await this.tagStore.changeFileTags(safeNamespace, filePath, change);
         updated.push(filePath);
       } catch {
-        failed.push(filePath);
+        failed.push(rawPath);
       }
     }
 
     return { updated, failed };
-  }
-
-  private get table(): any { return (this.provider as DbStorageProvider).table; }
-
-  private toFileInfoFromRow(row: any, tag?: string): FileInfo {
-    return {
-      namespace: row.namespace,
-      filePath: row.filePath,
-      mimeType: row.mimeType,
-      size: row.size,
-      category: (row.category as FileCategory) ?? FileCategory.UNKNOWN,
-      createdAt: row.createdAt,
-      updatedAt: row.updatedAt,
-      tags: tag ? [tag] : [],
-    };
   }
 
   // ============================================================================

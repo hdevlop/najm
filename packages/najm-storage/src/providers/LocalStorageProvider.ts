@@ -7,7 +7,8 @@ import { join, dirname, extname, posix } from 'path';
 import { createHash, randomUUID } from 'crypto';
 import { HttpError } from 'najm-core';
 import type { IStorageProvider, MoveOptions, FileInfo, ListOptions, ListResult, NamespaceInfo, BucketConfig, PreviewOptions, PreviewConfig, StorageCapabilities } from '../types';
-import { FileCategory, getFileCategoryFromMimeType, inferMimeTypeFromPath } from '../fileUtils';
+import { FileCategory, getFileCategoryFromMimeType } from '../fileUtils';
+import { HEAD_BYTES, isNamedType, resolveMediaType } from '../mediaType';
 
 const FOLDER_PLACEHOLDER = '.keep';
 const TRASH = '.trash';
@@ -97,19 +98,36 @@ export class LocalStorageProvider implements IStorageProvider {
   async getInfo(namespace: string, filePath: string): Promise<FileInfo | null> {
     if (this.isPreviewCacheNamespace(namespace)) return null;
     try {
-      const full = this.resolve(namespace, filePath);
-      const stat = await fs.stat(full);
-      const mimeType = inferMimeTypeFromPath(filePath) ?? 'application/octet-stream';
+      return await this.describe(namespace, filePath, this.resolve(namespace, filePath));
+    } catch {
+      return null;
+    }
+  }
 
-      return {
-        namespace,
-        filePath,
-        mimeType,
-        size: stat.size,
-        category: getFileCategoryFromMimeType(mimeType),
-        createdAt: stat.birthtime.toISOString(),
-        updatedAt: stat.mtime.toISOString(),
-      };
+  private async describe(namespace: string, filePath: string, full: string): Promise<FileInfo> {
+    const stat = await fs.stat(full);
+    const mimeType = resolveMediaType(filePath, null, isNamedType(filePath) || stat.isDirectory() ? null : await this.head(full));
+    return {
+      namespace,
+      filePath,
+      mimeType,
+      size: stat.size,
+      category: getFileCategoryFromMimeType(mimeType),
+      createdAt: stat.birthtime.toISOString(),
+      updatedAt: stat.mtime.toISOString(),
+    };
+  }
+
+  /** The first bytes of a file, and no more of it. Null when it cannot be read: its name is then all there is. */
+  private async head(full: string): Promise<Uint8Array | null> {
+    try {
+      const file = await fs.open(full, 'r');
+      try {
+        const { buffer, bytesRead } = await file.read(new Uint8Array(HEAD_BYTES), 0, HEAD_BYTES, 0);
+        return buffer.subarray(0, bytesRead);
+      } finally {
+        await file.close();
+      }
     } catch {
       return null;
     }
@@ -135,38 +153,26 @@ export class LocalStorageProvider implements IStorageProvider {
   }
 
   async list(namespace: string): Promise<FileInfo[]> {
+    return this.describeAll(namespace, await this.visibleFiles(namespace));
+  }
+
+  /** In order and a few at a time: one by one, opening each file made a long list several times slower. */
+  private async describeAll(namespace: string, files: Array<{ full: string; relPath: string }>): Promise<FileInfo[]> {
+    const infos: FileInfo[] = [];
+    for (let i = 0; i < files.length; i += 32) {
+      const group = files.slice(i, i + 32).map(({ full, relPath }) => this.describe(namespace, relPath, full).catch(() => null));
+      // an unreadable entry is left out
+      for (const info of await Promise.all(group)) if (info) infos.push(info);
+    }
+    return infos;
+  }
+
+  private async visibleFiles(namespace: string): Promise<Array<{ full: string; relPath: string }>> {
     if (this.isPreviewCacheNamespace(namespace)) return [];
     const nsDir = join(this.basePath, namespace);
-    try {
-      const entries = await this.readDirRecursive(nsDir);
-      const infos: FileInfo[] = [];
-
-      for (const entry of entries) {
-        try {
-          const relPath = entry.full.slice(nsDir.length + 1).replace(/\\/g, '/');
-          if (isTrashPath(relPath)) continue;
-          if (isFolderPlaceholder(relPath)) continue;
-          const stat = await fs.stat(entry.full);
-          const mimeType = inferMimeTypeFromPath(relPath) ?? 'application/octet-stream';
-
-          infos.push({
-            namespace,
-            filePath: relPath,
-            mimeType,
-            size: stat.size,
-            category: getFileCategoryFromMimeType(mimeType),
-            createdAt: stat.birthtime.toISOString(),
-            updatedAt: stat.mtime.toISOString(),
-          });
-        } catch {
-          // skip unreadable entries
-        }
-      }
-
-      return infos;
-    } catch {
-      return [];
-    }
+    return (await this.readDirRecursive(nsDir))
+      .map(({ full }) => ({ full, relPath: full.slice(nsDir.length + 1).replace(/\\/g, '/') }))
+      .filter(({ relPath }) => !isTrashPath(relPath) && !isFolderPlaceholder(relPath));
   }
 
   async deleteAll(namespace: string): Promise<void> {
@@ -194,34 +200,32 @@ export class LocalStorageProvider implements IStorageProvider {
 
   async listObjects(namespace: string, options?: ListOptions): Promise<ListResult> {
     if (this.isPreviewCacheNamespace(namespace)) return { files: [], folders: [] };
-    const base = join(this.basePath, namespace);
     const prefix = options?.prefix ?? '';
     const delimiter = options?.delimiter;
     const limit = options?.limit ?? 1000;
 
-    const all = await this.readDirRecursive(base);
-    const files: FileInfo[] = [];
+    const base = join(this.basePath, namespace);
+    const found: Array<{ full: string; relPath: string }> = [];
     const folderSet = new Set<string>();
 
-    for (const entry of all) {
-      const rel = entry.full.slice(base.length + 1).replace(/\\/g, '/');
-      if (isTrashPath(rel)) continue;
-      if (prefix && !rel.startsWith(prefix)) continue;
+    for (const { full } of await this.readDirRecursive(base)) {
+      const relPath = full.slice(base.length + 1).replace(/\\/g, '/');
+      if (isTrashPath(relPath)) continue;
+      if (prefix && !relPath.startsWith(prefix)) continue;
       if (delimiter) {
-        const rest = rel.slice(prefix.length);
+        const rest = relPath.slice(prefix.length);
         const idx = rest.indexOf(delimiter);
         if (idx >= 0) {
           folderSet.add(prefix + rest.slice(0, idx + delimiter.length));
           continue;
         }
       }
-      if (isFolderPlaceholder(rel)) continue;
-      const info = await this.getInfo(namespace, rel);
-      if (info && !info.deletedAt) files.push(info);
-      if (files.length >= limit) break;
+      if (isFolderPlaceholder(relPath)) continue;
+      found.push({ full, relPath });
+      if (found.length >= limit) break;
     }
 
-    return { files, folders: Array.from(folderSet).sort() };
+    return { files: await this.describeAll(namespace, found), folders: Array.from(folderSet).sort() };
   }
 
   async listNamespaces(): Promise<NamespaceInfo[]> {
@@ -232,12 +236,15 @@ export class LocalStorageProvider implements IStorageProvider {
       for (const entry of entries) {
         if (!entry.isDirectory()) continue;
         if (entry.name.startsWith('.')) continue;
-        const files = await this.list(entry.name);
-        namespaces.push({
-          name: entry.name,
-          fileCount: files.length,
-          totalBytes: files.reduce((sum, f) => sum + f.size, 0),
-        });
+        let fileCount = 0;
+        let totalBytes = 0;
+        for (const { full } of await this.visibleFiles(entry.name)) {
+          const stat = await fs.stat(full).catch(() => null);
+          if (!stat) continue;
+          fileCount += 1;
+          totalBytes += stat.size;
+        }
+        namespaces.push({ name: entry.name, fileCount, totalBytes });
       }
 
       return namespaces;
@@ -419,19 +426,9 @@ export class LocalStorageProvider implements IStorageProvider {
         for (const entry of entries) {
           const rel = entry.full.slice(trashDir.length + 1).replace(/\\/g, '/');
           if (isFolderPlaceholder(rel)) continue;
-          const mimeType = inferMimeTypeFromPath(rel) ?? 'application/octet-stream';
           try {
-            const stat = await fs.stat(entry.full);
-            results.push({
-              namespace: ns.name,
-              filePath: rel,
-              mimeType,
-              size: stat.size,
-              category: getFileCategoryFromMimeType(mimeType),
-              createdAt: stat.birthtime.toISOString(),
-              updatedAt: stat.mtime.toISOString(),
-              deletedAt: stat.mtime.toISOString(),
-            });
+            const info = await this.describe(ns.name, rel, entry.full);
+            results.push({ ...info, deletedAt: info.updatedAt });
           } catch { /* skip unreadable */ }
         }
       }
@@ -699,6 +696,17 @@ export class LocalStorageProvider implements IStorageProvider {
       buckets.push(config);
       await fs.mkdir(join(this.basePath, config.name), { recursive: true });
       await this.writeBuckets(buckets);
+    });
+  }
+
+  /** Registers a bucket not registered yet, and leaves one that is as it is. */
+  async ensureBucket(config: BucketConfig): Promise<boolean> {
+    return this.changeBuckets(async () => {
+      const buckets = await this.readBuckets();
+      const known = buckets.some((b) => b.name === config.name);
+      await fs.mkdir(join(this.basePath, config.name), { recursive: true });
+      if (!known) await this.writeBuckets([...buckets, config]);
+      return !known;
     });
   }
 

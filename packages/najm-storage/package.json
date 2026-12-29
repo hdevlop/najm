@@ -54,7 +54,7 @@
   "scripts": {
     "build": "bun scripts/build.ts",
     "build:css": "node scripts/build-css.mjs",
-    "test": "bun test ./test/client ./test/folder-placeholder.test.ts ./test/preview.test.ts ./test/cache-control.test.ts ./test/storage-dx.test.ts ./test/tags.test.ts ./test/file-safety.test.ts && bun test --preload ./test/studio/setup.ts ./test/studio && bun test --preload ./test/studio/setup.ts ./test/mocked-studio",
+    "test": "bun test ./test/client ./test/folder-placeholder.test.ts ./test/preview.test.ts ./test/cache-control.test.ts ./test/storage-dx.test.ts ./test/tags.test.ts ./test/file-safety.test.ts ./test/consistency.test.ts && bun test --preload ./test/studio/setup.ts ./test/studio && bun test --preload ./test/studio/setup.ts ./test/mocked-studio",
     "test:watch": "bun test --watch",
     "clean": "rimraf dist tsconfig.tsbuildinfo"
   },
@@ -100,6 +100,7 @@
     "@types/node": "^25.0.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "drizzle-kit": "^0.31.10",
     "drizzle-orm": "^0.45.2",
     "happy-dom": "^21.0.4",
     "najm-mcp": "workspace:*",

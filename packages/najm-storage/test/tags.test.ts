@@ -1,78 +1,13 @@
 import { describe, test, expect, beforeEach } from 'bun:test';
-import { Database } from 'bun:sqlite';
-import { drizzle } from 'drizzle-orm/bun-sqlite';
-import { sqliteTable, text, integer, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import { eq, and, sql } from 'drizzle-orm';
+import { storageFiles, storageFileTags, storageTags } from '../src/schema/sqlite';
+import { sqliteDatabase } from './support/storage';
 import { DbStorageProvider } from '../src/providers/DbStorageProvider';
 import { StorageService } from '../src/StorageService';
 import { StorageValidator } from '../src/StorageValidator';
 
-const storageFiles = sqliteTable('storage_files', {
-  id: text('id').primaryKey(),
-  namespace: text('namespace').notNull(),
-  filePath: text('file_path').notNull(),
-  data: text('data').notNull(),
-  mimeType: text('mime_type').notNull(),
-  size: integer('size').notNull(),
-  category: text('category').notNull(),
-  createdAt: text('created_at').notNull(),
-  updatedAt: text('updated_at').notNull(),
-}, (t) => ({
-  uniqueIdx: uniqueIndex('storage_ns_path_idx').on(t.namespace, t.filePath),
-}));
-
-const storageTags = sqliteTable('storage_tags', {
-  id: text('id').primaryKey(),
-  namespace: text('namespace').notNull(),
-  name: text('name').notNull(),
-  color: text('color'),
-  createdAt: text('created_at').notNull(),
-}, (t) => ({
-  uniqueIdx: uniqueIndex('storage_tags_ns_name_idx').on(t.namespace, t.name),
-}));
-
-const storageFileTags = sqliteTable('storage_file_tags', {
-  fileId: text('file_id').notNull(),
-  tagId: text('tag_id').notNull(),
-  createdAt: text('created_at').notNull(),
-}, (t) => ({
-  pk: uniqueIndex('storage_file_tags_pk').on(t.fileId, t.tagId),
-}));
-
-function createTestDb() {
-  const db = new Database(':memory:');
-  db.run(`
-    CREATE TABLE storage_files (
-      id TEXT PRIMARY KEY,
-      namespace TEXT NOT NULL,
-      file_path TEXT NOT NULL,
-      data TEXT NOT NULL,
-      mime_type TEXT NOT NULL,
-      size INTEGER NOT NULL,
-      category TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE UNIQUE INDEX storage_ns_path_idx ON storage_files(namespace, file_path);
-
-    CREATE TABLE storage_tags (
-      id TEXT PRIMARY KEY,
-      namespace TEXT NOT NULL,
-      name TEXT NOT NULL,
-      color TEXT,
-      created_at TEXT NOT NULL
-    );
-    CREATE UNIQUE INDEX storage_tags_ns_name_idx ON storage_tags(namespace, name);
-
-    CREATE TABLE storage_file_tags (
-      file_id TEXT NOT NULL,
-      tag_id TEXT NOT NULL,
-      created_at TEXT NOT NULL
-    );
-    CREATE UNIQUE INDEX storage_file_tags_pk ON storage_file_tags(file_id, tag_id);
-  `);
-  return drizzle(db, { schema: { storageFiles, storageTags, storageFileTags } });
-}
+/** The shipped tables, with their foreign keys on. */
+const createTestDb = () => sqliteDatabase().db;
 
 function insertFile(db: any, ns: string, path: string) {
   const now = new Date().toISOString();
@@ -80,7 +15,7 @@ function insertFile(db: any, ns: string, path: string) {
     id: `${ns}/${path}`,
     namespace: ns,
     filePath: path,
-    data: 'test',
+    data: Buffer.from('test'),
     mimeType: 'text/plain',
     size: 4,
     category: 'document',

@@ -2,10 +2,12 @@
 // najm-storage - Database Provider (dialect-agnostic via Drizzle)
 // ============================================================================
 
-import { eq, and, like, isNull, desc, sql } from 'drizzle-orm';
+import { randomUUID } from 'crypto';
+import { eq, and, inArray, like, isNull, sql } from 'drizzle-orm';
 import { HttpError } from 'najm-core';
-import type { IStorageProvider, MoveOptions, FileInfo, StorageSchema, StorageDialect, ListOptions, ListResult, NamespaceInfo, BucketConfig, StorageCapabilities } from '../types';
-import { FileCategory, getFileCategoryFromMimeType } from '../fileUtils';
+import type { IStorageProvider, MoveOptions, FileInfo, StorageSchema, StorageDialect, ListOptions, ListResult, NamespaceInfo, BucketConfig, StorageCapabilities, TagInfo } from '../types';
+import { getFileCategoryFromMimeType } from '../fileUtils';
+import { HEAD_BYTES, resolveMediaType } from '../mediaType';
 
 const FOLDER_PLACEHOLDER = '.keep';
 
@@ -17,6 +19,13 @@ function isFolderPlaceholder(filePath: string): boolean {
 type Step = { rows?: any; write?: any };
 /** Statements in order, each yielded for its rows: see `atomically`. */
 type Steps<T> = Generator<Step, T, any[]>;
+
+/** What changes in a file's tags: all of them, or some taken off and then some put on. Names are normalized. */
+export interface FileTagChange {
+  set?: string[];
+  add?: string[];
+  remove?: string[];
+}
 
 /** The database undid the whole transaction so that one it crossed could go on. */
 function isDeadlock(error: any): boolean {
@@ -101,6 +110,19 @@ export class DbStorageProvider implements IStorageProvider {
     }
   }
 
+  /** What describes a file, for `toFileInfo`. Of its data the first bytes only, which tell an image's format. */
+  get infoColumns() {
+    return {
+      namespace: this.table.namespace,
+      filePath: this.table.filePath,
+      mimeType: this.table.mimeType,
+      size: this.table.size,
+      createdAt: this.table.createdAt,
+      updatedAt: this.table.updatedAt,
+      head: sql`substr(${this.table.data}, 1, ${sql.raw(String(HEAD_BYTES))})`.as('head'),
+    };
+  }
+
   /** The row of one path, live or trashed, held until the transaction ends. */
   private *row(tx: any, namespace: string, filePath: string): Steps<{ id: string; deletedAt?: string | null } | undefined> {
     const query = tx
@@ -178,15 +200,7 @@ export class DbStorageProvider implements IStorageProvider {
     if (this.table.deletedAt) cond.push(isNull(this.table.deletedAt));
 
     const [row] = await this.db
-      .select({
-        namespace: this.table.namespace,
-        filePath: this.table.filePath,
-        mimeType: this.table.mimeType,
-        size: this.table.size,
-        category: this.table.category,
-        createdAt: this.table.createdAt,
-        updatedAt: this.table.updatedAt,
-      })
+      .select(this.infoColumns)
       .from(this.table)
       .where(and(...cond))
       .limit(1);
@@ -200,15 +214,7 @@ export class DbStorageProvider implements IStorageProvider {
     if (this.table.deletedAt) cond.push(isNull(this.table.deletedAt));
 
     const rows = await this.db
-      .select({
-        namespace: this.table.namespace,
-        filePath: this.table.filePath,
-        mimeType: this.table.mimeType,
-        size: this.table.size,
-        category: this.table.category,
-        createdAt: this.table.createdAt,
-        updatedAt: this.table.updatedAt,
-      })
+      .select(this.infoColumns)
       .from(this.table)
       .where(and(...cond));
 
@@ -218,16 +224,16 @@ export class DbStorageProvider implements IStorageProvider {
   }
 
   async deleteAll(namespace: string): Promise<void> {
+    const provider = this;
+    await this.atomically(function* (tx): Steps<void> { yield* provider.removeAll(tx, namespace); });
+  }
+
+  private *removeAll(tx: any, namespace: string): Steps<void> {
+    const files = eq(this.table.namespace, namespace);
     if (this.fileTagTable) {
-      const rows = await this.db
-        .select({ id: this.table.id })
-        .from(this.table)
-        .where(eq(this.table.namespace, namespace));
-      for (const row of rows) {
-        await this.db.delete(this.fileTagTable).where(eq(this.fileTagTable.fileId, row.id));
-      }
+      yield { write: tx.delete(this.fileTagTable).where(inArray(this.fileTagTable.fileId, tx.select({ id: this.table.id }).from(this.table).where(files))) };
     }
-    await this.db.delete(this.table).where(eq(this.table.namespace, namespace));
+    yield { write: tx.delete(this.table).where(files) };
   }
 
   async copy(sourceNs: string, targetNs: string): Promise<void> {
@@ -257,20 +263,13 @@ export class DbStorageProvider implements IStorageProvider {
     if (prefix) cond.push(like(this._table.filePath, `${prefix}%`));
 
     const rows = await this.db
-      .select({
-        namespace: this._table.namespace,
-        filePath: this._table.filePath,
-        mimeType: this._table.mimeType,
-        size: this._table.size,
-        category: this._table.category,
-        createdAt: this._table.createdAt,
-        updatedAt: this._table.updatedAt,
-      })
+      .select({ ...this.infoColumns, id: this.table.id })
       .from(this._table)
       .where(and(...cond))
       .limit(limit + 1);
 
     const files: FileInfo[] = [];
+    const ids: string[] = [];
     const folderSet = new Set<string>();
 
     for (const row of rows) {
@@ -285,11 +284,11 @@ export class DbStorageProvider implements IStorageProvider {
       }
       if (isFolderPlaceholder(rel)) continue;
       files.push(this.toFileInfo(row));
+      ids.push(row.id);
       if (files.length >= limit) break;
     }
 
     if (this.tagTable && this.fileTagTable && files.length > 0) {
-      const fileIds = files.map((f) => `${namespace}/${f.filePath}`);
       const tagRows = await this.db
         .select({
           fileId: this.fileTagTable.fileId,
@@ -297,7 +296,7 @@ export class DbStorageProvider implements IStorageProvider {
         })
         .from(this.fileTagTable)
         .innerJoin(this.tagTable, sql`${this.fileTagTable.tagId} = ${this.tagTable.id}`)
-        .where(sql`${this.fileTagTable.fileId} IN (${sql.join(fileIds.map((id) => sql`${id}`), sql`, `)})`);
+        .where(inArray(this.fileTagTable.fileId, ids));
 
       const tagMap = new Map<string, string[]>();
       for (const tr of tagRows) {
@@ -306,9 +305,7 @@ export class DbStorageProvider implements IStorageProvider {
         tagMap.set(tr.fileId, arr);
       }
 
-      for (const file of files) {
-        file.tags = tagMap.get(`${namespace}/${file.filePath}`) ?? [];
-      }
+      files.forEach((file, i) => { file.tags = tagMap.get(ids[i]!) ?? []; });
     }
 
     return { files, folders: Array.from(folderSet).sort() };
@@ -356,14 +353,31 @@ export class DbStorageProvider implements IStorageProvider {
     }));
   }
 
-  async createBucket(config: BucketConfig): Promise<void> {
+  private bucketRow(config: BucketConfig) {
     if (!this.bucketTable) throw new Error('Bucket table not configured');
-    await this.db.insert(this.bucketTable).values({
+    return {
       name: config.name,
       label: config.label ?? null,
       maxFileSize: config.maxFileSize ?? null,
       allowedMimeTypes: config.allowedMimeTypes ? JSON.stringify(config.allowedMimeTypes) : null,
       protected: config.protected ? 1 : 0,
+    };
+  }
+
+  async createBucket(config: BucketConfig): Promise<void> {
+    await this.db.insert(this.bucketTable).values(this.bucketRow(config));
+  }
+
+  /** Registers a bucket not registered yet, and leaves one that is as it is. */
+  async ensureBucket(config: BucketConfig): Promise<boolean> {
+    const provider = this;
+    const row = this.bucketRow(config);
+    return this.atomically(function* (tx): Steps<boolean> {
+      const [known] = yield { rows: tx.select({ name: provider.bucketTable.name }).from(provider.bucketTable).where(eq(provider.bucketTable.name, config.name)).limit(1) };
+      if (known) return false;
+      // Another server starting at the same time may have made it since.
+      yield { write: provider.insertIfNew(tx, provider.bucketTable, row, { name: config.name }) };
+      return true;
     });
   }
 
@@ -381,16 +395,109 @@ export class DbStorageProvider implements IStorageProvider {
 
   async deleteBucket(name: string): Promise<void> {
     if (!this.bucketTable) throw new Error('Bucket table not configured');
-    const [existing] = await this.db.select().from(this.bucketTable).where(eq(this.bucketTable.name, name)).limit(1);
-    if (existing?.protected) throw new Error(`Bucket "${name}" is protected and cannot be deleted`);
-    if (this.fileTagTable) {
-      const rows = await this.db.select({ id: this.table.id }).from(this.table).where(eq(this.table.namespace, name));
-      for (const row of rows) {
-        await this.db.delete(this.fileTagTable).where(eq(this.fileTagTable.fileId, row.id));
-      }
+    const provider = this;
+    await this.atomically(function* (tx): Steps<void> {
+      const [existing] = yield { rows: tx.select().from(provider.bucketTable).where(eq(provider.bucketTable.name, name)).limit(1) };
+      if (existing?.protected) throw new Error(`Bucket "${name}" is protected and cannot be deleted`);
+      yield* provider.removeAll(tx, name);
+      yield { write: tx.delete(provider.bucketTable).where(eq(provider.bucketTable.name, name)) };
+    });
+  }
+
+  // ============================================================================
+  // Tags. Names arrive normalized; a tag is known by its namespace and its name,
+  // never by an id made from them, so that a renamed tag leaves its old name free.
+  // ============================================================================
+
+  /** Inserts a row, or leaves the one that already has its key. `same` is an update that changes nothing, for MySQL. */
+  private insertIfNew(tx: any, table: any, row: any, same: any): any {
+    const query = tx.insert(table).values(row);
+    return this._dialect === 'mysql' ? query.onDuplicateKeyUpdate({ set: same }) : query.onConflictDoNothing();
+  }
+
+  /** Reads the latest committed row and keeps it from being deleted until the transaction ends. */
+  private *tag(tx: any, where: any, lock: 'share' | 'update' = 'share'): Steps<TagInfo | undefined> {
+    const { id, namespace, name, color } = this.tagTable;
+    const query = tx.select({ id, namespace, name, color }).from(this.tagTable).where(where).limit(1);
+    const [found] = yield { rows: this._dialect === 'sqlite' ? query : query.for(lock) };
+    return found;
+  }
+
+  private *ensureTag(tx: any, namespace: string, name: string, color: string | null): Steps<TagInfo> {
+    const named = and(eq(this.tagTable.namespace, namespace), eq(this.tagTable.name, name));
+    const known = yield* this.tag(tx, named);
+    if (known) return known;
+    yield { write: this.insertIfNew(tx, this.tagTable, { id: randomUUID(), namespace, name, color, createdAt: new Date().toISOString() }, { name }) };
+    return (yield* this.tag(tx, named))!;
+  }
+
+  async hasTag(namespace: string, name: string): Promise<boolean> {
+    const rows = await this.db.select({ id: this.tagTable.id }).from(this.tagTable)
+      .where(and(eq(this.tagTable.namespace, namespace), eq(this.tagTable.name, name))).limit(1);
+    return rows.length > 0;
+  }
+
+  /** The tag of this name: the one there is, or a new one. */
+  async createTag(namespace: string, name: string, color: string | null): Promise<TagInfo> {
+    const provider = this;
+    return this.atomically(function* (tx): Steps<TagInfo> { return yield* provider.ensureTag(tx, namespace, name, color); });
+  }
+
+  async updateTag(namespace: string, id: string, patch: { name?: string; color?: string | null }): Promise<TagInfo> {
+    const provider = this;
+    const mine = and(eq(this.tagTable.id, id), eq(this.tagTable.namespace, namespace));
+    try {
+      return await this.atomically(function* (tx): Steps<TagInfo> {
+        const tag = yield* provider.tag(tx, mine, 'update');
+        if (!tag) return HttpError.notFound('Tag not found') as never;
+        if (Object.keys(patch).length) yield { write: tx.update(provider.tagTable).set(patch).where(mine) };
+        return { ...tag, ...patch };
+      });
+    } catch (error) {
+      if (isTakenError(error)) refuseTaken(patch.name!);
+      throw error;
     }
-    await this.db.delete(this.bucketTable).where(eq(this.bucketTable.name, name));
-    await this.db.delete(this.table).where(eq(this.table.namespace, name));
+  }
+
+  async deleteTag(namespace: string, id: string): Promise<void> {
+    const provider = this;
+    const mine = and(eq(this.tagTable.id, id), eq(this.tagTable.namespace, namespace));
+    await this.atomically(function* (tx): Steps<void> {
+      if (!(yield* provider.tag(tx, mine, 'update'))) HttpError.notFound(`Tag not found: ${id}`);
+      yield { write: tx.delete(provider.fileTagTable).where(eq(provider.fileTagTable.tagId, id)) };
+      yield { write: tx.delete(provider.tagTable).where(mine) };
+    });
+  }
+
+  /** Changes the tags of one file, all or nothing. A tag that stays keeps its link and its date. */
+  async changeFileTags(namespace: string, filePath: string, change: FileTagChange): Promise<TagInfo[]> {
+    const provider = this;
+    const { tagTable, fileTagTable } = this;
+    return this.atomically(function* (tx): Steps<TagInfo[]> {
+      const file = yield* provider.row(tx, namespace, filePath);
+      if (!file || file.deletedAt) return HttpError.notFound(`File not found: ${filePath}`) as never;
+      const onFile = eq(fileTagTable.fileId, file.id);
+      const { id, namespace: owner, name, color } = tagTable;
+      const before = (yield {
+        rows: tx.select({ id, namespace: owner, name, color }).from(fileTagTable).innerJoin(tagTable, eq(fileTagTable.tagId, id)).where(onFile),
+      }) as TagInfo[];
+
+      const removed = new Set(change.remove ?? []);
+      const names = new Set([...(change.set ?? before.map((tag) => tag.name).filter((each) => !removed.has(each))), ...(change.add ?? [])]);
+      const tags = new Map(before.map((tag) => [tag.name, tag]));
+      // In one order for every file, so that two changes never wait for each other's new tags.
+      for (const each of [...names].sort()) {
+        if (!tags.has(each)) tags.set(each, yield* provider.ensureTag(tx, namespace, each, null));
+      }
+      const after = new Map([...names].map((each) => tags.get(each)!).map((tag) => [tag.id, tag]));
+
+      const off = before.filter((tag) => !after.has(tag.id));
+      if (off.length) yield { write: tx.delete(fileTagTable).where(and(onFile, inArray(fileTagTable.tagId, off.map((tag) => tag.id)))) };
+      const createdAt = new Date().toISOString();
+      const on = [...after.keys()].filter((tagId) => !before.some((tag) => tag.id === tagId));
+      if (on.length) yield { write: tx.insert(fileTagTable).values(on.map((tagId) => ({ fileId: file.id, tagId, createdAt }))) };
+      return [...after.values()];
+    });
   }
 
   async move(namespace: string, from: string, to: string, options: MoveOptions = {}): Promise<void> {
@@ -485,16 +592,7 @@ export class DbStorageProvider implements IStorageProvider {
   async listTrash(): Promise<FileInfo[]> {
     if (!this.table.deletedAt) return [];
     const rows = await this.db
-      .select({
-        namespace: this.table.namespace,
-        filePath: this.table.filePath,
-        mimeType: this.table.mimeType,
-        size: this.table.size,
-        category: this.table.category,
-        createdAt: this.table.createdAt,
-        updatedAt: this.table.updatedAt,
-        deletedAt: this.table.deletedAt,
-      })
+      .select({ ...this.infoColumns, deletedAt: this.table.deletedAt })
       .from(this.table)
       .where(sql`${this.table.deletedAt} IS NOT NULL`);
 
@@ -513,13 +611,17 @@ export class DbStorageProvider implements IStorageProvider {
     };
   }
 
-  private toFileInfo(row: any): FileInfo {
+  /** From the `infoColumns` of a row. */
+  toFileInfo(row: any): FileInfo {
+    const { head } = row;
+    const bytes = !head ? null : typeof head === 'string' ? Buffer.from(head, 'latin1') : new Uint8Array(Buffer.from(head));
+    const mimeType = resolveMediaType(row.filePath, row.mimeType, bytes);
     return {
       namespace: row.namespace,
       filePath: row.filePath,
-      mimeType: row.mimeType,
+      mimeType,
       size: row.size,
-      category: (row.category as FileCategory) ?? FileCategory.UNKNOWN,
+      category: getFileCategoryFromMimeType(mimeType),
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };

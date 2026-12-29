@@ -98,7 +98,9 @@ export interface StorageConfig {
   studio?: boolean;
   /**
    * Fixed buckets that are auto-created on boot and always visible.
-   * Can be a list of names or full BucketConfig objects.
+   * Can be a list of names or full BucketConfig objects. A bucket that already
+   * exists keeps its own label and settings; one that cannot be made stops the
+   * start of the server.
    */
   buckets?: (string | BucketConfig)[];
   /** Preview/thumbnail generation options (requires sharp for local provider) */
@@ -205,6 +207,8 @@ export interface IStorageProvider {
   // Bucket management
   listBuckets?(): Promise<BucketConfig[]>;
   createBucket?(config: BucketConfig): Promise<void>;
+  /** Makes a bucket of the configuration if there is none of its name, and never changes one. True when it made it. */
+  ensureBucket?(config: BucketConfig): Promise<boolean>;
   updateBucket?(name: string, config: Partial<BucketConfig>): Promise<void>;
   deleteBucket?(name: string): Promise<void>;
   getCapabilities?(): StorageCapabilities;

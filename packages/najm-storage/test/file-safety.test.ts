@@ -1,104 +1,9 @@
 // What a delete, a move, a copy and the Trash may never do: lose bytes nobody asked to lose.
 // Real files in a temporary folder, SQLite with its foreign keys on, and PostgreSQL in memory.
-import { afterAll, afterEach, describe, expect, test } from 'bun:test';
-import { Database } from 'bun:sqlite';
-import { PGlite } from '@electric-sql/pglite';
-import { drizzle as sqliteDrizzle } from 'drizzle-orm/bun-sqlite';
-import { drizzle as pgDrizzle } from 'drizzle-orm/pglite';
-import { sqliteTable, text, integer, blob, uniqueIndex } from 'drizzle-orm/sqlite-core';
+import { describe, expect, test } from 'bun:test';
 import { promises as fs } from 'fs';
-import { tmpdir } from 'os';
 import { join } from 'path';
-import { LocalStorageProvider } from '../src/providers/LocalStorageProvider';
-import { DbStorageProvider } from '../src/providers/DbStorageProvider';
-import { StorageService } from '../src/StorageService';
-import { StorageStudioController } from '../src/StorageStudioController';
-import { StorageValidator } from '../src/StorageValidator';
-import { storageSchema as sqliteSchema } from '../src/schema/sqlite';
-import { storageSchema as pgSchema } from '../src/schema/pg';
-
-type Failure = { status?: number; message: string };
-/** The error of a call that must fail. Not `expect().rejects`, which freezes Bun on Windows. */
-async function failure(run: () => Promise<unknown>): Promise<Failure> {
-  try { await run(); } catch (error) { return error as Failure; }
-  throw new Error('Expected a refusal');
-}
-
-const folders: string[] = [];
-const closing: Array<() => unknown> = [];
-afterEach(async () => {
-  for (const close of closing.splice(0)) await close();
-  for (const folder of folders.splice(0)) await fs.rm(folder, { recursive: true, force: true });
-});
-
-function serviceOver(provider: any) {
-  const service = new StorageService() as any;
-  const validator = new StorageValidator() as any;
-  const events: Array<{ event: string; data: any }> = [];
-  validator.config = {};
-  Object.assign(service, { provider, validator, config: {}, log: { debug() {}, info() {}, error() {} } });
-  Object.defineProperty(service, 'events', { value: { emit: (event: string, data: any) => events.push({ event, data }), on() {} } });
-  const audit: any[] = [];
-  const studio = new StorageStudioController(service, { write: async (entry: any) => { audit.push(entry); } } as any) as any;
-  return {
-    provider, service: service as StorageService, studio, events, audit,
-    put: (path: string, words: string) => provider.save('docs', path, Buffer.from(words), 'text/plain'),
-    read: async (path: string) => (await provider.get('docs', path))?.toString() ?? null,
-    trash: async () => (await provider.listTrash()).map((file: any) => file.filePath).sort(),
-  };
-}
-
-async function local() {
-  const folder = await fs.mkdtemp(join(tmpdir(), 'najm-storage-safety-'));
-  folders.push(folder);
-  // One level down, so that what would escape the storage folder is still in a folder of this test.
-  const storage = join(folder, 'storage');
-  return { ...serviceOver(new LocalStorageProvider(storage)), folder: storage };
-}
-
-const TABLES = (blobType: string, trash: boolean) => `
-  CREATE TABLE storage_files (id TEXT PRIMARY KEY, namespace TEXT NOT NULL, file_path TEXT NOT NULL, data ${blobType} NOT NULL,
-    mime_type TEXT NOT NULL, size INTEGER NOT NULL, category TEXT NOT NULL, created_at TEXT NOT NULL, updated_at TEXT NOT NULL${trash ? ', deleted_at TEXT' : ''});
-  CREATE UNIQUE INDEX storage_ns_path_idx ON storage_files(namespace, file_path);
-  CREATE TABLE storage_buckets (name TEXT PRIMARY KEY, label TEXT, max_file_size INTEGER, allowed_mime_types TEXT, protected INTEGER DEFAULT 0,
-    created_at TEXT, updated_at TEXT);
-  CREATE TABLE storage_tags (id TEXT PRIMARY KEY, namespace TEXT NOT NULL, name TEXT NOT NULL, color TEXT, created_at TEXT NOT NULL);
-  CREATE UNIQUE INDEX storage_tags_ns_name_idx ON storage_tags(namespace, name);
-  CREATE TABLE storage_file_tags (file_id TEXT NOT NULL REFERENCES storage_files(id) ON DELETE CASCADE,
-    tag_id TEXT NOT NULL REFERENCES storage_tags(id) ON DELETE CASCADE, created_at TEXT NOT NULL);
-  CREATE UNIQUE INDEX storage_file_tags_pk ON storage_file_tags(file_id, tag_id);`;
-
-/** The bundled schema, whose files have no Trash. */
-async function sqlite() {
-  const raw = new Database(':memory:');
-  raw.run('PRAGMA foreign_keys = ON');
-  raw.run(TABLES('BLOB', false));
-  closing.push(() => raw.close());
-  return { ...serviceOver(new DbStorageProvider(sqliteDrizzle(raw), sqliteSchema, 'sqlite')), raw };
-}
-
-const pg = new PGlite();
-let pgReady = false;
-async function postgres() {
-  if (!pgReady) { await pg.exec(TABLES('BYTEA', false)); pgReady = true; }
-  await pg.exec('TRUNCATE storage_files, storage_buckets, storage_tags, storage_file_tags CASCADE');
-  return serviceOver(new DbStorageProvider(pgDrizzle(pg), pgSchema, 'pg'));
-}
-afterAll(async () => { await pg.close(); });
-
-/** An application's own schema, with a Trash. */
-const trashFiles = sqliteTable('storage_files', {
-  id: text('id').primaryKey(), namespace: text('namespace').notNull(), filePath: text('file_path').notNull(),
-  data: blob('data', { mode: 'buffer' }).notNull(), mimeType: text('mime_type').notNull(), size: integer('size').notNull(),
-  category: text('category').notNull(), createdAt: text('created_at').notNull(), updatedAt: text('updated_at').notNull(), deletedAt: text('deleted_at'),
-}, (t) => ({ uniqueIdx: uniqueIndex('storage_ns_path_idx').on(t.namespace, t.filePath) }));
-async function sqliteWithTrash() {
-  const raw = new Database(':memory:');
-  raw.run('PRAGMA foreign_keys = ON');
-  raw.run(TABLES('BLOB', true));
-  closing.push(() => raw.close());
-  return serviceOver(new DbStorageProvider(sqliteDrizzle(raw), { ...sqliteSchema, storageFiles: trashFiles }, 'sqlite'));
-}
+import { DATABASES, failure, local, postgres, sqlite, sqliteWithTrash } from './support/storage';
 
 const request = (query: Record<string, string> = {}, path = '') => ({ req: { query: (key?: string) => (key ? query[key] : query), param: () => path, path } });
 
@@ -224,7 +129,7 @@ describe('the Trash on local files', () => {
 });
 
 describe('storage without a Trash', () => {
-  for (const [name, open] of [['SQLite', sqlite], ['PostgreSQL', postgres]] as const) {
+  for (const [name, open] of DATABASES) {
     test(`${name}: what expects a Trash is refused before anything is deleted`, async () => {
       const it = await open();
       await it.put('a.txt', 'A');
@@ -269,7 +174,7 @@ describe('an application schema with a Trash', () => {
   });
 });
 
-for (const [name, open] of [['local files', local], ['SQLite', sqlite], ['PostgreSQL', postgres]] as const) {
+for (const [name, open] of [['local files', local], ...DATABASES] as const) {
   describe(`moving and copying on ${name}`, () => {
     test('a taken name is refused unless replacing is asked for', async () => {
       const it = await open();
@@ -403,7 +308,7 @@ describe('moves only a file system has', () => {
   });
 });
 
-for (const [name, open] of [['SQLite', sqlite], ['PostgreSQL', postgres]] as const) {
+for (const [name, open] of DATABASES) {
   describe(`tags through a move on ${name}`, () => {
     test('the moved file keeps its tags, and a replaced file’s go with it', async () => {
       const it = await open();
@@ -424,7 +329,7 @@ for (const [name, open] of [['SQLite', sqlite], ['PostgreSQL', postgres]] as con
 
 describe('buckets', () => {
   test('a rename is refused before anything changes, on files and in the database', async () => {
-    for (const it of [await local(), await sqlite(), await postgres()]) {
+    for (const it of [await local(), ...(await Promise.all(DATABASES.map(([, open]) => open())))]) {
       await it.service.createBucket({ name: 'docs', label: 'Documents', protected: true });
       await it.put('a.txt', 'A');
       expect((await failure(() => it.service.updateBucket('docs', { name: 'archive', label: 'Archive' }))).status).toBe(409);

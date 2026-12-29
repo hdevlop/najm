@@ -46,6 +46,7 @@ mock.module('sonner', () => ({
 
 import { TagEditorSheet } from '../../src/studio/features/tags/components/TagEditorSheet';
 import { StorageStudioProvider } from '../../src/studio/providers';
+import { toast } from 'sonner';
 
 function Wrapper({ children }: { children: React.ReactNode }) {
   return (
@@ -149,6 +150,30 @@ describe('TagEditorSheet', () => {
       expect(screen.getByText('Apply')).toBeDefined();
     });
     expect(screen.getByText('Cancel')).toBeDefined();
+  });
+
+  test('files that could not be tagged are named, and the window stays open', async () => {
+    const onClose = mock(() => {});
+    const onSaved = mock(() => {});
+    const errors = toast.error as any;
+    errors.mockClear();
+    render(
+      <Wrapper>
+        <TagEditorSheet open={true} namespace="ns" paths={['a.txt', 'b.txt']} onClose={onClose} onSaved={onSaved} />
+      </Wrapper>
+    );
+    fireEvent.change(await screen.findByPlaceholderText('Add or create a tag...'), { target: { value: 'new' } });
+    fireEvent.keyDown(screen.getByPlaceholderText('Add or create a tag...'), { key: 'Enter' });
+    await screen.findByText('new');
+
+    mockPatchFileTags.mockImplementationOnce(() => Promise.resolve({ updated: ['a.txt'], failed: ['b.txt'] }));
+    fireEvent.click(screen.getByText('Apply'));
+    await waitFor(() => expect(errors).toHaveBeenCalledWith('1 of 2 files could not be tagged: b.txt'));
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onSaved).toHaveBeenCalled();
+
+    fireEvent.click(await screen.findByText('Apply'));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
   test('does not show Apply/Cancel in single-file mode', () => {

@@ -33,6 +33,27 @@ is a breaking release.
   it selected. Folders keep their name when moved or pasted. A rename, move or
   deletion is sent once in React's StrictMode.
 - The Trash screen shows its Restore button, which the next column covered.
+- New tags have an opaque id. An id used to be made from the name, so after
+  renaming a tag, creating one with the old name returned the renamed tag, and
+  assigning it failed. Existing ids stay valid; find a tag by its name.
+- A file's tags change in one transaction: a failure leaves the earlier ones. A
+  tag that stays keeps its date. Renaming a tag to a taken name answers 409, an
+  unknown tag or file 404, and a name that is too long 400 before any change.
+- A trashed file is not counted in its tags.
+- Breaking for a configuration that never worked: `buckets` was ignored. The
+  buckets are now made at the start, and one that cannot be made stops it.
+- An image is described and served as the format its first bytes show, not the
+  one its extension claims: in the `Content-Type` of files and previews, in
+  `FileInfo` and in `storage.saved`. Paths and bytes stay as they are.
+- Database storage serves a file whose extension it does not know with the type
+  given at the upload, unless a browser could run it.
+- The bundled MySQL tables can be created in `utf8mb4`: `storage_tags.id` and
+  `storage_file_tags.tag_id` are `varchar(255)`, not 512. An existing database
+  works without this change. To make it, drop the foreign key
+  `storage_file_tags_tag_id_storage_tags_id_fk` first and add it again after:
+  MySQL refuses to change the columns while it is there.
+- Studio says which files could not be tagged.
+- For an own provider: `ensureBucket` is new, for `buckets`.
 - For an own provider: `move` and `copyFile` receive `{ overwrite }` and must
   refuse a taken destination without it; `purge` is new and optional.
 
