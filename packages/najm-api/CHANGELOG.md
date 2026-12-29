@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.0.0 - 2026-12-29
+
+- Breaking: aggregate Storage 5. Deleting, moving, copying and restoring files
+  no longer replace or lose another file: a taken name, and a move to the Trash
+  on storage that has none, answer 409. `buckets` are made at the start, and
+  `presign` is refused where a link cannot expire. No migration is needed; see
+  "Upgrading from 4.2.0" in the najm-storage changelog.
+- `createNajmServer` and its options are unchanged.
+
 ## 5.1.0 - 2026-11-17
 
 - `createNajmServer(options)` (also `najm-api/server`) registers cors,
