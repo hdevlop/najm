@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 5.1.0 - 2026-12-29
 
 - `updateBucket` renames a bucket, with its files, Trash, tags, dates and
   settings, or changes nothing. It answered 409 in 5.0.0. A taken name, a bucket

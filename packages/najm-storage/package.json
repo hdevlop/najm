@@ -1,6 +1,6 @@
 {
   "name": "najm-storage",
-  "version": "5.0.0",
+  "version": "5.1.0",
   "license": "MIT",
   "description": "File storage plugin for najm framework — local filesystem and database backends",
   "type": "module",
