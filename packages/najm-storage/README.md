@@ -287,9 +287,10 @@ share the folder.
 ### Data left by an earlier rename
 
 Up to 4.2, renaming a bucket in a database moved its files to the new name but
-left their ids, and their tags, under the old one. On local storage it renamed
-the bucket in the list and left the folder. `checkBuckets()` lists what does not
-agree, and changes nothing:
+left their ids, and their tags, under the old one. On local storage it moved the
+folder and left the old name, with the settings and the protection, in the
+bucket list; for a bucket that was not in the list it did the reverse.
+`checkBuckets()` lists what does not agree, and changes nothing:
 
 ```ts
 const problems = await storage.checkBuckets(); // [] when all is well
@@ -325,17 +326,33 @@ for (const { kind, namespace, filePath } of problems) {
 ```
 
 Then `checkBuckets()` should be empty. Open a few of the files and compare their
-number with the backup before letting anything write again. Three cases need a
+number with the backup before letting anything write again. Two cases need a
 decision and are left alone:
 
 - `heldBy`: two files claim one id. Look at both, then move one of them to a
   free path. If the holder has a `file-id` problem of its own, repairing it first
   is enough: run the script again.
 - `link-file`: delete these rows of `storage_file_tags`. They show nothing.
-- `bucket-folder` on local storage, when the files are in a folder under the old
-  name: `updateBucket(newName, { protected: false })` if it is protected,
-  `deleteBucket(newName)`, which has no files, then
-  `updateBucket(oldName, { name: newName, label, … })`.
+
+On local storage, **back up** the folder, then look for the one that holds the
+files of the bucket the report names. If there is none, the bucket is only empty
+and nothing is wrong. Otherwise the settings go to that folder, under the name
+you want. Only the bucket without a folder is ever deleted:
+
+```ts
+const listed = 'reports'; // the `namespace` of the bucket-folder problem
+const folder = 'archive'; // where its files are
+const name = 'archive';   // what the bucket is to be called
+
+const problems = await storage.checkBuckets();
+if (!problems.some((each) => each.kind === 'bucket-folder' && each.namespace === listed)) {
+  throw new Error(`"${listed}" has a folder: deleting it would delete its files`);
+}
+const settings = (await storage.listBuckets()).find((bucket) => bucket.name === listed)!;
+await storage.updateBucket(listed, { protected: false });
+await storage.deleteBucket(listed);
+await storage.updateBucket(folder, { ...settings, name });
+```
 
 ### Long listings
 

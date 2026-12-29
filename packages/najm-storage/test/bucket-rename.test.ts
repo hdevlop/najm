@@ -412,12 +412,33 @@ describe('a bucket is a folder', () => {
 
   test('a registered bucket without a folder is reported', async () => {
     const it = await reports();
-    await fs.writeFile(join(it.folder, '.buckets.json'), JSON.stringify([{ name: 'archive', label: 'Reports' }]));
-    expect(await it.service.checkBuckets()).toEqual([{ kind: 'bucket-folder', namespace: 'archive' }]);
-    // As the README repairs the rename of 4.2.
-    await it.service.deleteBucket('archive');
-    await it.service.updateBucket('reports', { name: 'archive', label: 'Reports' });
-    expect([await list(it.folder), await read(it, 'archive', 'a.txt'), await it.service.checkBuckets()]).toEqual([[['archive', 'Reports']], 'A', []]);
+    await it.service.deleteAll('reports');
+    expect(await it.service.checkBuckets()).toEqual([{ kind: 'bucket-folder', namespace: 'reports' }]);
+  });
+
+  test('the repair of the README puts both renames of 4.2 right, and never deletes the files', async () => {
+    // A listed bucket: the folder moved and the list kept the old name. One not listed: the reverse.
+    for (const [listed, folder] of [['reports', 'archive'], ['archive', 'reports']] as const) {
+      const it = await local();
+      const { service: storage } = it;
+      await put(it, folder, 'a.txt', 'A');
+      await fs.writeFile(join(it.folder, '.buckets.json'), JSON.stringify([{ name: listed, label: 'Reports', protected: true }]));
+      const repair = async (listed: string, folder: string, name: string) => {
+        const problems = await storage.checkBuckets();
+        if (!problems.some((each) => each.kind === 'bucket-folder' && each.namespace === listed)) {
+          throw new Error(`"${listed}" has a folder: deleting it would delete its files`);
+        }
+        const settings = (await storage.listBuckets()).find((bucket) => bucket.name === listed)!;
+        await storage.updateBucket(listed, { protected: false });
+        await storage.deleteBucket(listed);
+        await storage.updateBucket(folder, { ...settings, name });
+      };
+      await failure(() => repair(folder, listed, 'archive'));
+      expect(await read(it, folder, 'a.txt')).toBe('A');
+      await repair(listed, folder, 'archive');
+      expect(await storage.listBuckets()).toEqual([{ name: 'archive', label: 'Reports', protected: true }]);
+      expect([await read(it, 'archive', 'a.txt'), await storage.checkBuckets(), await visible(it.folder)]).toEqual(['A', [], ['.buckets.json', 'archive']]);
+    }
   });
 });
 
