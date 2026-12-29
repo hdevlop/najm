@@ -38,6 +38,8 @@ export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissi
   noted?: boolean;
   /** The host wants no running header on the first page. */
   plainFirst?: boolean;
+  /** The text `words` goes with the host's block `box` (`goesWith`). */
+  beside?: boolean;
   /** The bar is the host's own: one button, and a field of its own. */
   ownBar?: boolean;
   /** The host draws its boxes, and adds their tools. */
@@ -104,11 +106,11 @@ const GROUPED: readonly EditorExtension[] = BOXES.map((box) => {
   };
 });
 
-function Editor({ name, shown: { value: first, documentId: firstId, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, mark, noted, extended, remount, height, fileMenu, checks, hosted, ...props } }: { name: string; shown: Shown }) {
+function Editor({ name, shown: { value: first, documentId: firstId, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, beside, mark, noted, extended, remount, height, fileMenu, checks, hosted, ...props } }: { name: string; shown: Shown }) {
   const [value, setValue] = useState(first);
   const [documentId, setDocumentId] = useState(firstId);
   const editor = useRef<NDocumentEditorHandle>(null);
-  const [host, setHost] = useState<EditorHost>(() => ({ ...known, limits, math, ...(plainFirst ? { firstPageHeader: false } : {}), ...(store ? { resolveAsset: (src: string) => (src === 'stored:gone' ? 'data:image/png;base64,AAAA' : src.startsWith('stored:') ? DOT : src.startsWith('data:') ? src : null) } : {}) }));
+  const [host, setHost] = useState<EditorHost>(() => ({ ...known, limits, math, ...(beside ? { goesWith: (id: string) => (id === 'words' ? 'box' : null) } : {}), ...(plainFirst ? { firstPageHeader: false } : {}), ...(store ? { resolveAsset: (src: string) => (src === 'stored:gone' ? 'data:image/png;base64,AAAA' : src.startsWith('stored:') ? DOT : src.startsWith('data:') ? src : null) } : {}) }));
   const [steps, setSteps] = useState({ past: [] as EditorDocument[], future: [] as EditorDocument[] });
   const [start] = useState(() => kept && openHistory(kept.text, kept.key, host));
   const place: Place = places[name] ??= { layouts: [], value, editor: null!, changes: [], based: true, refused: [], set: () => {}, asked: [], stored: [], released: [], saves: [], ran: [], keep: (key: HistoryKey): string => keepHistory(places[name].editor.getHistory(), key), setHost: () => {}, setDocument: () => {}, setView: () => {} };

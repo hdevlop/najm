@@ -51,7 +51,7 @@ export interface EditorState {
   picture: PictureState | null;
   /** How many pages the document has; null where it is shown as one sheet. */
   pages: number | null;
-  /** The block of the host's selected alone, when the host knows it. */
+  /** The block of the host's selected alone, or the one the text written in goes with (`goesWith`), when the host knows it. */
   extension: { blockId: string; type: string; data: Json } | null;
   /** `text` is that of words typed in a field of the host's own (`words`): their formatting alone, no paragraph's. `ranged`: some are selected. */
   hosted?: { ranged: boolean };
@@ -95,8 +95,11 @@ export const whole = (blockId: string): RangeSelection => ({ anchor: { blockId, 
 
 /** The block of the host's a selection takes alone and whole. */
 function extensionAt({ blocks }: EditorDocument, selection: DocumentSelection | null, host: EditorHost): EditorState['extension'] {
-  if (!isRangeSelection(selection) || selection.anchor.blockId !== selection.focus.blockId || !selection.anchor.whole) return null;
-  const block = blocks.find((item) => item.id === selection.anchor.blockId);
+  const beside = (blockId: string) => host.goesWith?.(blockId, { blocks }) ?? null;
+  const at = (point: RangeSelection['anchor']) => (point.whole ? point.blockId : beside(point.blockId));
+  const id = isRangeSelection(selection) ? (at(selection.anchor) === at(selection.focus) ? at(selection.anchor) : null)
+    : isTextSelection(selection) && !selection.cell ? beside(selection.blockId) : null;
+  const block = id === null ? undefined : blocks.find((item) => item.id === id);
   if (block?.kind !== 'extension' || defined(host.extensions, block.type)?.version !== block.version) return null;
   return { blockId: block.id, type: block.type, data: block.data };
 }

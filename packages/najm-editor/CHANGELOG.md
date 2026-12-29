@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.8 - unreleased
+
+- **A text may go with a block of the host's.** `goesWith` on a host names the
+  block a text belongs to, as the words of a question over what they are
+  answered on. While the caret, or all that is selected, is in the two of
+  them, `state.extension` is that block, it is drawn as selected, and its tab
+  is offered beside Home. A host that does not say it has nothing changed.
+
 ## 0.5.7 - 2026-12-28
 
 - **A picture over the words.** `over` on a picture: `'front'` or `'behind'`

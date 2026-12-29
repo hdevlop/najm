@@ -708,6 +708,10 @@ const host: EditorHost = {
   refuses an edit that drops or alters one; moving it is allowed.
 - **Blocks from outside**, as a clipboard's, go through `checkBlocks`, which
   refuses unknown ones. `copyBlocks` gives copies ids of their own.
+- **A text may go with an extension**: `goesWith(blockId, document)` gives the
+  id of the block a text belongs to, such as a question's words over its answer
+  lines. With the caret in that text, `state.extension` is that block, and its
+  `selected` tools are offered beside Home.
 - **An extension** may say whether it can be deleted (`removable`), what a style
   does to it (`format`), its words in a copy (`text`) and where it may stand
   (`place`). Its look and tools are its `EditorExtension`, in React. A block

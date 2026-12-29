@@ -9,7 +9,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { drawShapes } from '../../src/docx/shape';
 import { chromium, type CDPSession } from 'playwright-core';
-import type { Block, DocumentSelection, EditorDocument, ImageBlock, TableBlock, TextBlock } from '../../src';
+import type { Block, DocumentPoint, DocumentSelection, EditorDocument, ImageBlock, TableBlock, TextBlock } from '../../src';
 import type { NamedStyle } from '../../src/react';
 import type { Page as Fixture, Shown } from './fixture';
 
@@ -4384,6 +4384,28 @@ await check('a block of the host’s: drawn by it, changed as one step, with its
   blocks = (await valueOf()).blocks;
   assert.equal(blocks.filter((item) => item.kind === 'extension').length, 2);
   assert.equal(new Set(blocks.map((item) => item.id)).size, blocks.length);
+});
+
+await check('a text that goes with a block of the host’s: the caret in it chooses the block, Home stays, and it is written as any other', async () => {
+  const box: Block = { id: 'box', kind: 'extension', type: 'sample.box', version: 1, data: { label: 'one' } };
+  await show({ a: { value: doc([text('before', ['Avant']), text('words', ['Une question']), box, text('after', ['Après'])]), extended: true, beside: true, ribbon: true } });
+  const chosen = async (selection: DocumentSelection) => {
+    await page.evaluate((at) => { window.page.places.a.editor.focus(at); }, selection);
+    return (await stateOf()).extension?.blockId ?? null;
+  };
+  const tabs = () => page.locator('.ne-ribbon [role=tab]').evaluateAll((all) => all.map((tab) => [tab.textContent, tab.getAttribute('aria-selected')]).filter(([name, on]) => name === 'Box' || on === 'true'));
+  const range = (from: DocumentPoint, to: DocumentPoint): DocumentSelection => ({ anchor: from, focus: to });
+  assert.equal(await chosen({ blockId: 'before', start: 1, end: 1 }), null);
+  assert.deepEqual(await tabs(), [['Home', 'true']]);
+  assert.equal(await chosen({ blockId: 'words', start: 3, end: 3 }), 'box');
+  assert.deepEqual(await tabs(), [['Home', 'true'], ['Box', 'false']]);
+  await page.keyboard.type('!');
+  assert.deepEqual((await block('words')).paragraphs, ['Une! question']);
+  assert.equal((await stateOf()).extension?.blockId, 'box');
+  // Its words and it are still it alone; a word of another text more, and it is not.
+  assert.equal(await chosen(range({ blockId: 'words', offset: 2 }, { blockId: 'box', whole: true })), 'box');
+  assert.equal(await chosen(range({ blockId: 'words', offset: 2 }, { blockId: 'after', offset: 1 })), null);
+  assert.equal(await chosen(range({ blockId: 'before', offset: 2 }, { blockId: 'after', offset: 1 })), null);
 });
 
 await check('the host’s tools stand in the groups they name, two to a column, a number set by steps or as it is typed', async () => {
