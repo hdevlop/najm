@@ -742,7 +742,7 @@
     },
     "packages/najm-rag": {
       "name": "najm-rag",
-      "version": "3.8.0",
+      "version": "3.8.1",
       "dependencies": {
         "@tanstack/react-query": "^5",
         "@tanstack/react-router": "^1.170.8",
@@ -778,7 +778,7 @@
         "najm-database": "workspace:*",
         "najm-guard": "workspace:*",
         "najm-mcp": "workspace:*",
-        "najm-storage": "workspace:*",
+        "najm-storage": "^4.0.1 || ^5.0.0",
         "najm-validation": "workspace:*",
         "react": ">=18",
         "react-dom": ">=18",

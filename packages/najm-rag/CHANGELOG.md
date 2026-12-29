@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.8.1 - 2026-12-29
+
+### Changed
+
+- Accepts najm-storage 5 as well as 4. The knowledge files are saved, read and
+  deleted the same way on both.
+
 ## 3.8.0 - 2026-11-17
 
 ### Added

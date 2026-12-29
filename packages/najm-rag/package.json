@@ -1,6 +1,6 @@
 {
   "name": "najm-rag",
-  "version": "3.8.0",
+  "version": "3.8.1",
   "license": "MIT",
   "description": "RAG engine for Najm framework — embeddings, vector search, and semantic tool routing",
   "type": "module",
@@ -73,7 +73,7 @@
     "najm-database": "workspace:*",
     "najm-guard": "workspace:*",
     "najm-mcp": "workspace:*",
-    "najm-storage": "workspace:*",
+    "najm-storage": "^4.0.1 || ^5.0.0",
     "najm-validation": "workspace:*",
     "react": ">=18",
     "react-dom": ">=18",
