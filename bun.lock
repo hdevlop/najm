@@ -811,7 +811,7 @@
     },
     "packages/najm-storage": {
       "name": "najm-storage",
-      "version": "5.1.0",
+      "version": "5.1.1",
       "dependencies": {
         "@tanstack/react-router": "^1.170.8",
         "clsx": "^2.1.1",

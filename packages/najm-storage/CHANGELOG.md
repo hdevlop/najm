@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 5.1.1 - 2026-12-29
 
 - Fixed: moving a file of a database while one of its tags is deleted. The move
   was refused with a server error and changed nothing. The file now moves with
