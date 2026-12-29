@@ -4,6 +4,7 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { promises as fs } from 'fs';
 import { join } from 'path';
 import sharp from 'sharp';
+import { eq } from 'drizzle-orm';
 import { getTableConfig } from 'drizzle-orm/mysql-core';
 import { Server } from 'najm-core';
 import { database } from 'najm-database';
@@ -52,6 +53,34 @@ for (const [name, open] of DATABASES) {
       expect(await names(it, 'a.txt')).toEqual(['new']);
       await it.service.deleteTag('docs', 'docs:tag:old');
       expect([await names(it, 'a.txt'), await counts(it)]).toEqual([[], {}]);
+    });
+
+    test('a tag deleted while its file moves is gone from it, and the file moves with the others', async () => {
+      const it = await open();
+      await it.put('a.txt', 'A');
+      await it.service.setFileTags('docs', 'a.txt', ['gone', 'kept']);
+      const gone = (await it.service.listTags('docs')).find((tag) => tag.name === 'gone')!;
+      const { provider } = it;
+      const { atomically, tagTable, fileTagTable } = provider;
+      provider.atomically = function (work: any) {
+        return atomically.call(this, function* (tx: any) {
+          const steps = work(tx);
+          for (let step = steps.next(); ; ) {
+            if (step.done) return step.value;
+            const rows: any[] = yield step.value;
+            // Another connection's deletion ends just after the move has read the file's tags.
+            if (rows.some((row) => row.tagId === gone.id)) {
+              yield { write: tx.delete(fileTagTable).where(eq(fileTagTable.tagId, gone.id)) };
+              yield { write: tx.delete(tagTable).where(eq(tagTable.id, gone.id)) };
+            }
+            step = steps.next(rows);
+          }
+        });
+      };
+      await it.service.moveFile('docs', 'a.txt', 'b.txt');
+      delete provider.atomically;
+      expect([await it.read('a.txt'), await it.read('b.txt')]).toEqual([null, 'A']);
+      expect([await names(it, 'b.txt'), await counts(it), await it.service.checkBuckets()]).toEqual([['kept'], { kept: 1 }, []]);
     });
 
     test('a tag that stays keeps the day it was put on', async () => {

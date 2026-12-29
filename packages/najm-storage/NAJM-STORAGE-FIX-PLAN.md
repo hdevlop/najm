@@ -18,7 +18,7 @@ Phase 3 was built on 2026-12-29. Listings were compared with a plain JavaScript 
 
 The bucket renames of 1.3 were built on 2026-12-29, after 5.0.0. What a rename of 4.2 left turned out to lose files on 5.0.0 too: a file written under the old name replaced the renamed one, because both had one id. That is refused now, and `checkBuckets` is the report; the repair is in the README, and the tests run it. Renames of a bucket in use were tried on PostgreSQL 18 and MySQL 8.4, 40 seconds each, with twelve connections saving, tagging, moving and deleting tags: over 600 renames on each and no file lost, changed or under a wrong id. The published 4.2.0 then renamed buckets in a database and on local files, and the packed 5.1.0 reported, repaired and renamed them. That run showed that the repair first written for local files was wrong: 4.2.0 moves the folder of a listed bucket and leaves the old name in the list. Studio has no screen for buckets, so none for this. Nothing of this plan is left.
 
-Seen there, and older: moving a file while one of its tags is being deleted can fail with a server error. Nothing changes then, and the move can be repeated.
+Seen there, and older: moving a file while one of its tags is being deleted could fail with a server error and change nothing. Fixed after 5.1.0: the move holds the file's tags and leaves out one that is gone.
 
 The two release checks were run on 2026-12-29 and asked for no change to the code:
 

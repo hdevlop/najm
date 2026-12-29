@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: moving a file of a database while one of its tags is deleted. The move
+  was refused with a server error and changed nothing. The file now moves with
+  the tags that are left.
+
 ## 5.1.0 - 2026-12-29
 
 - `updateBucket` renames a bucket, with its files, Trash, tags, dates and

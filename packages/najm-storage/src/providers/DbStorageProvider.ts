@@ -698,16 +698,21 @@ export class DbStorageProvider implements IStorageProvider {
         if (target) yield* provider.remove(tx, target.id);
 
         // A tag points at the file's id, which changes: its links go before the change and come back after.
-        const links = provider.fileTagTable
-          ? yield { rows: tx.select().from(provider.fileTagTable).where(eq(provider.fileTagTable.fileId, source.id)) }
-          : [];
-        if (links.length) yield { write: tx.delete(provider.fileTagTable).where(eq(provider.fileTagTable.fileId, source.id)) };
+        const { tagTable, fileTagTable } = provider;
+        let links = fileTagTable ? yield { rows: tx.select().from(fileTagTable).where(eq(fileTagTable.fileId, source.id)) } : [];
+        if (links.length) {
+          // Held until the end. One deleted since its link was read is not put back.
+          const query = tx.select({ id: tagTable.id }).from(tagTable).where(inArray(tagTable.id, links.map((link) => link.tagId))).orderBy(tagTable.id);
+          const tags = new Set((yield { rows: provider._dialect === 'sqlite' ? query : query.for('share') }).map((tag) => tag.id));
+          links = links.filter((link) => tags.has(link.tagId));
+          yield { write: tx.delete(fileTagTable).where(eq(fileTagTable.fileId, source.id)) };
+        }
         yield {
           write: tx.update(provider.table)
             .set({ id: newId, filePath: to, updatedAt: new Date().toISOString() })
             .where(eq(provider.table.id, source.id)),
         };
-        if (links.length) yield { write: tx.insert(provider.fileTagTable).values(links.map((link) => ({ ...link, fileId: newId }))) };
+        if (links.length) yield { write: tx.insert(fileTagTable).values(links.map((link) => ({ ...link, fileId: newId }))) };
       });
     } catch (error) {
       if (isTakenError(error)) refuseTaken(to);
