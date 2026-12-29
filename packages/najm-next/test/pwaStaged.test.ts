@@ -61,6 +61,12 @@ function lifecycle(type: string) {
   handlers.get(type)!({ waitUntil: (promise: Promise<unknown>) => { work = promise; } });
   return work;
 }
+// What the work failed with. Not `expect(...).rejects`: on Windows, Bun waits for it in a loop of its own
+// that a timer left by another test file puts to sleep, for a second at a time or for good.
+async function failureOf(work: Promise<unknown> | undefined) {
+  try { await work; } catch (error) { return (error as Error).message; }
+  return 'nothing failed';
+}
 async function message(type: string, extra = {}) {
   let result: any;
   let work: Promise<unknown> | undefined;
@@ -105,7 +111,7 @@ test('requires each in-scope client consent and preserves dirty clients', async 
 test('rejects cache-version reuse for changed manifests', async () => {
   await setup();
   await cacheFor('najm-pwa:test:v2').put(scope + '.najm-pwa-manifest/test', Response.json({ version: 'v2', paths: ['/different'] }));
-  await expect(lifecycle('install')).rejects.toThrow('cacheVersion');
+  expect(await failureOf(lifecycle('install'))).toContain('cacheVersion');
   expect(skipped).toBe(0);
 });
 
@@ -114,7 +120,7 @@ test('rejects mutable asset URLs shared by different builds', async () => {
   const old = cacheFor('najm-pwa:test:v1');
   await old.put(scope + '.najm-pwa-manifest/test', Response.json({ version: 'v1', paths: ['/v2.js'] }));
   await old.put('/v2.js', new Response('different bytes'));
-  await expect(lifecycle('install')).rejects.toThrow('immutable URLs');
+  expect(await failureOf(lifecycle('install'))).toContain('immutable URLs');
   expect((await message('NAJM_PWA_STATUS')).ready).toBe(false);
 });
 
@@ -122,7 +128,7 @@ test('a changed same-version response never overwrites an active cache', async (
   await setup();
   await lifecycle('install');
   await cacheFor('najm-pwa:test:v2').put('/shell', new Response('old active entry'));
-  await expect(lifecycle('install')).rejects.toThrow('immutable URLs');
+  expect(await failureOf(lifecycle('install'))).toContain('immutable URLs');
   expect(await (await cacheFor('najm-pwa:test:v2').match('/shell'))!.text()).toBe('old active entry');
   expect([...stores.keys()].some(name => name.includes(':install:'))).toBe(false);
 });
@@ -140,11 +146,11 @@ test('bounds failed downloads per version and keeps the old generation working',
   await setup({ installBudget: budget });
   stores.set('najm-pwa:test:v1', new Map([['/v1.js', new Response('old build')]]));
   download = failing;
-  for (let attempt = 0; attempt < 2; attempt++) await expect(lifecycle('install')).rejects.toThrow('Failed to fetch');
+  for (let attempt = 0; attempt < 2; attempt++) expect(await failureOf(lifecycle('install'))).toContain('Failed to fetch');
   // Later browser update checks and new tabs fail before any asset request.
   for (let check = 0; check < 3; check++) {
     await load({ installBudget: budget });
-    await expect(lifecycle('install')).rejects.toThrow('exhausted');
+    expect(await failureOf(lifecycle('install'))).toContain('exhausted');
   }
   expect(downloads).toBe(2);
   expect(skipped).toBe(0);
@@ -165,9 +171,9 @@ test('reserves an attempt before any asset request', async () => {
   expect((reservedDuringDownload as { attempts: number[] }).attempts).toHaveLength(1);
   await load({ installBudget: budget });
   download = failing;
-  await expect(lifecycle('install')).rejects.toThrow('Failed to fetch');
+  expect(await failureOf(lifecycle('install'))).toContain('Failed to fetch');
   await load({ installBudget: budget });
-  await expect(lifecycle('install')).rejects.toThrow('exhausted');
+  expect(await failureOf(lifecycle('install'))).toContain('exhausted');
   expect(downloads).toBe(2);
 });
 
@@ -176,24 +182,24 @@ test('a new version, the window or a completed install restores attempts', async
   setSystemTime(start);
   await setup({ installBudget: budget });
   download = failing;
-  for (let attempt = 0; attempt < 2; attempt++) await expect(lifecycle('install')).rejects.toThrow('Failed to fetch');
-  await expect(lifecycle('install')).rejects.toThrow('exhausted');
+  for (let attempt = 0; attempt < 2; attempt++) expect(await failureOf(lifecycle('install'))).toContain('Failed to fetch');
+  expect(await failureOf(lifecycle('install'))).toContain('exhausted');
   // A new version has its own budget.
   await load({ cacheVersion: 'v3', precache: ['/v3.js'], installBudget: budget });
-  await expect(lifecycle('install')).rejects.toThrow('Failed to fetch');
+  expect(await failureOf(lifecycle('install'))).toContain('Failed to fetch');
   expect(downloads).toBe(3);
   // An attempt expires after the window, one at a time.
   await load({ installBudget: budget });
   setSystemTime(new Date(start.getTime() + 59_999));
-  await expect(lifecycle('install')).rejects.toThrow('exhausted');
+  expect(await failureOf(lifecycle('install'))).toContain('exhausted');
   setSystemTime(new Date(start.getTime() + 60_001));
-  await expect(lifecycle('install')).rejects.toThrow('Failed to fetch');
-  await expect(lifecycle('install')).rejects.toThrow('Failed to fetch');
-  await expect(lifecycle('install')).rejects.toThrow('exhausted');
+  expect(await failureOf(lifecycle('install'))).toContain('Failed to fetch');
+  expect(await failureOf(lifecycle('install'))).toContain('Failed to fetch');
+  expect(await failureOf(lifecycle('install'))).toContain('exhausted');
   expect(downloads).toBe(5);
   // A clock moved far back does not keep the version blocked.
   setSystemTime(new Date(start.getTime() - 10 * budget.windowMs));
-  await expect(lifecycle('install')).rejects.toThrow('Failed to fetch');
+  expect(await failureOf(lifecycle('install'))).toContain('Failed to fetch');
   // A completed install clears every recorded attempt for this cacheId.
   download = async () => {};
   await lifecycle('install');
@@ -205,12 +211,12 @@ test('a new version, the window or a completed install restores attempts', async
 test('keeps budget records out of the cache storage and stays opt-in', async () => {
   await setup({ installBudget: budget });
   download = failing;
-  await expect(lifecycle('install')).rejects.toThrow('Failed to fetch');
+  expect(await failureOf(lifecycle('install'))).toContain('Failed to fetch');
   expect((await budgetRecords()).v2.attempts).toHaveLength(1);
   expect([...stores.keys()]).toEqual(['najm-pwa:test:v2']);
   await setup();
   download = failing;
-  for (let attempt = 0; attempt < 4; attempt++) await expect(lifecycle('install')).rejects.toThrow('Failed to fetch');
+  for (let attempt = 0; attempt < 4; attempt++) expect(await failureOf(lifecycle('install'))).toContain('Failed to fetch');
   expect(downloads).toBe(4);
   expect(await budgetRecords()).toEqual({});
 });
@@ -219,7 +225,7 @@ test('refuses to download when the budget cannot be recorded', async () => {
   await setup({ installBudget: budget });
   database = { open: () => { throw new DOMException('Storage denied', 'SecurityError'); } } as never;
   await load({ installBudget: budget });
-  await expect(lifecycle('install')).rejects.toThrow('Storage denied');
+  expect(await failureOf(lifecycle('install'))).toContain('Storage denied');
   expect(downloads).toBe(0);
   expect((await message('NAJM_PWA_STATUS')).ready).toBe(false);
 });

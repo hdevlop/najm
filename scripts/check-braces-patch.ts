@@ -2,14 +2,13 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 
-// GHSA-vfj7-8cjw-p6xm has no upstream fixed release. The audit exception is
-// valid only while the installed package rejects excessive recursion safely.
+// GHSA-vfj7-8cjw-p6xm was withdrawn on 2026-10-23, so the audit needs no exception
+// for it. The patch stays, and this checks that it still bounds the recursion.
 const require = createRequire(import.meta.url);
 const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 assert.equal(manifest.patchedDependencies?.['braces@3.0.3'], 'patches/braces@3.0.3.patch');
 const braces = require('braces');
 const failure = { name: 'RangeError', message: 'Brace nesting exceeds maximum depth of 128' };
-assert(Date.now() < Date.parse('2026-11-05T00:00:00Z'), 'The braces audit exception expired; review the upstream advisory and patch.');
 
 assert.deepEqual(braces.expand('src/{app,lib}/*.{ts,tsx}'), [
   'src/app/*.ts', 'src/app/*.tsx', 'src/lib/*.ts', 'src/lib/*.tsx',
