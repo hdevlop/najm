@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.8 - unreleased
+## 0.5.8 - 2026-12-29
 
 - **A text may go with a block of the host's.** `goesWith` on a host names the
   block a text belongs to, as the words of a question over what they are

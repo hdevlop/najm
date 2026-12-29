@@ -119,6 +119,8 @@ async function check(name: string, run: () => Promise<void>) {
   if (wanted && !name.toLowerCase().includes(wanted)) return;
   if (inTurn++ % shares !== ofShares - 1) return;
   noise.length = 0;
+  // A copy the check before left unread is not this one's.
+  await page.evaluate(() => { delete (window as unknown as { sent?: string }).sent; });
   try {
     await run();
     assert.deepEqual(noise, [], 'the page says nothing and asks for nothing');
