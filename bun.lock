@@ -979,6 +979,7 @@
     },
   },
   "patchedDependencies": {
+    "unzipper@0.12.5": "patches/unzipper@0.12.5.patch",
     "braces@3.0.3": "patches/braces@3.0.3.patch",
   },
   "overrides": {

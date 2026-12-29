@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, relative, resolve } from 'node:path';
+import { isAbsolute, join, relative, resolve } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
 
@@ -39,7 +39,9 @@ function fail(message: string): never { throw new Error(message); }
 /** Folders outside the repository, cleared of what a parent shell could lend them. */
 function folder(name: string) {
   const made = mkdtempSync(join(tmpdir(), `najm-editor-${name}-`));
-  assert.ok(relative(packageRoot, made).startsWith('..'), 'outside the repository');
+  const way = relative(packageRoot, made);
+  // On another drive, as GitHub's Windows has it, there is no way from one to the other.
+  assert.ok(way.startsWith('..') || isAbsolute(way), 'outside the repository');
   folders.push(made);
   return made;
 }

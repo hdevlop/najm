@@ -251,6 +251,7 @@
   },
   "homepage": "https://github.com/hdevlop/najm#readme",
   "patchedDependencies": {
-    "braces@3.0.3": "patches/braces@3.0.3.patch"
+    "braces@3.0.3": "patches/braces@3.0.3.patch",
+    "unzipper@0.12.5": "patches/unzipper@0.12.5.patch"
   }
 }
