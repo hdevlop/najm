@@ -75,6 +75,13 @@ export interface EditorHost {
   firstPageHeader?: boolean;
   /** False: « 3/4 » and « x^2 » stay as they are typed, as in ordinary prose. */
   math?: boolean;
+  /**
+   * The host's own block a text of the document goes with, by its id: a
+   * question's words, over what they are answered on. While the caret, or all
+   * that is selected, is in the two of them, that block is the one chosen: it
+   * is told so, and its tools are offered.
+   */
+  goesWith?: (blockId: string, document: Pick<EditorDocument, 'blocks'>) => string | null | undefined;
 }
 
 /** What ends with the page that made it: refused in a document, whatever its host says. */
