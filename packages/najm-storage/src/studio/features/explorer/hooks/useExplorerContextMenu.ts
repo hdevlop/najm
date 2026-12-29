@@ -1,6 +1,6 @@
 import { useCallback } from 'react';
 import { toast } from 'sonner';
-import { Info, LayoutGrid, List, Tag } from 'lucide-react';
+import { Info, LayoutGrid, Link, List, Tag } from 'lucide-react';
 import { useStorageContextMenu, type StorageTarget } from 'najm-kit';
 import type { SortKey, SortDir, FileItem } from '../types';
 import type { ExplorerMutations } from './useExplorerMutations';
@@ -23,7 +23,8 @@ interface Options {
   onProperties: (file: FileItem) => void;
   onShareFile?: (file: FileItem) => void;
   onTagFile?: (file: FileItem) => void;
-  capabilities?: { tags: boolean };
+  /** With `presign`, "Share" makes a link that expires. Without it the menu offers the ordinary link, under its own name. */
+  capabilities?: { tags: boolean; presign?: boolean };
   bucket?: string;
 }
 
@@ -108,7 +109,7 @@ export function useExplorerContextMenu({
     canDownload: true,
     canRename: true,
     canCut: true, canCopy: true, canPaste: true,
-    canMove: true, canShare: true, canDelete: true,
+    canMove: true, canShare: !!capabilities?.presign, canDelete: true,
     canNewFolder: true, canNewFile: true, canSelectAll: true,
     hasClipboard: clipboard.hasClipboard,
     sortOptions: [
@@ -131,6 +132,7 @@ export function useExplorerContextMenu({
     onSort:      (id) => onSortChange(id as SortKey),
     itemExtras:        (target) => [
       ...(target.isFolder ? [] : [
+        ...(onShareFile && !capabilities?.presign ? [{ id: 'link', label: 'Get link', icon: Link, separatorBefore: true }] : []),
         ...(capabilities?.tags ? [{ id: 'tag', label: 'Edit tags', icon: Tag, separatorBefore: true }] : []),
         { id: 'properties', label: 'Properties', icon: Info, separatorBefore: true },
       ]),
@@ -139,6 +141,7 @@ export function useExplorerContextMenu({
     backgroundExtras:  () => [switchViewItem()],
     onItemExtraAction: (action, target) => {
       if (action === 'switch-view') switchView();
+      if (action === 'link') handleShare(target);
       if (action === 'properties') {
         const file = files.find((f) => f.filePath === target.key);
         if (file) onProperties(file);

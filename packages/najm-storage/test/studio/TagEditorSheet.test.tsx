@@ -1,4 +1,4 @@
-import { describe, test, expect, mock, beforeEach } from 'bun:test';
+import { afterAll, describe, test, expect, mock, beforeEach } from 'bun:test';
 import React from 'react';
 import { render, screen, fireEvent, act, waitFor } from '@testing-library/react';
 
@@ -20,6 +20,20 @@ const stableApi = {
   listFilesByTag: mock(() => Promise.resolve({ files: [] })),
   getCapabilities: mock(() => Promise.resolve({ tags: true, presign: false, trash: false, buckets: false })),
 };
+
+// A replaced module stays replaced for every test file that runs after this one: they are put back at the end.
+const real = {
+  api: { ...await import('../../src/studio/features/tags/api') },
+  useTags: { ...await import('../../src/studio/features/tags/hooks/useTags') },
+  useFileTags: { ...await import('../../src/studio/features/tags/hooks/useFileTags') },
+  sonner: { ...await import('sonner') },
+};
+afterAll(() => {
+  mock.module('../../src/studio/features/tags/api', () => real.api);
+  mock.module('../../src/studio/features/tags/hooks/useTags', () => real.useTags);
+  mock.module('../../src/studio/features/tags/hooks/useFileTags', () => real.useFileTags);
+  mock.module('sonner', () => real.sonner);
+});
 
 mock.module('../../src/studio/features/tags/api', () => ({
   useTagApi: () => stableApi,

@@ -103,7 +103,7 @@ await storage.data.get('products', 'p1');
 await storage.data.query('products', { index: 'price', range: { lte: 10 }, limit: 20 });
 await storage.data.count('products');
 
-await storage.close();    // close the IndexedDB connection
+await storage.close();    // close the IndexedDB connection; the next request opens it again
 await storage.destroy();  // delete the whole database
 ```
 
@@ -209,9 +209,11 @@ link outside an allowed root is refused. Production additionally requires
 
 | Route | Method | Query / Body | Description |
 |-------|--------|--------------|-------------|
-| `/storage-studio/buckets` | `GET` | — | List all namespaces |
-| `/storage-studio/buckets/:namespace/files` | `GET` | `?prefix=`, `?delimiter=/` | List files in a namespace |
-| `/storage-studio/buckets/:namespace/files/presign` | `POST` | `{ path, method, ttlSeconds }` | Generate presigned URL |
+| `/storage-studio/namespaces` | `GET` | — | List all buckets |
+| `/storage-studio/:namespace/files` | `GET` | `?prefix=`, `?delimiter=/`, `?limit=`, `?cursor=` | One page of files and folders: `{ files, folders, nextCursor }` |
+| `/storage-studio/:namespace/files-by-tag` | `GET` | `?tag=`, and the same | One page of the files of a tag |
+| `/storage-studio/:namespace/files/presign` | `POST` | `{ path, method, ttlSeconds }` | A link that expires, or a 409 when the storage cannot make one |
+| `/storage-studio/capabilities` | `GET` | — | What this storage can do: `{ tags, presign, trash, buckets }` |
 | `/storage-studio/:namespace/files/*` | `DELETE` | `?hard=true` | Move the live file to Trash, or with `hard` delete it for good |
 | `/storage-studio/:namespace/files/batch-delete` | `POST` | `{ paths, hard? }` | The same for several files: `{ deleted, failed, errors }` |
 | `/storage-studio/:namespace/files/move`, `/copy` | `POST` | `{ from, to, overwrite? }` | Move or copy; a taken `to` is a 409 unless `overwrite` |
@@ -229,7 +231,8 @@ Not all providers support every Studio feature:
 |---------|-------|-----|
 | Upload / download / list | ✓ | ✓ |
 | Soft delete / trash | ✓ | Only with a `deletedAt` column in your files table |
-| Presign | ✓ (HMAC) | Falls back to direct URL |
+| Links that expire | No: own providers with `presign` only | No: own providers with `presign` only |
+| Tags | No | ✓ |
 | Serve path | ✓ | ✓ |
 
 ### Deleting, moving and the Trash
@@ -251,6 +254,33 @@ Not all providers support every Studio feature:
 A provider of your own receives `{ overwrite }` as the fourth argument of
 `move` and `copyFile`, refuses a taken destination itself, and implements
 `purge(namespace, path)` when it has a Trash.
+
+### Long listings
+
+`listObjects` and `listFilesByTag` give one page, 1000 files and folders
+unless `limit` says otherwise. Give `nextCursor` back with the same prefix and
+delimiter until it is `null`:
+
+```ts
+let cursor: string | null | undefined;
+do {
+  const page = await storage.listObjects('photos', { prefix: '2026/', delimiter: '/', cursor: cursor ?? undefined });
+  // page.files, page.folders
+  cursor = page.nextCursor;
+} while (cursor);
+```
+
+The order is that of the paths' code points on every storage, and a prefix is
+taken letter for letter. A cursor of another listing answers 400. A file added
+or removed between two pages neither repeats nor hides the others.
+
+### Links
+
+`getServePath` gives a file's ordinary address: it does not expire, and your
+guards stay in front of it. Neither bundled provider can make a link that
+expires, so `presign` answers 409 and Studio offers "Get link", the ordinary
+one. A provider of your own that implements `presign` gets the method and the
+lifetime, and Studio then offers "Share" and keeps a history of those links.
 
 ### Fixed buckets
 
@@ -274,12 +304,12 @@ checked against the declared type.
 
 ```ts
 server.use(storage({
-  provider: 'local',      // 'local' | 'db'
+  provider: 'local',      // 'local' | 'database'
   guards: [isAuth()],     // required; use [] only for intentional public routes
-  basePath: './uploads',  // Local provider root directory
-  dbTable: 'files',       // DB provider table name
-  maxUploadSize: 10_000_000,
-  allowedMimeTypes: ['image/*', 'application/pdf'],
+  basePath: './uploads',  // local storage: the folder for the files
+  // dialect: 'pg',       // database storage: 'pg' | 'mysql' | 'sqlite'
+  maxFileSize: 10_000_000,
+  allowedCategories: [FileCategory.IMAGE, FileCategory.DOCUMENT],
 }));
 ```
 

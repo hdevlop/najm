@@ -206,7 +206,7 @@ describe('LocalStorageProvider preview', () => {
 
     expect(await customProvider.get('.cache', 'thumbnails/ns/thumb.webp')).toBeNull();
     expect(await customProvider.list('.cache')).toEqual([]);
-    expect(await customProvider.listObjects('.cache')).toEqual({ files: [], folders: [] });
+    expect(await customProvider.listObjects('.cache')).toEqual({ files: [], folders: [], nextCursor: null });
   });
 
   test('getPreview returns null for non-image files', async () => {

@@ -14,6 +14,7 @@ import { storageSchema as pgSchema } from './schema/pg';
 import { storageSchema as sqliteSchema } from './schema/sqlite';
 import { storageSchema as mysqlSchema } from './schema/mysql';
 import { StorageValidator } from './StorageValidator';
+import { pageOf, readListing } from './listing';
 import { typeFromBytes } from './mediaType';
 import { isStoragePath, isFileObject, getFileExtension, FileCategory } from './fileUtils';
 import { eq, and, isNull, sql } from 'drizzle-orm';
@@ -401,10 +402,17 @@ export class StorageService {
     return this.provider.deleteBucket(name);
   }
 
+  /**
+   * One page of a bucket's files and folders, in the order of their paths.
+   * `nextCursor`, given back with the same options, continues after it; null
+   * on the last page.
+   */
   async listObjects(namespace: string, options?: ListOptions): Promise<ListResult> {
     const safeNamespace = this.validator.validateNamespace(namespace);
     if (this.provider.listObjects) return this.provider.listObjects(safeNamespace, options);
-    return { files: await this.provider.list(safeNamespace), folders: [], nextCursor: null };
+    const listing = readListing(safeNamespace, options);
+    const { items, folders, nextCursor } = pageOf(await this.provider.list(safeNamespace), (file) => file.filePath, listing);
+    return { files: items, folders, nextCursor };
   }
 
   /**
@@ -504,13 +512,17 @@ export class StorageService {
     return this.provider.listTrash();
   }
 
+  /**
+   * An address that opens one file for a limited time. A storage that cannot
+   * make one answers 409: `getServePath` gives the ordinary address, which
+   * does not expire and stays behind the guards.
+   */
   async presign(namespace: string, filePath: string, method: string, ttlSeconds: number): Promise<string> {
     const target = this.validator.resolveTarget(namespace, filePath);
-    if (this.provider.presign) {
-      return this.provider.presign(target.namespace, target.filePath, method, ttlSeconds);
+    if (!this.provider.presign || !(await this.getCapabilities()).presign) {
+      HttpError.create(409, 'This storage cannot make links that expire');
     }
-    // Fallback for providers without native presign: return direct serve path
-    return this.getServePath(target.namespace, target.filePath);
+    return this.provider.presign!(target.namespace, target.filePath, method, ttlSeconds);
   }
 
   async getUsage(): Promise<UsageSummary> {
@@ -655,33 +667,11 @@ export class StorageService {
     }));
   }
 
+  /** One page of the files that carry a tag. Continues like `listObjects`. */
   async listFilesByTag(namespace: string, tagName: string, opts?: ListOptions): Promise<ListResult> {
     const safeNamespace = this.validator.validateNamespace(namespace);
-    const normalizedName = this.normalizeTagName(tagName);
     if (!this.tagTable || !this.fileTagTable) return { files: [], folders: [], nextCursor: null };
-
-    const [tag] = await this.db
-      .select({ id: this.tagTable.id })
-      .from(this.tagTable)
-      .where(and(eq(this.tagTable.namespace, safeNamespace), eq(this.tagTable.name, normalizedName)))
-      .limit(1);
-
-    if (!tag) return { files: [], folders: [], nextCursor: null };
-
-    const limit = opts?.limit ?? 1000;
-    const rows = await this.db
-      .select(this.tagStore.infoColumns)
-      .from(this.fileTagTable)
-      .innerJoin(this.table, sql`${this.fileTagTable.fileId} = ${this.table.id}`)
-      .where(and(
-        eq(this.fileTagTable.tagId, tag.id),
-        eq(this.table.namespace, safeNamespace),
-        ...(this.table.deletedAt ? [isNull(this.table.deletedAt)] : []),
-      ))
-      .limit(limit + 1);
-
-    const files = rows.slice(0, limit).map((row: any) => ({ ...this.tagStore.toFileInfo(row), tags: [normalizedName] }));
-    return { files, folders: [], nextCursor: rows.length > limit ? String(limit) : null };
+    return this.tagStore.listTagged(safeNamespace, this.normalizeTagName(tagName), opts);
   }
 
   /** Takes tags off and puts tags on, file by file: each one changes whole or is reported in `failed`. */

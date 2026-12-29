@@ -53,7 +53,29 @@ is a breaking release.
   `storage_file_tags_tag_id_storage_tags_id_fk` first and add it again after:
   MySQL refuses to change the columns while it is there.
 - Studio says which files could not be tagged.
-- For an own provider: `ensureBucket` is new, for `buckets`.
+- A listing can be read to its end. It stopped at 1000 files, and at fewer on
+  database storage when folders took their place, with nothing to continue it.
+  `listObjects` and `listFilesByTag` give a `nextCursor`, and Studio "Load more".
+  Files come in one fixed order on every storage.
+- Breaking for callers that count: `limit` counts folders too, each once.
+- A prefix is taken letter for letter: on database storage `%` and `_` stood
+  for any letters, and SQLite and MySQL ignored letter case.
+- Breaking: `presign` answers 409 when the storage cannot make a link that
+  expires, which is so for both bundled providers. It gave the ordinary address,
+  which never expires. Studio offers that address as "Get link" instead, and no
+  longer keeps it in the history of shared links.
+- Studio's Shared and Tags pages show their contents: only their title did.
+- Files listed by tag have their `url`, so that Studio can download them.
+- `najm-storage/client`: an index declared for a store that already exists is
+  created, with its records kept. One that they do not allow (a unique index over
+  repeated values), or that exists with another definition, is an error that
+  names it; it was ignored before. Nothing is ever cleared.
+- `najm-storage/client`: a storage goes on after another tab upgraded the
+  database, after `close()` and after an open that failed. It used to answer
+  every later request with the same error. An upgrade that another tab blocks is
+  a `BlockedError` after three seconds, and goes on once that tab lets go.
+- For an own provider: `ensureBucket` is new, for `buckets`. One without
+  `listObjects` gets prefixes, folders and pages, cut from its `list`.
 - For an own provider: `move` and `copyFile` receive `{ overwrite }` and must
   refuse a taken destination without it; `purge` is new and optional.
 

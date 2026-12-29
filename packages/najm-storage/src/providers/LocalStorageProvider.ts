@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'crypto';
 import { HttpError } from 'najm-core';
 import type { IStorageProvider, MoveOptions, FileInfo, ListOptions, ListResult, NamespaceInfo, BucketConfig, PreviewOptions, PreviewConfig, StorageCapabilities } from '../types';
 import { FileCategory, getFileCategoryFromMimeType } from '../fileUtils';
+import { isFolderPlaceholder, pageOf, readListing } from '../listing';
 import { HEAD_BYTES, isNamedType, resolveMediaType } from '../mediaType';
 
 const FOLDER_PLACEHOLDER = '.keep';
@@ -36,10 +37,6 @@ function assertOutsideTrash(...paths: string[]): void {
 
 function refuseTaken(filePath: string): never {
   return HttpError.create(409, `"${filePath}" already exists`) as never;
-}
-
-function isFolderPlaceholder(filePath: string): boolean {
-  return filePath === FOLDER_PLACEHOLDER || filePath.endsWith(`/${FOLDER_PLACEHOLDER}`);
 }
 
 function normalizePreviewCacheDir(cacheDir: string | undefined): string {
@@ -199,33 +196,14 @@ export class LocalStorageProvider implements IStorageProvider {
   }
 
   async listObjects(namespace: string, options?: ListOptions): Promise<ListResult> {
-    if (this.isPreviewCacheNamespace(namespace)) return { files: [], folders: [] };
-    const prefix = options?.prefix ?? '';
-    const delimiter = options?.delimiter;
-    const limit = options?.limit ?? 1000;
-
+    const listing = readListing(namespace, options);
+    if (this.isPreviewCacheNamespace(namespace)) return { files: [], folders: [], nextCursor: null };
     const base = join(this.basePath, namespace);
-    const found: Array<{ full: string; relPath: string }> = [];
-    const folderSet = new Set<string>();
-
-    for (const { full } of await this.readDirRecursive(base)) {
-      const relPath = full.slice(base.length + 1).replace(/\\/g, '/');
-      if (isTrashPath(relPath)) continue;
-      if (prefix && !relPath.startsWith(prefix)) continue;
-      if (delimiter) {
-        const rest = relPath.slice(prefix.length);
-        const idx = rest.indexOf(delimiter);
-        if (idx >= 0) {
-          folderSet.add(prefix + rest.slice(0, idx + delimiter.length));
-          continue;
-        }
-      }
-      if (isFolderPlaceholder(relPath)) continue;
-      found.push({ full, relPath });
-      if (found.length >= limit) break;
-    }
-
-    return { files: await this.describeAll(namespace, found), folders: Array.from(folderSet).sort() };
+    const files = (await this.readDirRecursive(base))
+      .map(({ full }) => ({ full, relPath: full.slice(base.length + 1).replace(/\\/g, '/') }))
+      .filter(({ relPath }) => !isTrashPath(relPath));
+    const { items, folders, nextCursor } = pageOf(files, ({ relPath }) => relPath, listing);
+    return { files: await this.describeAll(namespace, items), folders, nextCursor };
   }
 
   async listNamespaces(): Promise<NamespaceInfo[]> {

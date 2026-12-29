@@ -1,16 +1,20 @@
 import React, { useState } from 'react';
-import { Copy, X, AlertTriangle } from 'lucide-react';
+import { Check, Copy, X, AlertTriangle } from 'lucide-react';
 import { useApiClient } from '../../../lib/api';
 import { addSharedLink } from '../../../lib/sharedLinks';
+import { ordinaryLink } from '../../../lib/links';
+import { useStudio } from '../../../providers';
+import { useTagCapabilities } from '../../tags/hooks/useTagCapabilities';
+import type { PresignModalProps } from '../types';
 
-export function PresignModal({
-  file,
-  onClose,
-}: {
-  file: { namespace: string; filePath: string };
-  onClose: () => void;
-}) {
+/**
+ * A link to one file. A storage that can sign one makes a link that expires;
+ * any other offers the file's ordinary address, and says that it does not.
+ */
+export function PresignModal({ file, onClose }: PresignModalProps) {
   const api = useApiClient();
+  const studio = useStudio();
+  const { data: capabilities, known, error: unknown } = useTagCapabilities();
   const [ttl, setTtl] = useState(300);
   const [url, setUrl] = useState('');
   const [error, setError] = useState('');
@@ -46,7 +50,7 @@ export function PresignModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm">
       <div className="w-96 rounded-xl border border-white/10 bg-bg-elev-2 p-5 shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
-          <div className="text-sm font-bold text-txt">Share File</div>
+          <div className="text-sm font-bold text-txt">{known && !capabilities.presign ? 'Link to this file' : 'Share File'}</div>
           <button onClick={onClose} className="text-txt-muted hover:text-txt" aria-label="Close">
             <X size={16} />
           </button>
@@ -59,7 +63,17 @@ export function PresignModal({
           </div>
         )}
 
-        <div className="mb-3">
+        {!known && <div className="text-xs text-txt-muted">{unknown ? 'The storage does not say which links it can make.' : 'Loading…'}</div>}
+        {known && !capabilities.presign && (
+          <>
+            <p className="text-xs text-txt-muted">
+              This link does not expire. It opens for whoever the storage lets read the file, and may ask them to sign in.
+            </p>
+            <LinkRow url={ordinaryLink(file, studio)} />
+          </>
+        )}
+
+        {known && capabilities.presign && <><div className="mb-3">
           <label className="mb-1 block text-[10px] font-semibold uppercase tracking-[0.12em] text-txt-muted">
             TTL (seconds)
           </label>
@@ -83,19 +97,24 @@ export function PresignModal({
           {loading ? 'Generating…' : 'Generate URL'}
         </button>
 
-        {url && (
-          <div className="mt-3 flex items-center gap-2 rounded-lg bg-bg-elev-1 p-2">
-            <code className="flex-1 truncate text-[10px] text-txt-muted">{url}</code>
-            <button
-              onClick={() => navigator.clipboard.writeText(url)}
-              className="text-txt-muted hover:text-txt"
-              aria-label="Copy URL"
-            >
-              <Copy size={14} />
-            </button>
-          </div>
-        )}
+        {url && <LinkRow key={url} url={url} />}</>}
       </div>
+    </div>
+  );
+}
+
+function LinkRow({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    // Without a secure page there is no clipboard: the link can still be selected.
+    await navigator.clipboard?.writeText(url).then(() => setCopied(true), () => {});
+  };
+  return (
+    <div className="mt-3 flex items-center gap-2 rounded-lg bg-bg-elev-1 p-2">
+      <code className="flex-1 select-all truncate text-[10px] text-txt-muted">{url}</code>
+      <button onClick={copy} className="text-txt-muted hover:text-txt" aria-label="Copy URL">
+        {copied ? <Check size={14} /> : <Copy size={14} />}
+      </button>
     </div>
   );
 }

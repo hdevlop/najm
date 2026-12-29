@@ -44,9 +44,9 @@ function RootLayout() {
       sectionLabel: 'Buckets',
     })),
     ...(capabilities.trash ? [{ id: 'trash', label: 'Trash', icon: Trash2, sectionLabel: 'Management' }] : []),
-    { id: 'shared', label: 'Shared', icon: Link, sectionLabel: 'Management' },
+    ...(capabilities.presign ? [{ id: 'shared', label: 'Shared', icon: Link, sectionLabel: 'Management' }] : []),
     { id: 'tags', label: 'Tags', icon: Tag, sectionLabel: 'Management' },
-  ], [bucketsData, capabilities.trash]);
+  ], [bucketsData, capabilities.trash, capabilities.presign]);
 
   const activePath = useMemo(() => {
     if (pathname === '/trash') return 'trash';

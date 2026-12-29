@@ -1,4 +1,4 @@
-import { useCallback } from 'react';
+import { useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 import { useApiClient } from '../../../lib/api';
 import { useStudio } from '../../../providers';
@@ -54,7 +54,11 @@ export function useExplorerMutations(bucket: string, refresh: () => void) {
     return url;
   }, [api, bucket]);
 
-  return { createFolder, move, copy, deleteMany, uploadFiles, presign, refresh };
+  // One object for as long as nothing in it changes: the file list is drawn again when it does.
+  return useMemo(
+    () => ({ createFolder, move, copy, deleteMany, uploadFiles, presign, refresh }),
+    [createFolder, move, copy, deleteMany, uploadFiles, presign, refresh],
+  );
 }
 
 export type ExplorerMutations = ReturnType<typeof useExplorerMutations>;

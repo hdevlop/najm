@@ -190,6 +190,10 @@ export interface IStorageProvider {
   list(namespace: string): Promise<FileInfo[]>;
   deleteAll(namespace: string): Promise<void>;
   copy(sourceNs: string, targetNs: string): Promise<void>;
+  /**
+   * One page, in a fixed order. `cursor` is a `nextCursor` it gave before for the same options.
+   * Without this method the pages are cut from `list`, which is then read whole for each.
+   */
   listObjects?(namespace: string, options?: ListOptions): Promise<ListResult>;
   listNamespaces?(): Promise<NamespaceInfo[]>;
   listTrash?(): Promise<FileInfo[]>;
@@ -202,6 +206,7 @@ export interface IStorageProvider {
   restore?(namespace: string, filePath: string): Promise<boolean>;
   /** Deletes the trashed copy, for good, and never the live file. False when the Trash has none. */
   purge?(namespace: string, filePath: string): Promise<boolean>;
+  /** Only for an address that does stop working after `ttlSeconds`. */
   presign?(namespace: string, filePath: string, method: string, ttlSeconds: number): Promise<string>;
   getPreview?(namespace: string, filePath: string, options: PreviewOptions): Promise<Uint8Array | null>;
   // Bucket management
@@ -215,9 +220,13 @@ export interface IStorageProvider {
 }
 
 export interface ListOptions {
+  /** Only paths that begin with it, letter for letter. */
   prefix?: string;
+  /** What lies behind the next one after the prefix is shown as one folder. Usually `/`. */
   delimiter?: string;
+  /** The `nextCursor` of the page before, for the same prefix and delimiter. */
   cursor?: string;
+  /** Files and folders of one page. Default 1000. */
   limit?: number;
   includeDeleted?: boolean;
 }
@@ -225,6 +234,7 @@ export interface ListOptions {
 export interface ListResult {
   files: FileInfo[];
   folders?: string[];
+  /** Continues the listing. Null on the last page. */
   nextCursor?: string | null;
 }
 

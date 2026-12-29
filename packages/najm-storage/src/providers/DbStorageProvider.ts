@@ -3,17 +3,15 @@
 // ============================================================================
 
 import { randomUUID } from 'crypto';
-import { eq, and, inArray, like, isNull, sql } from 'drizzle-orm';
+import { eq, and, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { HttpError } from 'najm-core';
 import type { IStorageProvider, MoveOptions, FileInfo, StorageSchema, StorageDialect, ListOptions, ListResult, NamespaceInfo, BucketConfig, StorageCapabilities, TagInfo } from '../types';
 import { getFileCategoryFromMimeType } from '../fileUtils';
+import { behind, isFolderPlaceholder, readListing, type Listing } from '../listing';
 import { HEAD_BYTES, resolveMediaType } from '../mediaType';
 
-const FOLDER_PLACEHOLDER = '.keep';
-
-function isFolderPlaceholder(filePath: string): boolean {
-  return filePath === FOLDER_PLACEHOLDER || filePath.endsWith(`/${FOLDER_PLACEHOLDER}`);
-}
+/** Values of one `in (...)`: databases limit how many a statement may carry. */
+const GROUP = 500;
 
 /** One statement: a query whose rows are wanted, or a write. */
 type Step = { rows?: any; write?: any };
@@ -257,58 +255,109 @@ export class DbStorageProvider implements IStorageProvider {
   }
 
   async listObjects(namespace: string, options?: ListOptions): Promise<ListResult> {
-    const { prefix = '', delimiter, limit = 1000, includeDeleted } = options ?? {};
-    const cond = [eq(this._table.namespace, namespace)];
-    if (!includeDeleted && this._table.deletedAt) cond.push(isNull(this._table.deletedAt));
-    if (prefix) cond.push(like(this._table.filePath, `${prefix}%`));
-
-    const rows = await this.db
-      .select({ ...this.infoColumns, id: this.table.id })
-      .from(this._table)
-      .where(and(...cond))
-      .limit(limit + 1);
-
-    const files: FileInfo[] = [];
-    const ids: string[] = [];
-    const folderSet = new Set<string>();
-
-    for (const row of rows) {
-      const rel = row.filePath;
-      if (delimiter) {
-        const rest = rel.slice(prefix.length);
-        const idx = rest.indexOf(delimiter);
-        if (idx >= 0) {
-          folderSet.add(prefix + rest.slice(0, idx + delimiter.length));
-          continue;
-        }
+    const { ids, ...result } = await this.page(namespace, readListing(namespace, options), !options?.includeDeleted);
+    if (this.tagTable && this.fileTagTable) {
+      const tags = new Map<string, string[]>(ids.map((id) => [id, []]));
+      for (const group of this.groups(ids)) {
+        const rows = await this.db
+          .select({ fileId: this.fileTagTable.fileId, tagName: this.tagTable.name })
+          .from(this.fileTagTable)
+          .innerJoin(this.tagTable, eq(this.fileTagTable.tagId, this.tagTable.id))
+          .where(inArray(this.fileTagTable.fileId, group));
+        for (const row of rows) tags.get(row.fileId)?.push(row.tagName);
       }
-      if (isFolderPlaceholder(rel)) continue;
-      files.push(this.toFileInfo(row));
-      ids.push(row.id);
-      if (files.length >= limit) break;
+      result.files.forEach((file, i) => { file.tags = tags.get(ids[i]!)!; });
     }
+    return result;
+  }
 
-    if (this.tagTable && this.fileTagTable && files.length > 0) {
-      const tagRows = await this.db
-        .select({
-          fileId: this.fileTagTable.fileId,
-          tagName: this.tagTable.name,
-        })
-        .from(this.fileTagTable)
-        .innerJoin(this.tagTable, sql`${this.fileTagTable.tagId} = ${this.tagTable.id}`)
-        .where(inArray(this.fileTagTable.fileId, ids));
+  /** The live files that carry a tag. Its name is normalized. */
+  async listTagged(namespace: string, tagName: string, options?: ListOptions): Promise<ListResult> {
+    const listing = readListing(namespace, options, tagName);
+    const [tag] = await this.db.select({ id: this.tagTable.id }).from(this.tagTable)
+      .where(and(eq(this.tagTable.namespace, namespace), eq(this.tagTable.name, tagName))).limit(1);
+    if (!tag) return { files: [], folders: [], nextCursor: null };
+    const tagged = this.db.select({ id: this.fileTagTable.fileId }).from(this.fileTagTable).where(eq(this.fileTagTable.tagId, tag.id));
+    const { ids, ...result } = await this.page(namespace, listing, true, inArray(this.table.id, tagged));
+    for (const file of result.files) file.tags = [tagName];
+    return result;
+  }
 
-      const tagMap = new Map<string, string[]>();
-      for (const tr of tagRows) {
-        const arr = tagMap.get(tr.fileId) ?? [];
-        arr.push(tr.tagName);
-        tagMap.set(tr.fileId, arr);
-      }
+  /** A column whose order and equality are those of its bytes, whatever the database's language rules. */
+  private exact(column: any): SQL {
+    if (this._dialect === 'mysql') return sql`cast(convert(${column} using utf8mb4) as binary)`;
+    return this._dialect === 'pg' ? sql`${column} collate "C"` : sql`${column} collate binary`;
+  }
 
-      files.forEach((file, i) => { file.tags = tagMap.get(ids[i]!) ?? []; });
+  private exactText(text: string): SQL {
+    return this._dialect === 'mysql' ? sql`cast(convert(${text} using utf8mb4) as binary)` : sql`${text}`;
+  }
+
+  /** `Listing.entryOf`, in SQL. */
+  private entry({ prefix, delimiter }: Listing): SQL {
+    const path = this.table.filePath;
+    const skipped = [...prefix].length;
+    const rest = sql`substr(${path}, ${sql.raw(String(skipped + 1))})`;
+    const at = this._dialect === 'pg' ? sql`strpos(${rest}, ${delimiter})`
+      : this._dialect === 'mysql' ? sql`instr(convert(${rest} using utf8mb4) collate utf8mb4_bin, ${delimiter})`
+        : sql`instr(${rest}, ${delimiter})`;
+    return sql`case when ${at} > 0 then substr(${path}, 1, ${at} + ${sql.raw(String(skipped + [...delimiter].length - 1))}) else ${path} end`;
+  }
+
+  /** The next entries in order, a folder being one of them however many files it holds. */
+  private async entries(where: SQL[], listing: Listing, after: string | null, count: number): Promise<Array<{ id: string; entry: string }>> {
+    const path = this.exact(this.table.filePath);
+    const end = behind(listing.prefix);
+    const bounds = [
+      ...(listing.prefix ? [sql`${path} >= ${this.exactText(listing.prefix)}`] : []),
+      ...(listing.prefix && end !== null ? [sql`${path} < ${this.exactText(end)}`] : []),
+      ...(after === null ? [] : [listing.isFolder(after)
+        ? sql`${path} >= ${this.exactText(behind(after)!)}`
+        : sql`${path} > ${this.exactText(after)}`]),
+    ];
+    const files = and(...where, ...bounds);
+    if (!listing.delimiter) {
+      return this.db.select({ id: this.table.id, entry: this.table.filePath }).from(this.table).where(files).orderBy(path).limit(count);
     }
+    const shown = this.db.select({ id: sql`${this.table.id}`.as('id'), entry: this.entry(listing).as('entry') }).from(this.table).where(files).as('shown');
+    return this.db
+      .select({ id: sql<string>`min(${shown.id})`, entry: sql<string>`min(${shown.entry})` })
+      .from(shown)
+      .groupBy(this.exact(shown.entry))
+      .orderBy(this.exact(shown.entry))
+      .limit(count);
+  }
 
-    return { files, folders: Array.from(folderSet).sort() };
+  private *groups(ids: string[]): Generator<string[]> {
+    for (let i = 0; i < ids.length; i += GROUP) yield ids.slice(i, i + GROUP);
+  }
+
+  /** One page, with the ids of its files in the same order. */
+  private async page(namespace: string, listing: Listing, liveOnly: boolean, more?: SQL): Promise<ListResult & { ids: string[] }> {
+    const where = [
+      eq(this.table.namespace, namespace),
+      ...(liveOnly && this.table.deletedAt ? [isNull(this.table.deletedAt)] : []),
+      ...(more ? [more] : []),
+    ];
+    // One more than the page shows whether another follows. Hidden placeholders are made up for.
+    const found: Array<{ id: string; entry: string }> = [];
+    for (let after = listing.after; found.length <= listing.limit;) {
+      const rows = await this.entries(where, listing, after, listing.limit + 1);
+      found.push(...rows.filter(({ entry }) => listing.isFolder(entry) || !isFolderPlaceholder(entry)));
+      if (rows.length <= listing.limit) break;
+      after = rows.at(-1)!.entry;
+    }
+    const page = found.slice(0, listing.limit);
+    const nextCursor = found.length > page.length ? listing.cursorAfter(page.at(-1)!.entry) : null;
+
+    const infos = new Map<string, FileInfo>();
+    for (const group of this.groups(page.filter(({ entry }) => !listing.isFolder(entry)).map(({ id }) => id))) {
+      const rows = await this.db.select({ ...this.infoColumns, id: this.table.id }).from(this.table).where(and(...where, inArray(this.table.id, group)));
+      for (const row of rows) infos.set(row.id, this.toFileInfo(row));
+    }
+    // A file deleted since is left out.
+    const ids = page.map(({ id }) => id).filter((id) => infos.has(id));
+    return { files: ids.map((id) => infos.get(id)!), folders: page.map(({ entry }) => entry).filter(listing.isFolder), nextCursor, ids };
   }
 
   async listNamespaces(): Promise<NamespaceInfo[]> {

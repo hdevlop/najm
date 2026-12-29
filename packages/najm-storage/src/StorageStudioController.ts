@@ -6,8 +6,7 @@ import { Controller, Get, Post, Delete, Put, Patch, Params, Body, Ctx, ArrayBuff
 import type { Context } from 'hono';
 import { StorageService } from './StorageService';
 import { AuditService } from './AuditService';
-import type { PreviewOptions } from './types';
-import type { StorageConfig } from './types';
+import type { ListOptions, ListResult, PreviewOptions, StorageConfig } from './types';
 import { STORAGE_CONFIG } from './tokens';
 import { storageFeatureGate } from './featureGate';
 
@@ -30,20 +29,16 @@ export class StorageStudioController {
     @Params('namespace') namespace: string,
     @Ctx() c: Context,
   ) {
-    const q = c.req.query();
-    const result = await this.storage.listObjects(namespace, {
-      prefix: q.prefix,
-      delimiter: q.delimiter,
-      cursor: q.cursor,
-      limit: q.limit ? parseInt(q.limit, 10) : undefined,
-    });
-    return {
-      ...result,
-      files: result.files.map((f) => ({
-        ...f,
-        url: this.storage.getServePath(namespace, f.filePath),
-      })),
-    };
+    return this.withAddresses(namespace, await this.storage.listObjects(namespace, this.pageOptions(c)));
+  }
+
+  private pageOptions(c: Context): ListOptions {
+    const { prefix, delimiter, cursor, limit } = c.req.query();
+    return { prefix, delimiter, cursor, limit: limit ? parseInt(limit, 10) || undefined : undefined };
+  }
+
+  private withAddresses(namespace: string, result: ListResult) {
+    return { ...result, files: result.files.map((file) => ({ ...file, url: this.storage.getServePath(namespace, file.filePath) })) };
   }
 
   @Post('/:namespace/folders')
@@ -225,10 +220,7 @@ export class StorageStudioController {
     @Query('tag') tag: string,
     @Ctx() c: Context,
   ) {
-    const q = c.req.query();
-    return this.storage.listFilesByTag(namespace, tag, {
-      limit: q.limit ? parseInt(q.limit, 10) : undefined,
-    });
+    return this.withAddresses(namespace, await this.storage.listFilesByTag(namespace, tag, this.pageOptions(c)));
   }
 
   private extractFilePath(c: Context, namespace: string, afterSegment: string): string {

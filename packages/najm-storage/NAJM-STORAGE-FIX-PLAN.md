@@ -2,7 +2,7 @@
 
 **Proposed · 2026-12-20 · Based on `najm-storage@4.2.0` (`7ca62f7`)**
 
-Prevent permanent data loss first. Then bring the database, filesystem, Studio and browser clients into agreement about what each operation does. All checkboxes describe future work.
+Prevent permanent data loss first. Then bring the database, filesystem, Studio and browser clients into agreement about what each operation does. A ticked box is built: see Status.
 
 The review ran the package test script with **226 passes and zero failures**. Separate reproductions used temporary local files, SQLite with foreign keys enabled, in-memory PostgreSQL through PGlite and fake IndexedDB. MySQL was reviewed from source only. The cases below need permanent regression coverage.
 
@@ -13,6 +13,8 @@ Phase 1 was built on 2026-12-29 for the unsafe operations. Bucket renames are re
 It was run on Windows and Linux, SQLite, PGlite, PostgreSQL 18 and MySQL 8.4.
 
 Phase 2 was built on 2026-12-29. Its tests use the tables that drizzle-kit makes from the shipped schemas, on SQLite and PGlite, and on a MySQL server when `STORAGE_TEST_MYSQL_URL` names an empty database and `mysql2` is installed. They were run on MySQL 8.4 in `utf8mb4`, which the shortened tag id now allows, and many tag changes at once were run on PostgreSQL 18 and MySQL 8.4. Bucket renames can reuse the sequence of a move; they are still open in 1.3.
+
+Phase 3 was built on 2026-12-29. Listings were compared with a plain JavaScript model over random names on local files, SQLite, PostgreSQL 18 (sorted as English) and MySQL 8.4, and a page among 20,000 files took at most 0.2 s. The browser stores were upgraded across tabs in Chromium; Firefox and Safari were not tried. What is left of this plan is the bucket rename of 1.3.
 
 ## Delivery order
 
@@ -82,21 +84,21 @@ The [tag test fixture](test/tags.test.ts) omits the foreign keys in the [SQLite]
 
 ### 3.1 Make pagination reachable end to end
 
-- [ ] Define deterministic ordering and an opaque continuation cursor scoped to the namespace, prefix, delimiter and tag filter. Count each visible folder once. Apply the limit after collapsing folder entries and hiding placeholders. Handle literal SQL prefix characters consistently with local paths.
-- [ ] Implement continuation in both providers and `listFilesByTag`. Forward the cursor through the Studio controller and tag API. Add page loading to [useObjects](src/studio/features/explorer/hooks/useObjects.ts) and [useFilesByTag](src/studio/features/tags/hooks/useFilesByTag.ts). Reset pagination on filter changes.
-- [ ] Walk more than 1,000 files with nested folders, empty folders and tags. Compare the complete result with the expected set. Check first, middle and final pages, invalid cursors and folders spanning several pages.
+- [x] Define deterministic ordering and an opaque continuation cursor scoped to the namespace, prefix, delimiter and tag filter. Count each visible folder once. Apply the limit after collapsing folder entries and hiding placeholders. Handle literal SQL prefix characters consistently with local paths.
+- [x] Implement continuation in both providers and `listFilesByTag`. Forward the cursor through the Studio controller and tag API. Add page loading to [useObjects](src/studio/features/explorer/hooks/useObjects.ts) and [useFilesByTag](src/studio/features/tags/hooks/useFilesByTag.ts). Reset pagination on filter changes.
+- [x] Walk more than 1,000 files with nested folders, empty folders and tags. Compare the complete result with the expected set. Check first, middle and final pages, invalid cursors and folders spanning several pages.
 
 ### 3.2 Respect sharing capabilities
 
-- [ ] Both bundled providers report `presign: false`. Hide expiring-link controls when unavailable and offer a clearly labeled ordinary link using existing access rules. Remove the direct-URL fallback from the presign operation and return an explicit unsupported result. Keep ordinary links out of the expiring-link history.
-- [ ] Update [PresignModal](src/studio/features/presign/components/PresignModal.tsx), context menus, bulk actions, shared-link history and the [README](README.md). Correct the Studio route table, provider matrix and configuration example. Actual signed-link support is separate work.
-- [ ] Test both bundled providers and a test provider that supports presigning. Verify the latter receives the selected method and lifetime. Verify the UI never claims a direct URL expires.
+- [x] Both bundled providers report `presign: false`. Hide expiring-link controls when unavailable and offer a clearly labeled ordinary link using existing access rules. Remove the direct-URL fallback from the presign operation and return an explicit unsupported result. Keep ordinary links out of the expiring-link history.
+- [x] Update [PresignModal](src/studio/features/presign/components/PresignModal.tsx), context menus, bulk actions, shared-link history and the [README](README.md). Correct the Studio route table, provider matrix and configuration example. Actual signed-link support is separate work.
+- [x] Test both bundled providers and a test provider that supports presigning. Verify the latter receives the selected method and lifetime. Verify the UI never claims a direct URL expires.
 
 ### 3.3 Upgrade IndexedDB stores without losing data
 
-- [ ] In [idb.ts](src/client/idb.ts), compare declared indexes on existing stores during open. Create missing indexes during a version upgrade. Preserve records and unrelated stores. Report incompatible definitions or duplicate values for a new unique index without clearing data.
-- [ ] In [client/index.ts](src/client/index.ts), clear the cached connection on version change and failed open. Reopen lazily on the next request. Prevent an old connection's close handler from clearing a newer one.
-- [ ] Test an existing populated store gaining an index, two connections upgrading in turn, a blocked upgrade followed by retry and a failed unique-index upgrade. Verify old records and blobs after reopening.
+- [x] In [idb.ts](src/client/idb.ts), compare declared indexes on existing stores during open. Create missing indexes during a version upgrade. Preserve records and unrelated stores. Report incompatible definitions or duplicate values for a new unique index without clearing data.
+- [x] In [client/index.ts](src/client/index.ts), clear the cached connection on version change and failed open. Reopen lazily on the next request. Prevent an old connection's close handler from clearing a newer one.
+- [x] Test an existing populated store gaining an index, two connections upgrading in turn, a blocked upgrade followed by retry and a failed unique-index upgrade. Verify old records and blobs after reopening.
 
 ## Verification and release
 

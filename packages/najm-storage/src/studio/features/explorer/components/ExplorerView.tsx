@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import { toast } from 'sonner';
-import { Archive, FolderPlus, Trash2, Copy, Share2, Move, Tag, UploadCloud, X } from 'lucide-react';
+import { Archive, FolderPlus, Trash2, Copy, Link, Share2, Move, Tag, UploadCloud, X } from 'lucide-react';
 import { NPageHeader, NBulkActionsBar, type NBulkAction } from 'najm-kit';
 
 import { useObjects } from '../hooks/useObjects';
 import { useSelection } from '../hooks/useSelection';
-import { FileBrowser } from './FileBrowser';
+import { FileBrowser, type FileRow } from './FileBrowser';
 import type { SortingState } from '@tanstack/react-table';
 import type { SortKey, SortDir, FileItem } from '../types';
 import { Breadcrumb } from './Breadcrumb';
+import { MoreBar } from './MoreBar';
 import { PreviewSheet } from '../../preview/components/PreviewSheet';
 import { FilePropertiesSheet } from '../../preview/components/FilePropertiesSheet';
 
@@ -39,6 +40,8 @@ interface Props {
   onPrefixChange: (p: string) => void;
 }
 
+const NONE: never[] = [];
+
 export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChange }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
 
@@ -46,13 +49,16 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
   const [shareFile, setShareFile] = useState<FileItem | null>(null);
   const [tagPaths, setTagPaths] = useState<string[] | null>(null);
 
-  const { data, mutate, isLoading } = useObjects(tagFilter ? null : bucket, prefix);
-  const { data: tagFilterData, mutate: mutateTagFilter } = useFilesByTag(tagFilter ? bucket : null, tagFilter ?? '');
+  const objects = useObjects(tagFilter ? null : bucket, prefix);
+  const tagged = useFilesByTag(tagFilter ? bucket : null, tagFilter ?? '');
+  const listing = tagFilter ? tagged : objects;
+  const { mutate } = objects;
+  const { mutate: mutateTagFilter } = tagged;
   const refresh = useCallback(() => { mutate(); mutateTagFilter(); }, [mutate, mutateTagFilter]);
 
-  const files = (tagFilter ? (tagFilterData?.files ?? []) : (data?.files ?? [])) as FileItem[];
-  const folders = tagFilter ? (tagFilterData?.folders ?? []) : (data?.folders ?? []);
-  const isLoadingEffective = tagFilter ? !tagFilterData : isLoading;
+  const files = (listing.data?.files ?? NONE) as FileItem[];
+  const folders = listing.data?.folders ?? NONE;
+  const isLoadingEffective = tagFilter ? !tagged.data : objects.isLoading;
   const { data: capabilities, known: capabilitiesKnown } = useTagCapabilities();
   const { selected, clear, setAll } = useSelection();
 
@@ -127,6 +133,12 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
 
   useBackgroundContextMenu(rootRef, ctx.openBackground);
 
+  const { openItem } = ctx;
+  const handleRowContextMenu = useCallback((e: React.MouseEvent, row: FileRow) => {
+    openItem(e, { key: row.key, isFolder: row.isFolder });
+  }, [openItem]);
+  const handleModeChange = useCallback((mode: 'table' | 'cards') => onViewChange(mode === 'cards' ? 'grid' : 'list'), [onViewChange]);
+
   const handleNavigate = useCallback((key: string, isFolder: boolean) => {
     if (isFolder) onPrefixChange(key);
     else setPreviewFile(files.find((f) => f.filePath === key) ?? null);
@@ -170,11 +182,11 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
     }
     else if (action === 'share') {
       if (paths.length > 1) {
-        toast.info('Select a single file to share — folders and multi-share aren\'t supported yet');
+        toast.info('Select a single file: a link opens one file');
         return;
       }
       const file = files.find(f => f.filePath === paths[0]);
-      if (!file) { toast.error('File not found'); return; }
+      if (!file) { toast.info('Folders have no link: select a file'); return; }
       setShareFile(file);
     }
   }, [selected, dialogs, clipboard, clear, files, capabilities?.tags]);
@@ -232,16 +244,12 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
             folders={folders}
             namespace={bucket}
             mode={view === 'grid' ? 'cards' : 'table'}
-            onModeChange={(m) => onViewChange(m === 'cards' ? 'grid' : 'list')}
+            onModeChange={handleModeChange}
             selected={selected}
-            onSelectAll={(keys) => {
-              setAll(keys);
-            }}
+            onSelectAll={setAll}
             onNavigate={handleNavigate}
             cutPaths={cutPaths}
-            onRowContextMenu={(e, row) => {
-              ctx.openItem(e, { key: row.key, isFolder: row.isFolder });
-            }}
+            onRowContextMenu={handleRowContextMenu}
             onMoveToFolder={handleDragMove}
             loading={isLoadingEffective}
             onTagFilter={handleTagFilter}
@@ -250,6 +258,9 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
           />
         </div>
       </div>
+      {listing.hasMore && (
+        <MoreBar shown={files.length + folders.length} loading={listing.isLoadingMore} failed={!!listing.error} onMore={listing.loadMore} />
+      )}
       {selected.size > 0 && (
         <div className="relative h-0 w-full">
           <NBulkActionsBar
@@ -261,7 +272,7 @@ export function ExplorerView({ bucket, view, onViewChange, prefix, onPrefixChang
               { id: 'move',   label: 'Move',   icon: Move } as NBulkAction,
               { id: 'copy',   label: 'Copy',   icon: Copy } as NBulkAction,
               ...(capabilities?.tags ? [{ id: 'tag', label: 'Tag', icon: Tag } as NBulkAction] : []),
-              { id: 'share',  label: 'Share',  icon: Share2 } as NBulkAction,
+              (capabilities.presign ? { id: 'share', label: 'Share', icon: Share2 } : { id: 'share', label: 'Get link', icon: Link }) as NBulkAction,
               { id: 'delete', label: 'Delete', icon: Trash2, danger: true } as NBulkAction,
             ]}
           />

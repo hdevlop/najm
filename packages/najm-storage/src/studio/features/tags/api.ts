@@ -42,8 +42,8 @@ export function useTagApi() {
     patchFileTags: (namespace: string, paths: string[], add?: string[], remove?: string[]) =>
       api.patch<{ updated: string[]; failed: string[] }>(`/${namespace}/files/tags`, { paths, add, remove }),
 
-    listFilesByTag: (namespace: string, tag: string) =>
-      api.get<ListResult>(`/${namespace}/files-by-tag?tag=${encodeURIComponent(tag)}`),
+    listFilesByTag: (namespace: string, tag: string, cursor?: string | null) =>
+      api.get<ListResult>(`/${namespace}/files-by-tag?tag=${encodeURIComponent(tag)}${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}`),
 
     getCapabilities: () =>
       api.get<Capabilities>('/capabilities'),

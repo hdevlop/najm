@@ -57,14 +57,21 @@ export function createClientStorage(config: ClientStorageConfig = {}): ClientSto
 
   // Lazy: nothing touches IndexedDB until first use, so importing (or even
   // constructing) during SSR is safe.
-  let dbPromise: Promise<IDBDatabase> | null = null;
-  const db = () => (dbPromise ??= openDatabase(dbName, specs));
+  let connection: Promise<IDBDatabase> | null = null;
+  const db = () => {
+    if (connection) return connection;
+    // Once this connection failed or closed, the next request opens another.
+    // It may have done so already: only this one is forgotten.
+    const forget = () => { if (connection === opening) connection = null; };
+    const opening: Promise<IDBDatabase> = openDatabase(dbName, specs, forget);
+    opening.catch(forget);
+    return (connection = opening);
+  };
 
   const close = async () => {
-    if (!dbPromise) return;
-    const openDb = await dbPromise;
-    openDb.close();
-    dbPromise = null;
+    const closing = connection;
+    connection = null;
+    (await closing?.catch(() => null))?.close();
   };
 
   return {

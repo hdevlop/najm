@@ -69,7 +69,8 @@ mock.module('../../src/studio/features/tags/components/tagsViewUi', () => ({
   Button: ({ children, onClick, disabled, ...props }: any) => (
     <button onClick={onClick} disabled={disabled} {...props}>{children}</button>
   ),
-  NPageHeader: ({ title, subtitle, actions, filters, children }: any) => (
+  // Like the real one, it does not show what is put inside it.
+  NPageHeader: ({ title, subtitle, actions, filters }: any) => (
     <div>
       <div>
         <h2>{title}</h2>
@@ -77,7 +78,6 @@ mock.module('../../src/studio/features/tags/components/tagsViewUi', () => ({
         {actions}
         {filters}
       </div>
-      {children}
     </div>
   ),
   NConfirmDialog: ({ open, onConfirm, title, confirmLabel }: any) => {
