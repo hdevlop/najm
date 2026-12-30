@@ -789,11 +789,21 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   const grouped = (tools: readonly ExtensionTool[]) => tools.map((tool) => ({ group: tool.group, item: toolItem(tool) }));
   const chosen = state.extension && setup.byType.get(state.extension.type);
   const chosenTools = chosen && grouped((chosen.tools ?? []).filter((tool) => tool.tab === 'selected'));
+  // A tab the ribbon has not: its tools are in Insert, those of a block selected in a tab of its own.
+  const hostTabs = typeof ribbon === 'object' ? ribbon.tabs : undefined;
+  const hasTab = (tab: string | undefined) => Boolean(hostTabs?.some(({ id }) => `host:${id}` === tab));
+  const chosenTab = chosen && hasTab(chosen.tab) ? chosen.tab : undefined;
   const ownTools: OwnTools = {
-    tabs: (tab) => Array.from(setup.byType.values()).flatMap(({ type, label, tools = [] }) => {
-      return ownGroups(`own:${type}`, label, grouped(tools.filter((tool) => (tool.tab ?? 'insert') === tab)));
-    }),
-    selected: chosenTools && chosen ? { type: chosen.type, label: chosen.label, items: chosenTools.map(({ item }) => item), groups: ownGroups('own', chosen.label, chosenTools) } : null,
+    tabs: (tab) => {
+      const given = Array.from(setup.byType.values());
+      const on = (tool: ExtensionTool) => (tool.tab?.startsWith('host:') && !hasTab(tool.tab) ? 'insert' : tool.tab ?? 'insert') === tab;
+      if (!tab.startsWith('host:')) return given.flatMap(({ type, label, tools = [] }) => ownGroups(`own:${type}`, label, grouped(tools.filter(on))));
+      // Its groups are the host's, whichever block brings each tool: the block selected first, those of one name together.
+      const rest = given.flatMap(({ label, tools = [] }) => grouped(tools.filter(on)).map((tool) => ({ ...tool, group: tool.group ?? label })));
+      const first = chosen && chosenTab === tab ? (chosenTools ?? []).map((tool) => ({ ...tool, group: tool.group ?? chosen.label })) : [];
+      return ownGroups(tab, '', [...first, ...rest]);
+    },
+    selected: chosenTools && chosen ? { type: chosen.type, label: chosen.label, tab: chosenTab, items: chosenTools.map(({ item }) => item), groups: ownGroups('own', chosen.label, chosenTools) } : null,
   };
   const size: CSSProperties = { ...typeOf(value, fonts), ...sheetSizes(value.page, pages?.room), ...(pages ? { minHeight: pages.height } : {}) };
   const copying = permissions?.copy === false ? { onCopyCapture: refuse, onCutCapture: refuse, onDragStartCapture: refuse } : {};
@@ -829,7 +839,7 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
   };
   const leave = () => { if (printing) ended(printing, false); if (!readOnly) session.focus(); };
   const bar = typeof toolbar === 'function' ? toolbar(state, acting) : !toolbar || readOnly ? null : ribbon
-    ? <Ribbon state={state} commands={acting} messages={messages} page={value.page} find={find} print={printable} own={ownTools} home={home} viewing={viewing} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} draw={shapes.draw} recent={shapes.recent} editShape={shapes.editShape} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end, below: ribbon.below, file: ribbon.file, checks: ribbon.checks } : {})} />
+    ? <Ribbon state={state} commands={acting} messages={messages} page={value.page} find={find} print={printable} own={ownTools} home={home} viewing={viewing} folded={typeof ribbon === 'object' && ribbon.folded} handle={ribbonHandle} draw={shapes.draw} recent={shapes.recent} editShape={shapes.editShape} {...(typeof ribbon === 'object' ? { start: ribbon.start, title: ribbon.title, end: ribbon.end, below: ribbon.below, file: ribbon.file, checks: ribbon.checks, tabs: ribbon.tabs } : {})} />
     : <Toolbar state={state} commands={acting} messages={messages} page={value.page} find={find} print={printable} own={Array.from(setup.byType.values()).flatMap(({ tools = [] }) => tools.filter((tool) => tool.tab !== 'selected').map(toolItem))} />;
   const { selected, table } = state;
   const taken = isCellSelection(selection) && table ? `${messages.cells} ${table.cells.rows} × ${table.cells.columns}` : selected && (['paragraphs', 'tables', 'pictures', 'others'] as const).flatMap((kind) => (selected[kind] ? [`${messages[kind]} ${selected[kind]}`] : [])).join(', ');

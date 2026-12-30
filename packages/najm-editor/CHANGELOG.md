@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.9 - unreleased
+
+- **Tabs of the host's own on the ribbon.** `ribbon.tabs` names them, after the
+  editor's and always there. A tool goes on one with `tab: 'host:<id>'`, and a
+  block with the same on its extension has its `selected` tools there, first,
+  in place of a tab that comes and goes with it. Groups of one name are one,
+  whichever block brings their tools. Selecting such a block alone opens the
+  tab, and the tab before comes back after; one a person chose stays, wherever
+  the caret goes. On a phone it is in the list of the tabs. A ribbon given no
+  `tabs` is as before.
+- **A group put away opens whole.** With many tools near the edge of the
+  window, their names were written over one another: it is as wide as its
+  tools, and moved back into the window.
+
 ## 0.5.8 - 2026-12-29
 
 - **A text may go with a block of the host's.** `goesWith` on a host names the

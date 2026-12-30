@@ -4459,6 +4459,16 @@ await check('the host’s tools stand in the groups they name, two to a column, 
   const folded = ribbon().locator('.ne-group[data-folded] > button');
   assert.equal((await folded.last().innerText()).trim(), 'Arrange');
   assert.ok(!(await folded.allInnerTexts()).some((name) => ['Content', 'Box'].includes(name.trim())));
+  // Opened near the edge of the window, a group is whole in it: no name cut, or over the next.
+  for (const button of await folded.all()) {
+    await button.click();
+    assert.deepEqual(await ribbon().locator('.ne-popup').evaluate((popup) => {
+      const { left, right } = popup.getBoundingClientRect();
+      const cut = Array.from(popup.querySelectorAll('button')).filter((item) => item.scrollWidth > item.clientWidth + 1).map((item) => item.textContent);
+      return [left >= 0 && right <= document.documentElement.clientWidth, popup.scrollWidth > popup.clientWidth + 1, cut];
+    }), [true, false, []], await button.innerText());
+    await page.keyboard.press('Escape');
+  }
   // Its tab, the last one, is in sight where the tabs have no room for all their names.
   const seen = await ribbon().locator('[role=tablist]').evaluate((list) => { list.style.maxWidth = '200px'; window.dispatchEvent(new Event('resize')); return list.scrollWidth > list.clientWidth; });
   assert.ok(seen);
@@ -4475,6 +4485,71 @@ await check('the host’s tools stand in the groups they name, two to a column, 
   assert.deepEqual([await dock.locator('h3').allInnerTexts(), (await dock.locator('.ne-drawer').getByRole('button', { name: 'Store the box', exact: true }).innerText()).endsWith('Store the box')], [['Content', 'Settings', 'Arrange', 'Box'], true]);
   await dock.locator('.ne-drawer').getByRole('button', { name: 'Larger box', exact: true }).click();
   assert.equal(await labelOf(), '4.5');
+});
+
+await check('a tab of the host’s own is always there: a person who chose it keeps it, and one a selection opened gives the tab before back', async () => {
+  const work = { tabs: [{ id: 'work', label: 'Work' }, { id: 'none', label: 'Nothing on it' }] };
+  await show({ a: { value: boxes('one'), ribbon: work, extended: 'tabbed' } });
+  const names = () => ribbon().getByRole('tab').allInnerTexts();
+  // The browser says where the caret went a moment after the click.
+  const on = async () => { await settled(); return ribbon().locator('[role=tab][aria-selected=true]').innerText(); };
+  const choose = (name: string) => ribbon().getByRole('tab', { name, exact: true }).click();
+  const groups = () => ribbon().locator('.ne-group-name').allInnerTexts();
+  const box = () => page.locator('#a .ne-sheet .box-view').first().click({ position: { x: 2, y: 2 } });
+  const labels = () => ribbon().locator('.ne-panel button').evaluateAll((all) => all.map((item) => item.getAttribute('aria-label')));
+  // After the editor's own; one with no tool is not shown, and a box selected brings no other.
+  const all = ['Home', 'Insert', 'Layout', 'Review', 'View', 'Work'];
+  assert.deepEqual([await names(), await on()], [all, 'Home']);
+  await choose('Insert');
+  assert.equal(await tool('Insert a box').count(), 0, 'its tools are on the tab they name alone');
+  await field('p').click();
+  await box();
+  assert.deepEqual([await names(), await on(), await groups()], [all, 'Work', ['History', 'Content', 'Structure', 'Box']]);
+  // The box's first, with those of a group of the same name.
+  assert.deepEqual((await labels()).slice(-4), ['Shout', 'Count', 'Insert a box', 'Plain']);
+  // Opened by the selection: the tab before, once words are written again.
+  await field('p').click();
+  assert.equal(await on(), 'Insert');
+  // Chosen by a person: it stays, over words and boxes, and its tools are those of what is selected.
+  await choose('Work');
+  assert.deepEqual(await groups(), ['History', 'Structure', 'Content', 'Box']);
+  assert.equal(await tool('Shout').count(), 0);
+  await box();
+  await tool('Shout').click();
+  assert.equal(((await block('box')) as unknown as { data: { label: string } }).data.label, 'ONE');
+  await field('p').click();
+  assert.equal(await on(), 'Work');
+  await tool('Count').click();
+  assert.deepEqual(await page.evaluate(() => window.page.places.a.ran), ['count']);
+  // By the keys alone: to the tab, along its tools, and back to the words.
+  await focus('p', 1);
+  await page.keyboard.press('Alt+F10');
+  assert.equal(await page.evaluate(() => document.activeElement!.textContent), 'Work');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Escape');
+  await page.keyboard.type('!');
+  assert.equal((await block('p') as TextBlock).paragraphs[0][1], '!');
+  // One selected by a click on the box, then kept by a click on the tab itself.
+  await choose('Home');
+  await box();
+  assert.equal(await on(), 'Work');
+  await choose('Work');
+  await field('p').click();
+  assert.equal(await on(), 'Work');
+  // On a phone it is in the list of the tabs, its tools at the foot and in a sheet.
+  await page.setViewportSize({ width: 390, height: 844 });
+  const dock = page.locator('#a .ne-dock');
+  await dock.waitFor();
+  assert.deepEqual(await dock.locator('.ne-tab-list option').allInnerTexts(), all);
+  await dock.locator('.ne-more').click();
+  assert.deepEqual(await dock.locator('h3').allInnerTexts(), ['Structure', 'Content', 'Box']);
+  await page.setViewportSize({ width: 1400, height: 1000 });
+  // A ribbon without that tab: its tools are in Insert, and a box selected has a tab of its own.
+  await show({ a: { value: boxes('one'), ribbon: true, extended: 'tabbed' } });
+  await box();
+  assert.deepEqual([await names(), await on()], [[...all.slice(0, -1), 'Box'], 'Box']);
+  await choose('Insert');
+  assert.equal(await tool('Insert a box').count(), 1);
 });
 
 type Box = { label: string };

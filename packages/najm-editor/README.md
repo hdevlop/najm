@@ -83,7 +83,7 @@ receives the next one with what was done (`operation`, `base`, `selection`).
 | `permissions` | `{ copy: false }` refuses copying, cutting and dragging out. `{ print: false }` takes the print button away and leaves Ctrl+P to the browser. |
 | `locale`, `messages` | The editor's own words: `en`, `fr`, `ar` or `es`, and your own for any of them. Apart from the document's `language` and each paragraph's direction. |
 | `toolbar` | `false` for none, or a function of `(state, commands)` drawing yours. |
-| `ribbon` | A word processor's ribbon in place of the small bar, `{ folded: true }` to start with its tabs only, `start`, `title` and `end` for your own things on the line of its tabs, `below` for a line of yours under it (Writing and A4 preview on a phone), `file` for a File menu of your actions, and `checks` for your checks of the document in the Review tab. |
+| `ribbon` | A word processor's ribbon in place of the small bar, `{ folded: true }` to start with its tabs only, `start`, `title` and `end` for your own things on the line of its tabs, `below` for a line of yours under it (Writing and A4 preview on a phone), `file` for a File menu of your actions, `checks` for your checks of the document in the Review tab, and `tabs` for tabs of your own after the editor's (`{ id, label }`). |
 | `layout` | `'fill'`: as tall as the room you give it, the tools and status bar staying while the pages alone scroll. `'page'` (by default): as tall as the document. |
 | `status` | A status bar at the foot: the page in sight out of how many and the document's language, with `{ start, end }` for your own things. |
 | `extensions` | How the host's own blocks are drawn and the tools they add (below). Keep the same list between renders. |
@@ -508,8 +508,10 @@ In the repository, `apps/playground` shows an invoice at `/editor/invoice`.
   same `typing` name soon after one another are one step. A field of the host's
   inside it keeps its keys and its focus.
 - **`tools`** are on the ribbon's Insert tab unless `tab` says Home, Layout,
-  Review (a check of the document), or `selected`: on a tab of its own while one
-  is selected. With the small bar they
+  Review (a check of the document), `selected`: on a tab of its own while one
+  is selected, or `host:<id>`: on a tab of yours (`ribbon.tabs`), always there.
+  An extension with that `tab` has its `selected` tools on it too, first: it
+  opens when one is selected, and stays only if the person chose it. With the small bar they
   are at its end, and those of `selected` at the bottom. `enabled` and `pressed`
   read the editor's state; `state.extension` is the block selected, if any.
   Several stand in named groups when each says its `group`: the groups come in

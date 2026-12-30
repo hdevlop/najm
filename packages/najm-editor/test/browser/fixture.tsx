@@ -44,7 +44,7 @@ export interface Shown extends Pick<NDocumentEditorProps, 'readOnly' | 'permissi
   ownBar?: boolean;
   /** The host draws its boxes, and adds their tools. */
   /** The host's boxes; `grouped`: their tools in groups, a number among them. */
-  extended?: boolean | 'grouped';
+  extended?: boolean | 'grouped' | 'tabbed';
   /** The words typed in a box's field are the host's, given to the ribbon (`words`): each command run on them is in `ran`. */
   hosted?: boolean;
   /** A File menu of the host's: its actions, and its recent documents and templates when said. Each one run is in `ran`. */
@@ -106,6 +106,16 @@ const GROUPED: readonly EditorExtension[] = BOXES.map((box) => {
   };
 });
 
+/** The same boxes, their tools on a tab of the host's own, always there: those of the box selected, and what puts one on the page. */
+const TABBED: readonly EditorExtension[] = BOXES.map((box) => ({
+  ...box, tab: 'host:work' as const, tools: [
+    { ...box.tools![0], tab: 'host:work' as const, group: 'Structure' },
+    { id: 'count', label: 'Count', tab: 'host:work' as const, group: 'Content', run: () => { places.a.ran.push('count'); } },
+    { id: 'plain', label: 'Plain', tab: 'host:work' as const, run: () => { places.a.ran.push('plain'); } },
+    { ...box.tools![1], group: 'Content' },
+  ],
+}));
+
 function Editor({ name, shown: { value: first, documentId: firstId, answer = 'keep', limits, ownBar, ownSteps, kept, confirm, store, saving, math, plainFirst, beside, mark, noted, extended, remount, height, fileMenu, checks, hosted, ...props } }: { name: string; shown: Shown }) {
   const [value, setValue] = useState(first);
   const [documentId, setDocumentId] = useState(firstId);
@@ -152,7 +162,7 @@ function Editor({ name, shown: { value: first, documentId: firstId, answer = 'ke
     <section id={name} style={height ? { height } : undefined}
       onSelect={({ target }) => { if (hosted && target instanceof HTMLInputElement && target.ariaLabel === 'Box label') { field.current = target; setTyping({ ranged: target.selectionStart !== target.selectionEnd }); } }}
       onBlur={({ target, relatedTarget }) => { if (target === field.current && !inBar(relatedTarget)) setTyping(null); }}>
-      <NDocumentEditor key={remount ? documentId : undefined} {...props} ribbon={ribbon} view={view} documentId={documentId} host={host} value={value} extensions={extended === 'grouped' ? GROUPED : extended ? BOXES : undefined} words={words}
+      <NDocumentEditor key={remount ? documentId : undefined} {...props} ribbon={ribbon} view={view} documentId={documentId} host={host} value={value} extensions={extended === 'grouped' ? GROUPED : extended === 'tabbed' ? TABBED : extended ? BOXES : undefined} words={words}
         history={ownSteps ? {
           canUndo: steps.past.length > 0, canRedo: steps.future.length > 0,
           undo: () => { setSteps({ past: steps.past.slice(0, -1), future: [value, ...steps.future] }); setValue(steps.past.at(-1)!); },
