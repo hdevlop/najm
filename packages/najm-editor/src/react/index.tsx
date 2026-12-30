@@ -6,7 +6,7 @@ export type { PrintSending } from './print';
 export type { PageProblem, PageSlice } from './measure';
 export type { DocumentChange, EditorState, HistoryOptions, HostHistory, HostWords } from './session';
 export type { EditorCommands, PrintOptions } from './Toolbar';
-export type { RibbonSlots } from './Ribbon';
+export type { HostTab, RibbonSlots } from './Ribbon';
 export type { FileMenu, RibbonAction } from './FileMenu';
 export type { OutlineGroup, OutlineItem } from './Outline';
 export type { NamedStyle } from './items';

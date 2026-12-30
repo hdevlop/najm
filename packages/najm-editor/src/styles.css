@@ -121,6 +121,7 @@
 .najm-editor .ne-shape-form button[type=submit]{background:var(--ne-accent,#215a98);color:white}
 @media (pointer:coarse),(max-width:600px){.najm-editor .ne-toolbar .ne-popup.ne-gallery button[data-kind]{width:40px;height:40px}.najm-editor .ne-gallery button[data-kind] svg{width:23px;height:23px}.najm-editor .ne-draw-hint{bottom:100px}}
 .najm-editor .ne-group[data-folded]{justify-content:center;padding-block:2px 17px}
+.najm-editor .ne-group[data-folded]>.ne-popup{box-sizing:border-box;width:max-content;max-width:calc(100vw - 8px);overflow-x:auto}
 .najm-editor .ne-panel .ne-group[data-folded]>button{display:flex;flex-direction:column;gap:2px;height:auto;min-height:60px;padding:6px 10px;font-size:12px}
 .najm-editor .ne-popup{position:fixed;z-index:20;display:block;padding:6px;border-radius:8px;box-shadow:0 8px 24px rgb(0 0 0 / .18)}
 .najm-editor :is(.ne-toolbar,.ne-find) button[data-wide]{display:inline-flex;align-items:center;gap:6px;font-size:13px}

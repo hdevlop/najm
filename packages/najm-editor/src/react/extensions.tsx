@@ -33,6 +33,9 @@ export interface ToolNumber {
   more: string;
 }
 
+/** A tab of the host's in the ribbon (`ribbon.tabs`), as its blocks' tools name it: `host:` and its id. */
+export type HostTabKey = `host:${string}`;
+
 /** A command a block of the host's adds to the editor. */
 export interface ExtensionTool {
   /** Unique in its extension. */
@@ -49,8 +52,8 @@ export interface ExtensionTool {
   group?: string;
   /** A number in place of a button. `null`: none to set now. `run` is told the one asked for. */
   number?: (state: EditorState) => ToolNumber | null;
-  /** The ribbon's tab it is on, `insert` unless said; `review`: a check of the document; `selected`: shown while its block is selected alone. */
-  tab?: 'home' | 'insert' | 'layout' | 'review' | 'selected';
+  /** The ribbon's tab it is on, `insert` unless said; `review`: a check of the document; `selected`: shown while its block is selected alone; `host:<id>`: a tab of the host's own (`ribbon.tabs`), or `insert` where the ribbon has none of that name. */
+  tab?: 'home' | 'insert' | 'layout' | 'review' | 'selected' | HostTabKey;
   /** Its keys, as `Ctrl+Shift+T` or `Alt+Shift+I`. Ctrl (⌘ on a Mac) or Alt is needed: a plain key is for typing. */
   shortcut?: string;
   enabled?: (state: EditorState) => boolean;
@@ -69,6 +72,12 @@ export interface EditorExtension {
   type: string;
   /** Its name in the language of the editor's own words: its group in the ribbon, its tab while selected. */
   label: string;
+  /**
+   * The tab of the host's own its `selected` tools are on, first in it, in place of a tab that comes and goes
+   * with the block. Selecting the block alone opens it, and what is selected next goes back to the tab before,
+   * unless a person chose it: then it stays.
+   */
+  tab?: HostTabKey;
   render?: (props: ExtensionViewProps) => ReactNode;
   tools?: readonly ExtensionTool[];
 }

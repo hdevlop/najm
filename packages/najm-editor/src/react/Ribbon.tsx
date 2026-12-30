@@ -5,6 +5,7 @@ import { Dock } from './Dock';
 import { Gallery, ShapeIcon, shapeWords, type DrawAction } from './ShapeTools';
 import type { Kind } from '../document/drawing';
 import { FileButton, type FileMenu, type RibbonAction } from './FileMenu';
+import type { HostTabKey } from './extensions';
 import { ICONS } from './icons';
 import { pictureTools, tableTools, ToolControl, viewTools, writingTools, type HomeSetup, type ToolItem, type ViewSetup } from './items';
 import type { EditorMessages } from './messages';
@@ -17,7 +18,9 @@ export type RibbonGroup = { key: string; label: string; rows: readonly [readonly
   columns?: true };
 type Tab = { key: string; label: string; contextual?: boolean; groups: RibbonGroup[] };
 /** The host's blocks' tools: for each regular tab, and those of the block selected. */
-export interface OwnTools { tabs: (tab: 'home' | 'insert' | 'layout' | 'review') => RibbonGroup[]; selected: { type: string; label: string; items: ToolItem[]; groups: RibbonGroup[] } | null }
+export interface OwnTools { tabs: (tab: 'home' | 'insert' | 'layout' | 'review' | HostTabKey) => RibbonGroup[]; selected: { type: string; label: string; items: ToolItem[]; groups: RibbonGroup[]; /** The host's tab they are on, rather than one of their own. */ tab?: HostTabKey } | null }
+/** A tab of the host's own, always there, after the editor's: for the tools of its blocks that name it. Not shown while it has none. */
+export interface HostTab { id: string; label: string }
 export interface RibbonHandle { fold: () => void; focusTab: () => void }
 /**
  * What the host puts on the line of the tabs, so that one line holds them all:
@@ -30,6 +33,8 @@ export interface RibbonSlots {
   file?: FileMenu;
   /** The host's checks of the document, in the Review tab. */
   checks?: readonly RibbonAction[];
+  /** The host's own tabs, after the editor's, in this order. */
+  tabs?: readonly HostTab[];
 }
 
 /** Narrower than this, the tools are at the foot of the editor, over the keyboard (`Dock`). */
@@ -101,6 +106,16 @@ function FoldedGroup({ group, rows }: { group: RibbonGroup; rows: ReactNode }) {
   const popup = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState<CSSProperties | null>(null);
   const [keyed, setKeyed] = useState(false);
+  // As wide as its tools: moved back into the window where it would go past its edge.
+  useLayoutEffect(() => {
+    const box = place && popup.current?.getBoundingClientRect();
+    if (!box) return;
+    const over = 'right' in place ? 4 - box.left : box.right + 4 - popup.current!.ownerDocument.documentElement.clientWidth;
+    if (over <= 0.5) return;
+    const side = 'right' in place ? 'right' : 'left';
+    const moved = Math.max(4, Number(place[side]) - over);
+    if (moved !== place[side]) setPlace({ ...place, [side]: moved });
+  }, [place]);
   useEffect(() => { if (place && keyed) popup.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus(); }, [place, keyed]);
   useEffect(() => {
     if (!place) return;
@@ -149,7 +164,7 @@ function FoldedGroup({ group, rows }: { group: RibbonGroup; rows: ReactNode }) {
  * one opens its tools over the page for a moment. On a narrow screen it is
  * one row of tools, taken sideways.
  */
-export function Ribbon({ state, commands, messages: m, page, find, print, own, home, viewing, folded: startFolded = false, handle, start, title, end, below, file, checks = [], draw, editShape, recent }: {
+export function Ribbon({ state, commands, messages: m, page, find, print, own, home, viewing, folded: startFolded = false, handle, start, title, end, below, file, checks = [], tabs: hostTabs = [], draw, editShape, recent }: {
   draw: DrawAction; editShape?: () => void; recent: Kind[];
   state: EditorState; commands: EditorCommands; messages: EditorMessages; page: DocumentPage; find: boolean; print: boolean; own: OwnTools; home?: HomeSetup;
   /** How the document is seen: the View tab. None: no View tab. */
@@ -228,7 +243,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
       { key: 'arrange', label: m.arrange, fold: 4, rows: [[wide(table.insertPicture)], [table.moveUp, table.moveDown]] },
       { key: 'remove', label: m.remove, fold: 3, rows: [[table.deleteRow, table.deleteColumn], [table.deleteTable]] },
     ],
-  } : own.selected?.items.length ? {
+  } : own.selected?.items.length && !own.selected.tab ? {
     key: `own:${own.selected.type}`, label: own.selected.label, contextual: true,
     groups: [history, ...foldLastFirst(own.selected.groups)],
   } : null;
@@ -243,24 +258,39 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
       ],
     });
   }
+  for (const { id: name, label } of hostTabs) {
+    const groups = own.tabs(`host:${name}`);
+    if (groups.length) regular.push({ key: `host:${name}`, label, groups: [history, ...foldLastFirst(groups)] });
+  }
   const tabs = context ? [...regular, context] : regular;
 
   // A new kind of thing selected opens its tab; the same kind again leaves the tab where it is.
   // Words in a cell are still words: the table's tab is offered, Home stays, as in Word.
   const [chosen, setChosen] = useState('home');
   const [seen, setSeen] = useState<string | null>(null);
-  const kind = context && !isTextSelection(state.selection) ? context.key : null;
+  // A block whose tools are on a tab of the host's opens that one.
+  const offered = context?.key ?? (own.selected?.items.length ? own.selected.tab : undefined);
+  const kind = offered && !isTextSelection(state.selection) ? offered : null;
+  // The tab to go back to from one of the host's that a selection opened: none once a person chose a tab.
+  const [before, setBefore] = useState<string | null>(null);
+  const goBack = () => { if (before !== null) { setChosen(before); setBefore(null); } };
   // Typing in a block of the host's: its words are formatted in Home, its own tab still offered.
   const [typing, setTyping] = useState(false);
-  if (typing !== Boolean(state.hosted)) { setTyping(Boolean(state.hosted)); if (state.hosted && chosen === context?.key) setChosen('home'); }
-  else if (seen !== kind) { setSeen(kind); if (kind) setChosen(kind); else if (!tabs.some((tab) => tab.key === chosen)) setChosen('home'); }
-  else if (!tabs.some((tab) => tab.key === chosen)) setChosen('home');
+  if (typing !== Boolean(state.hosted)) { setTyping(Boolean(state.hosted)); if (state.hosted && chosen === context?.key) setChosen('home'); else if (state.hosted) goBack(); }
+  else if (seen !== kind) {
+    setSeen(kind);
+    if (kind) {
+      if (kind !== chosen) setBefore(context ? null : regular.some((item) => item.key === chosen) ? chosen : 'home');
+      setChosen(kind);
+    } else if (before !== null) goBack();
+    else if (!tabs.some((tab) => tab.key === chosen)) setChosen('home');
+  } else if (!tabs.some((tab) => tab.key === chosen)) setChosen('home');
   const tab = tabs.find((item) => item.key === chosen) ?? regular[0];
 
   const [folded, setFolded] = useState(startFolded);
   const [peek, setPeek] = useState(false);
   // The block selected may have other tools than the last one, on the same tab.
-  const held = tab.contextual ? tab.groups.map((group) => `${group.key}:${present([...group.rows[0], ...group.rows[1]]).map((item) => item.label).join()}`).join() : '';
+  const held = tab.contextual || tab.key.startsWith('host:') ? tab.groups.map((group) => `${group.key}:${present([...group.rows[0], ...group.rows[1]]).map((item) => item.label).join()}`).join() : '';
   const fits = useFit(`${tab.key}|${m.home}|${folded}|${peek}|${held}`, Math.max(0, ...tab.groups.map((group) => group.fold ?? 0)));
   const { ref: measure } = fits;
   const setRoot = useCallback((element: HTMLDivElement | null) => { root.current = element; measure(element); }, [measure]);
@@ -287,7 +317,8 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
     return () => doc?.removeEventListener('pointerdown', away, true);
   }, [peek]);
 
-  const choose = (key: string) => { setChosen(key); if (folded) setPeek(key !== tab.key || !peek); };
+  const pick = (key: string) => { setChosen(key); setBefore(null); };
+  const choose = (key: string) => { pick(key); if (folded) setPeek(key !== tab.key || !peek); };
   const onTabKey = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = tabs.indexOf(tab);
     const forward = getComputedStyle(event.currentTarget).direction === 'rtl' ? 'ArrowLeft' : 'ArrowRight';
@@ -300,7 +331,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
     }
     if (next === null) return;
     event.preventDefault();
-    setChosen(tabs[next].key);
+    pick(tabs[next].key);
     strip.current?.querySelector<HTMLElement>(`[data-tab="${tabs[next].key}"]`)?.focus();
   };
   // Along the tools of the panel by the arrows, as along the tabs.
@@ -323,7 +354,7 @@ export function Ribbon({ state, commands, messages: m, page, find, print, own, h
   const forPhone = (each: Tab): Tab => ({ ...each, groups: each.groups.map((group) => ({ ...group, rows: [group.rows[0].map(phoneTool), group.rows[1].map(phoneTool)] })) });
   const phoneTool = (item: ToolItem | null | false) => (item && item.kind === 'grid' ? wide(t.tableDialog) : item);
   const docked = compact ? (
-    <Dock id={id} tabs={tabs.map(forPhone)} tab={forPhone(tab)} choose={setChosen} t={t} m={m} state={state} insert={forPhone(regular.find((item) => item.key === 'insert')!)} />
+    <Dock id={id} tabs={tabs.map(forPhone)} tab={forPhone(tab)} choose={pick} t={t} m={m} state={state} insert={forPhone(regular.find((item) => item.key === 'insert')!)} />
   ) : null;
   const panel = compact ? null : (
     <div className="ne-toolbar ne-panel" role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab.key}`} data-peek={folded ? '' : undefined} onKeyDown={onPanelKey}>
