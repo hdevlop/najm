@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.9 - unreleased
+## 0.5.9 - 2026-12-30
 
 - **Tabs of the host's own on the ribbon.** `ribbon.tabs` names them, after the
   editor's and always there. A tool goes on one with `tab: 'host:<id>'`, and a
@@ -13,6 +13,8 @@
 - **A group put away opens whole.** With many tools near the edge of the
   window, their names were written over one another: it is as wide as its
   tools, and moved back into the window.
+- **Alt+F10 right after another action stays on the tools.** What that action
+  still had to draw gave the keyboard back to the words.
 
 ## 0.5.8 - 2026-12-29
 
