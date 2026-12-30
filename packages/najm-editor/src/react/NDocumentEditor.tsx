@@ -654,6 +654,8 @@ export const NDocumentEditor = forwardRef<NDocumentEditorHandle, NDocumentEditor
     if (mod && event.key === '/' && !event.shiftKey) { take(() => commands.open('keys')); return; }
     if (readOnly) return;
     if (key === 'escape' && painting) { take(() => setPainting(null)); return; }
+    // What was done just before may still have the words to be given the keyboard once drawn: not after the tools were asked for.
+    if (key === 'f10' && event.altKey) session.wantsFocus = false;
     if (key === 'f10' && event.altKey && ribbonHandle.current) { take(() => ribbonHandle.current!.focusTab()); return; }
     if (key === 'f1' && mod && ribbonHandle.current) { take(() => ribbonHandle.current!.fold()); return; }
     if (key === 'f10' && event.altKey) { take(() => Array.from(root.current!.querySelectorAll<HTMLElement>('.ne-tools button:enabled, .ne-toolbar button:enabled')).sort((a, b) => Number(Boolean(b.closest('.ne-tools'))) - Number(Boolean(a.closest('.ne-tools'))))[0]?.focus()); return; }
